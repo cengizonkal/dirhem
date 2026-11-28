@@ -276,12 +276,8 @@ async fn open_statement_pdf(
         })
         .collect();
     let doc = OpenStatementDoc {
-        company: Header {
-            name: company.legal_name,
-            address: company.address.unwrap_or_default(),
-            tax: tax(company.tax_office, company.tax_no),
-            phone: company.phone.unwrap_or_default(),
-        },
+        company: crate::settings::print_header(&company),
+        logo: crate::logo::load(&state.db).await?,
         party: Header {
             name: party.name,
             address: party.address.unwrap_or_default(),

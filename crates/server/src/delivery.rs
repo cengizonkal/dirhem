@@ -500,12 +500,8 @@ async fn copy_pdf(
     let foreign = invoice.currency != Currency::Try;
     let invoice_no = invoice.invoice_no.clone().unwrap_or_default();
     let copy = InvoiceCopy {
-        company: Header {
-            name: company.legal_name,
-            address: company.address.unwrap_or_default(),
-            tax: tax(company.tax_office, company.tax_no),
-            phone: company.phone.unwrap_or_default(),
-        },
+        company: crate::settings::print_header(&company),
+        logo: crate::logo::load(&state.db).await?,
         customer: Header {
             name: customer.0,
             address: customer.1.unwrap_or_default(),

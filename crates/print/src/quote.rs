@@ -10,15 +10,12 @@ use typst_as_lib::TypstEngine;
 use typst_layout::PagedDocument;
 
 use crate::invoice_form::{PrintError, Rendered};
+use crate::logo::{self, Fallback};
 use crate::statement::Header;
 
 const TEMPLATE: &str = include_str!("../templates/quote.typ");
 const FONT_REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 const FONT_BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
-/// Arayüzün logosu; tek kaynak. Rengi `currentColor`dır, basılırken mürekkep rengine boyanır.
-const LOGO: &str = include_str!("../../web/assets/logo.svg");
-/// Şablondaki mürekkep rengiyle aynı.
-const INK: &str = "#1b2a5e";
 
 /// Basılacak teklif. Sayılar ve tarihler basılacakları biçimde gelir (`1.050,00`,
 /// `24.11.2026`); şablonda hesap yoktur.
@@ -34,6 +31,10 @@ pub struct QuoteDoc {
     /// Geçerlilik tarihi; yoksa boş.
     pub valid_until: String,
     pub company: Header,
+    /// Firmanın logosu (PNG); yoksa Dirhem'in logosu basılır. JSON'a girmez, şablona ayrı
+    /// girdi olarak gider (`logo.rs`).
+    #[serde(skip)]
+    pub logo: Option<Vec<u8>>,
     pub customer: Header,
     pub currency: String,
     pub lines: Vec<QuoteRow>,
@@ -81,14 +82,6 @@ pub struct BankRow {
     pub iban: String,
 }
 
-/// Şablona giden veri: belge ve logo.
-#[derive(Serialize)]
-struct Input<'a> {
-    #[serde(flatten)]
-    doc: &'a QuoteDoc,
-    logo: String,
-}
-
 impl QuoteDoc {
     pub fn render(&self) -> Result<Rendered, PrintError> {
         static ENGINE: LazyLock<TypstEngine<typst_as_lib::TypstTemplateMainFile>> =
@@ -98,13 +91,10 @@ impl QuoteDoc {
                     .fonts([FONT_REGULAR, FONT_BOLD])
                     .build()
             });
-        let input = Input {
-            doc: self,
-            logo: LOGO.replace("currentColor", INK),
-        };
-        let json = serde_json::to_string(&input).map_err(|e| PrintError::Typst(e.to_string()))?;
+        let json = serde_json::to_string(self).map_err(|e| PrintError::Typst(e.to_string()))?;
         let mut inputs = Dict::new();
         inputs.insert("data".into(), json.into_value());
+        logo::insert(&mut inputs, self.logo.as_deref(), Fallback::Dirhem);
         let compiled = ENGINE.compile_with_input::<_, PagedDocument>(inputs);
         let warnings = compiled
             .warnings
@@ -166,6 +156,7 @@ mod tests {
 
     fn doc(lines: usize, proforma: bool) -> QuoteDoc {
         QuoteDoc {
+            logo: None,
             title: if proforma {
                 "PROFORMA FATURA"
             } else {
@@ -250,5 +241,22 @@ mod tests {
             grouped_iban("TR330006100519786457841326"),
             "TR33 0006 1005 1978 6457 8413 26"
         );
+    }
+
+    #[test]
+    fn a_firm_logo_is_printed_in_the_header() {
+        let without = doc(2, false).render().unwrap();
+        for png in crate::logo::TEST_LOGOS {
+            let with = QuoteDoc {
+                logo: Some(png.to_vec()),
+                ..doc(2, false)
+            }
+            .render()
+            .unwrap();
+            assert!(with.warnings.is_empty(), "{:?}", with.warnings);
+            assert_eq!(with.pages, without.pages);
+            // Logo yoksa Dirhem'in logosu basılır; firma logosu onun yerini alır.
+            assert_ne!(with.pdf, without.pdf);
+        }
     }
 }

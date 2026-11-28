@@ -319,6 +319,7 @@ mod tests {
         "/bekleyen",
         "/kurlar",
         "/ayarlar",
+        "/kurulum",
         "/gecmis",
         "/kullanicilar",
         "/kullanicilar/yeni",

@@ -512,10 +512,20 @@ pub struct RoleInput {
 pub struct CompanySettings {
     /// Unvan; faturada ve raporlarda görünür.
     pub legal_name: String,
+    /// Menüde ve giriş ekranında görünen kısa ad ("Örnek Medikal"); yoksa unvan görünür.
+    #[serde(default)]
+    pub short_name: Option<String>,
     pub tax_office: Option<String>,
     pub tax_no: Option<String>,
     pub address: Option<String>,
     pub phone: Option<String>,
+    /// Teklif ve ekstre başlığında.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Satış faturası numarasının öneki: `KM` → `KM-2026-00236`. Büyük harf ve rakam, en çok 6.
+    /// Bu yıl fatura kesildiyse değişmez (`Settings::invoice_prefix_locked`).
+    #[serde(default = "default_invoice_prefix")]
+    pub invoice_prefix: String,
     /// Hangi TCMB kurunun kullanılacağı (müşavirle netleşecek).
     pub rate_kind: RateKind,
     /// Belge tarihine hangi günün kurunun uygulanacağı.
@@ -537,6 +547,13 @@ fn yes() -> bool {
     true
 }
 
+/// Ayar hiç kaydedilmediyse satış faturasının öneki.
+pub const DEFAULT_INVOICE_PREFIX: &str = "KM";
+
+pub(crate) fn default_invoice_prefix() -> String {
+    DEFAULT_INVOICE_PREFIX.to_owned()
+}
+
 /// Firma ayarları: `GET /api/v1/settings`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -550,6 +567,38 @@ pub struct Settings {
     /// `None`. Ay sonu sayfaları bundan önceki dönemi "önceki programda" diye gösterir.
     #[serde(default)]
     pub books_start: Option<Date>,
+    /// Bu yıl bu önekle fatura kesildi: önek yıl içinde değişmez.
+    #[serde(default)]
+    pub invoice_prefix_locked: bool,
+    /// Firma logosu yüklendi mi (`GET /api/v1/branding`).
+    #[serde(default)]
+    pub has_logo: bool,
+}
+
+/// Giriş ekranında ve menüde görünen firma: `GET /api/v1/branding` (oturum istemez).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Branding {
+    /// Kısa ad; yoksa unvan. Firma bilgisi girilmediyse yok.
+    pub name: Option<String>,
+    /// Logonun adresi (`/api/v1/branding/logo?v=…`); logo yoksa yok. Logo değişince adres de
+    /// değişir.
+    pub logo_url: Option<String>,
+}
+
+/// İlk kurulumun durumu: `GET /api/v1/setup` (oturum istemez).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupStatus {
+    /// Hiç kullanıcı yok: giriş ekranı yerine ilk yöneticinin formu açılır.
+    pub needs_admin: bool,
+}
+
+/// İlk yönetici: `POST /api/v1/setup/admin` gövdesi. Yalnız hiç kullanıcı yokken kabul edilir;
+/// cevap, oturumu açılan kullanıcıdır (`CurrentUser`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirstAdminInput {
+    pub display_name: String,
+    pub username: String,
+    pub password: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

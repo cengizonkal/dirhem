@@ -32,7 +32,7 @@ Sunucuyu ve arayüzü çalıştırmak (iki ayrı terminal):
 
 ```sh
 cargo run -p dirhem-server -- migrate                # bekleyen göçleri uygular
-cargo run -p dirhem-server -- create-admin deneme    # ilk kullanıcı; parolayı sorar
+cargo run -p dirhem-server -- create-admin deneme    # ilk kullanıcı; parolayı sorar (ya da tarayıcıdaki "Hoş geldiniz" formu)
 cargo run -p dirhem-server -- fetch-rates           # TCMB kurlarını çeker (Pi'de timer çağırır)
 cargo run -p dirhem-server -- weekly-report         # haftalık özeti hazırlar (Pi'de pazartesi 07:00 timer çağırır)
 cargo run -p dirhem-server                           # API: http://127.0.0.1:8080
@@ -85,7 +85,8 @@ Pi'de tek ortam vardır; test ortamı 25.11.2026'da kaldırıldı (`setup.sh` es
 | Sürümler | `/opt/dirhem/releases` |
 | Ayarlar | `/etc/dirhem/dirhem.env` |
 
-- **Kullanıcı açmak:** `ssh -t dirhem.local sudo dirhem-yonetici-ekle ali "Ali Veli"`. Parolayı iki kez sorar; en az 10 karakter.
+- **İlk yönetici ve kurulum:** Yeni kurulumda hiç kullanıcı yoktur. `https://dirhem.local` ilk açılışta giriş ekranı yerine "Hoş geldiniz" formunu gösterir: ilk yönetici buradan açılır, sonra kurulum sihirbazı (`/kurulum`) firma bilgilerini, logoyu, kuralları, fatura önekini ve kasa-banka hesaplarını sorar. İlk kullanıcı açılınca form kapanır. Ofis ağındaki herkes formu görebilir: kurulumdan hemen sonra ilk yöneticiyi açın.
+- **Kullanıcı açmak:** Yönetici arayüzden açar (Ayarlar → Kullanıcılar). Komut satırından: `ssh -t dirhem.local sudo dirhem-yonetici-ekle ali "Ali Veli"`. Parolayı iki kez sorar; en az 10 karakter.
 - **Yedek:** Her gece 02:30'da `/var/backups/dirhem` altına alınır, 30 gün saklanır. Elle almak için: `sudo systemctl start dirhem-backup`.
 - **Geri yükleme testi (ayda bir):** `ssh -t dirhem.local sudo dirhem-geri-yukleme-testi`. En yeni gece yedeğini geçici bir veritabanına (`dirhem_geri_yukleme`) açar; mizan toplamlarını, hesap, cari ve parti (stok) bakiyelerini canlıyla karşılaştırır ve geçici veritabanını siler. Canlıda yedekten sonra girilen kayıtlar karşılaştırmaya girmez: iki taraf da yedeğin alındığı ana kadarki kayıtlarla özetlenir (`dirhem-server check-totals "2026-11-24 02:30:00"`). Belirli bir yedek için dosya yolu verilir. Fark çıkarsa betik farkı yazar ve hatayla biter.
 - **Günlük:** `sudo journalctl -u dirhem -f`

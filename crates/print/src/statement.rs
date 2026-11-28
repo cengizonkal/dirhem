@@ -9,6 +9,7 @@ use typst_as_lib::TypstEngine;
 use typst_layout::PagedDocument;
 
 use crate::invoice_form::{PrintError, Rendered};
+use crate::logo::{self, Fallback};
 
 const TEMPLATE: &str = include_str!("../templates/statement.typ");
 const FONT_REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
@@ -19,6 +20,10 @@ const FONT_BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatementDoc {
     pub company: Header,
+    /// Firmanın logosu (PNG); yoksa logo basılmaz. JSON'a girmez, şablona ayrı
+    /// girdi olarak gider (`logo.rs`).
+    #[serde(skip)]
+    pub logo: Option<Vec<u8>>,
     pub party: Header,
     /// "01.11.2026 – 30.11.2026" ya da "Tüm hareketler".
     pub period: String,
@@ -74,6 +79,7 @@ impl StatementDoc {
         let json = serde_json::to_string(self).map_err(|e| PrintError::Typst(e.to_string()))?;
         let mut inputs = Dict::new();
         inputs.insert("data".into(), json.into_value());
+        logo::insert(&mut inputs, self.logo.as_deref(), Fallback::Nothing);
         let compiled = ENGINE.compile_with_input::<_, PagedDocument>(inputs);
         let warnings = compiled
             .warnings
@@ -128,6 +134,7 @@ mod tests {
 
     fn doc(sections: Vec<StatementSection>) -> StatementDoc {
         StatementDoc {
+            logo: None,
             company: Header {
                 name: "Örnek Laboratuvar Ltd.".to_owned(),
                 address: "Lefkoşa".to_owned(),
@@ -162,5 +169,21 @@ mod tests {
             .unwrap();
         assert!(both.pdf.starts_with(b"%PDF"));
         assert!(both.warnings.is_empty(), "{:?}", both.warnings);
+    }
+
+    #[test]
+    fn a_firm_logo_is_printed_only_when_there_is_one() {
+        let without = doc(vec![section("EUR", 3)]).render().unwrap();
+        for png in crate::logo::TEST_LOGOS {
+            let with = StatementDoc {
+                logo: Some(png.to_vec()),
+                ..doc(vec![section("EUR", 3)])
+            }
+            .render()
+            .unwrap();
+            assert!(with.warnings.is_empty(), "{:?}", with.warnings);
+            assert_eq!(with.pages, without.pages);
+            assert_ne!(with.pdf, without.pdf);
+        }
     }
 }

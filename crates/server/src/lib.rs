@@ -19,6 +19,7 @@ pub mod input;
 pub mod ledger;
 pub mod legacy;
 pub mod loans;
+pub mod logo;
 pub mod migrations;
 pub mod money_accounts;
 pub mod month_end;
@@ -42,6 +43,7 @@ pub mod reports;
 pub mod restore_check;
 pub mod sales;
 pub mod settings;
+pub mod setup;
 pub mod stock;
 pub mod stock_ops;
 pub mod update;
@@ -136,6 +138,7 @@ pub fn app(state: AppState) -> Router {
         .merge(money_accounts::protected_routes())
         .merge(users::protected_routes())
         .merge(settings::protected_routes())
+        .merge(logo::protected_routes())
         .merge(rates::protected_routes())
         .merge(stock::protected_routes())
         .merge(sales::protected_routes())
@@ -172,6 +175,8 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
         .merge(auth::public_routes())
+        .merge(setup::public_routes())
+        .merge(logo::public_routes())
         .merge(protected)
         // Bilinmeyen API yolu arayüze düşmez; hata olarak cevaplanır.
         .route("/api/{*path}", any(|| async { ApiError::NotFound }))

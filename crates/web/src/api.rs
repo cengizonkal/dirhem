@@ -2,12 +2,13 @@
 //! sözleşme değişirse arayüz derlenmez.
 
 use dirhem_api_types::{
-    AuditPage, CancelSalesInvoice, CompanySettings, CurrentUser, CustomerPrice, CustomerPriceInput,
-    ExchangeRateRow, FieldError, Health, LoginRequest, Lookups, LotStock, ManualRate, MoneyAccount,
-    MoneyAccountInput, Party, PartyInput, PostPreview, PostSalesInvoice, PriceHistoryRow,
-    PriceSuggestion, PrintSample, Problem, ProblemCode, Product, ProductInput, RateForDate,
-    RateKind, RatesStatus, Role, RoleInput, SalesInvoice, SalesInvoiceInput, SalesInvoiceSummary,
-    SearchResults, Settings, UserInput, UserSummary,
+    AuditPage, Branding, CancelSalesInvoice, CompanySettings, CurrentUser, CustomerPrice,
+    CustomerPriceInput, ExchangeRateRow, FieldError, FirstAdminInput, Health, LoginRequest,
+    Lookups, LotStock, ManualRate, MoneyAccount, MoneyAccountInput, Party, PartyInput, PostPreview,
+    PostSalesInvoice, PriceHistoryRow, PriceSuggestion, PrintSample, Problem, ProblemCode, Product,
+    ProductInput, RateForDate, RateKind, RatesStatus, Role, RoleInput, SalesInvoice,
+    SalesInvoiceInput, SalesInvoiceSummary, SearchResults, Settings, SetupStatus, UserInput,
+    UserSummary,
 };
 use dirhem_domain::Currency;
 use gloo_net::http::{Request, Response};
@@ -224,6 +225,33 @@ pub async fn settings() -> Result<Settings, ApiError> {
 
 pub async fn save_settings(input: &CompanySettings) -> Result<Settings, ApiError> {
     put("/api/v1/settings", input).await
+}
+
+/// Firma logosunu yükler: seçilen resim olduğu gibi gider, sunucu küçültür.
+pub async fn upload_logo(file: &web_sys::File) -> Result<Settings, ApiError> {
+    let request = Request::put("/api/v1/settings/logo")
+        .header("Content-Type", &file.type_())
+        .body(leptos::wasm_bindgen::JsValue::from(file.clone()))?;
+    read(request.send().await?).await
+}
+
+pub async fn delete_logo() -> Result<Settings, ApiError> {
+    read(Request::delete("/api/v1/settings/logo").send().await?).await
+}
+
+/// Giriş ekranının ve menünün firma bilgisi (oturum istemez).
+pub async fn branding() -> Result<Branding, ApiError> {
+    get("/api/v1/branding").await
+}
+
+/// İlk kurulumun durumu (oturum istemez): hiç kullanıcı yoksa ilk yöneticinin formu açılır.
+pub async fn setup_status() -> Result<SetupStatus, ApiError> {
+    get("/api/v1/setup").await
+}
+
+/// İlk yöneticiyi açar ve oturumunu başlatır.
+pub async fn create_first_admin(input: &FirstAdminInput) -> Result<CurrentUser, ApiError> {
+    post("/api/v1/setup/admin", input).await
 }
 
 /// Son 30 günün kurları.

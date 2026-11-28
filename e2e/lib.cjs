@@ -49,7 +49,7 @@ const PAGES = [
   '/cariler/01900000-0000-7000-8000-0000000000c1', '/cariler/01900000-0000-7000-8000-0000000000c1/duzenle',
   '/kasa-banka', '/kasa-banka/yeni', '/stok', '/stok/giris', '/sayim',
   '/uretim/yeni', '/stok-cikis/yeni',
-  '/stok-cikis', '/kurlar', '/ayarlar', '/gecmis', '/kullanicilar', '/kullanicilar/yeni', '/roller', '/kdv', '/matbu',
+  '/stok-cikis', '/kurlar', '/ayarlar', '/kurulum', '/kurulum?adim=4', '/kurulum?adim=5', '/gecmis', '/kullanicilar', '/kullanicilar/yeni', '/roller', '/kdv', '/matbu',
   '/musavir-paketi', '/donem-sonu', '/eski-program', '/acilis', '/guncelleme', '/yedek', '/raporlar',
   '/giderler/yeni', '/giderler?sekme=tekrarlayan', '/giderler?sekme=kategoriler', '/personel/yeni', '/demirbaslar/yeni',
 ];

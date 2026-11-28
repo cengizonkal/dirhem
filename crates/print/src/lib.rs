@@ -3,6 +3,7 @@
 
 pub mod invoice_copy;
 pub mod invoice_form;
+mod logo;
 pub mod open_statement;
 pub mod quote;
 pub mod samples;

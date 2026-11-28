@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use common::Client;
 use dirhem_api_types::{
     CancelSalesInvoice, DocumentStatus, LotPick, PendingApproval, PendingReason, PostPreview,
-    PostSalesInvoice, ProblemCode, SalesInvoice, SalesInvoiceInput, SalesLineInput,
+    PostSalesInvoice, ProblemCode, SalesInvoice, SalesInvoiceInput, SalesLineInput, Settings,
 };
 use dirhem_domain::Currency;
 use rust_decimal::{Decimal, dec};
@@ -937,4 +937,70 @@ async fn the_product_stock_counts_sellable_and_expired_lots(db: PgPool) {
     let reply = world.admin.get("/api/v1/products/stock?ids=abc").await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(reply.problem().errors[0].field, "ids");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_invoice_prefix_comes_from_the_settings_until_the_first_invoice_of_the_year(
+    db: PgPool,
+) {
+    let world = world(&db).await;
+    lot(&db, world.dish, None, day(1), 10).await;
+    // Bu yılın faturası: önek kilidi bugünün yılına bakar.
+    let today: Date = sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Europe/Nicosia')::date")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
+         VALUES ($1, 'EUR', 'buying', 50, 'tcmb') ON CONFLICT DO NOTHING",
+    )
+    .bind(today)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let settings: Settings = world.admin.get("/api/v1/settings").await.json();
+    assert_eq!(settings.fields.invoice_prefix, "KM");
+    assert!(!settings.invoice_prefix_locked);
+    let mut fields = settings.fields;
+    fields.legal_name = "Firma".to_owned();
+    fields.invoice_prefix = " ab1 ".to_owned();
+    let saved: Settings = world.admin.put("/api/v1/settings", &fields).await.json();
+    assert_eq!(saved.fields.invoice_prefix, "AB1");
+
+    let id = Uuid::now_v7();
+    world
+        .admin
+        .put(
+            &url(id),
+            &SalesInvoiceInput {
+                invoice_date: today,
+                ..draft(&world, vec![line(world.dish, 1, dec!(10))])
+            },
+        )
+        .await;
+    let preview: PostPreview = world
+        .admin
+        .get(&format!("{}/preview", url(id)))
+        .await
+        .json();
+    let year = today.year();
+    assert_eq!(preview.next_invoice_no, format!("AB1-{year}-00001"));
+    let posted: SalesInvoice = post(&world.admin, id, 1).await.json();
+    assert_eq!(posted.invoice_no, Some(format!("AB1-{year}-00001")));
+
+    // Bu yıl fatura kesildi: önek yıl içinde değişmez, öteki ayarlar değişir.
+    let locked: Settings = world.admin.get("/api/v1/settings").await.json();
+    assert!(locked.invoice_prefix_locked);
+    let mut fields = locked.fields;
+    fields.invoice_prefix = "CD".to_owned();
+    let reply = world.admin.put("/api/v1/settings", &fields).await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(reply.problem().errors[0].field, "invoice_prefix");
+    fields.invoice_prefix = "AB1".to_owned();
+    fields.invoice_max_lines = 12;
+    assert_eq!(
+        world.admin.put("/api/v1/settings", &fields).await.status,
+        StatusCode::OK
+    );
 }

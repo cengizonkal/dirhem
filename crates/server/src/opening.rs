@@ -155,6 +155,7 @@ async fn status(
         last_invoice_number: last.unwrap_or(0),
         legacy_max_form_no: legacy,
         series_set_on,
+        invoice_prefix: settings::invoice_prefix(&mut *state.db.acquire().await?).await?,
     }))
 }
 
@@ -719,14 +720,16 @@ async fn set_series(
         return Err(ApiError::field("last_number", "Geçersiz numara ya da yıl."));
     }
     let mut tx = state.db.begin().await?;
+    let prefix = settings::invoice_prefix(&mut tx).await?;
     sqlx::query(
         "INSERT INTO document_series (doc_type, year, prefix, last_number)
-         VALUES ('sales_invoice', $1, 'KM', $2)
+         VALUES ('sales_invoice', $1, $3, $2)
          ON CONFLICT (doc_type, year) DO UPDATE
             SET last_number = greatest(document_series.last_number, EXCLUDED.last_number)",
     )
     .bind(input.year)
     .bind(input.last_number)
+    .bind(&prefix)
     .execute(&mut *tx)
     .await?;
     audit::record(
@@ -737,7 +740,7 @@ async fn set_series(
             entity_type: SERIES_ENTITY,
             entity_id: None,
             summary: format!(
-                "Fatura numarası devralındı: sıradaki KM-{}-{:05}",
+                "Fatura numarası devralındı: sıradaki {prefix}-{}-{:05}",
                 input.year,
                 input.last_number + 1
             ),

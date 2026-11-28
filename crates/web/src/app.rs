@@ -1,4 +1,4 @@
-use dirhem_api_types::{CurrentUser, Environment, Permission};
+use dirhem_api_types::{Branding, CurrentUser, Environment, Permission};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::{ParentRoute, Route, Router, Routes};
@@ -18,7 +18,7 @@ use crate::home::{Home, NotFound};
 use crate::imports_page::{ImportFilePage, ImportList};
 use crate::legacy_invoices::{LegacyInvoiceList, LegacyInvoicePage};
 use crate::loans_page::{LoanPage, LoansPage};
-use crate::login::Login;
+use crate::login::{FirstAdmin, Login};
 use crate::money_accounts::{MoneyAccountPage, MoneyAccounts};
 use crate::month_end_pages::{FormsPage, VatPage};
 use crate::old_program_page::OldProgramPage;
@@ -38,6 +38,7 @@ use crate::reports_page::{ReportPage, ReportsIndex};
 use crate::sales_invoice::SalesInvoicePage;
 use crate::sales_list::SalesList;
 use crate::settings_page::SettingsPage;
+use crate::setup_page::SetupPage;
 use crate::shell::Shell;
 use crate::stock_entry_page::StockEntryPage;
 use crate::stock_ops_pages::{
@@ -56,6 +57,30 @@ pub struct Session {
     pub user: RwSignal<Option<CurrentUser>>,
     /// Bağlanılan sunucu canlı mı, test mi.
     pub environment: RwSignal<Environment>,
+    /// Firmanın adı ve logosu: giriş ekranında ve menüde.
+    pub branding: RwSignal<Branding>,
+}
+
+impl Session {
+    /// Firmanın adını ve logosunu sunucudan yeniden okur (ayarlar ya da logo değişince).
+    pub fn refresh_branding(self) {
+        spawn_local(async move {
+            if let Ok(branding) = api::branding().await {
+                set_title(branding.name.as_deref());
+                self.branding.set(branding);
+            }
+        });
+    }
+}
+
+/// Sekmenin başlığı: "Örnek Medikal · Dirhem"; firma adı yoksa "Dirhem".
+fn set_title(name: Option<&str>) {
+    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+        document.set_title(&match name {
+            Some(name) => format!("{name} · Dirhem"),
+            None => "Dirhem".to_owned(),
+        });
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -70,26 +95,35 @@ pub fn App() -> impl IntoView {
     let session = Session {
         user: RwSignal::new(None),
         environment: RwSignal::new(Environment::Live),
+        branding: RwSignal::new(Branding::default()),
     };
     provide_context(session);
     provide_context(Toasts::new());
     Unsaved::install();
+    // Hiç kullanıcı yok: giriş ekranı yerine ilk yöneticinin formu açılır.
+    let needs_admin = RwSignal::new(false);
 
-    // Sayfa açılırken sunucuya sorulur: hangi ortam, oturum sürüyor mu?
+    // Sayfa açılırken sunucuya sorulur: hangi ortam, oturum sürüyor mu, kullanıcı var mı?
     let startup = RwSignal::new(Startup::Checking);
+    session.refresh_branding();
     spawn_local(async move {
         let health = match api::health().await {
             Ok(health) => health,
             Err(error) => return startup.set(Startup::Failed(error.message())),
         };
         session.environment.set(health.environment);
-        match api::me().await {
-            Ok(user) => {
-                session.user.set(user);
-                startup.set(Startup::Ready);
+        let user = match api::me().await {
+            Ok(user) => user,
+            Err(error) => return startup.set(Startup::Failed(error.message())),
+        };
+        if user.is_none() {
+            match api::setup_status().await {
+                Ok(status) => needs_admin.set(status.needs_admin),
+                Err(error) => return startup.set(Startup::Failed(error.message())),
             }
-            Err(error) => startup.set(Startup::Failed(error.message())),
         }
+        session.user.set(user);
+        startup.set(Startup::Ready);
     });
 
     // Sayfa en az ekran yüksekliğindedir; şerit (varsa) üstte durur, içerik kalanı doldurur.
@@ -108,7 +142,16 @@ pub fn App() -> impl IntoView {
             Startup::Failed(message) => view! { <Notice text=message /> }.into_any(),
             Startup::Ready => {
                 view! {
-                    <Show when=move || session.user.get().is_some() fallback=|| view! { <Login /> }>
+                    <Show
+                        when=move || session.user.get().is_some()
+                        fallback=move || {
+                            if needs_admin.get() {
+                                view! { <FirstAdmin done=needs_admin /> }.into_any()
+                            } else {
+                                view! { <Login /> }.into_any()
+                            }
+                        }
+                    >
                         <Router>
                             <Routes fallback=|| view! { <Notice text="Sayfa bulunamadı.".to_owned() /> }>
                                 // Bütün sayfalar çerçevenin (menü + üst çubuk) içinde açılır.
@@ -168,6 +211,7 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("bekleyen") view=PendingSales />
                                     <Route path=path!("kurlar") view=RatesPage />
                                     <Route path=path!("ayarlar") view=SettingsPage />
+                                    <Route path=path!("kurulum") view=|| view! { <Guard permission=Permission::SettingsEdit><SetupPage /></Guard> } />
                                     <Route path=path!("gecmis") view=|| view! { <Guard permission=Permission::AuditView><AuditFeed /></Guard> } />
                                     <Route path=path!("kullanicilar") view=|| view! { <Guard permission=Permission::UserManage><Users /></Guard> } />
                                     <Route path=path!("kullanicilar/:id") view=|| view! { <Guard permission=Permission::UserManage><UserPage /></Guard> } />

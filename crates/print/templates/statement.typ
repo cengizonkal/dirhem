@@ -18,9 +18,20 @@
 #set text(font: "Liberation Sans", size: 9pt, lang: "tr", fill: ink)
 #set par(leading: 0.45em, spacing: 0.6em)
 
+// Başlıktaki logo (`logo.rs`): firmanın logosu; yoksa logo basılmaz. Geniş logo en çok 40 mm geniş,
+// öteki 18 mm yüksektir.
+#let logo = if "logo" in sys.inputs {
+  if sys.inputs.logo_wide {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, width: 40mm)
+  } else {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, height: 18mm)
+  }
+}
+
 #grid(
-  columns: (1fr, 1fr),
+  columns: if logo == none { (1fr, 1fr) } else { (auto, 1fr, 1fr) },
   gutter: 8mm,
+  ..if logo != none { (logo,) },
   [
     #text(size: 13pt, weight: "bold")[#data.company.name] \
     #data.company.address \

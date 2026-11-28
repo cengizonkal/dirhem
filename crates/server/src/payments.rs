@@ -2803,12 +2803,8 @@ async fn statement_pdf(
         _ => "ekstre.pdf".to_owned(),
     };
     let doc = StatementDoc {
-        company: Header {
-            name: company.legal_name,
-            address: company.address.unwrap_or_default(),
-            tax: tax(company.tax_office, company.tax_no),
-            phone: company.phone.unwrap_or_default(),
-        },
+        company: crate::settings::print_header(&company),
+        logo: crate::logo::load(&state.db).await?,
         party: Header {
             name: party_name,
             address: party.0.unwrap_or_default(),

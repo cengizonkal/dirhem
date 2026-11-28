@@ -111,22 +111,29 @@ async fn login(
         .execute(&state.db)
         .await?;
 
-    let user_agent = user_agent(&headers);
+    let (jar, user) = start_session(&state, jar, &headers, user_id).await?;
+    Ok((jar, Json(user)))
+}
+
+/// Kullanıcıya oturum açar: çerez ve oturumun kullanıcısı. Giriş ve ilk yönetici kullanır.
+pub(crate) async fn start_session(
+    state: &AppState,
+    jar: CookieJar,
+    headers: &HeaderMap,
+    user_id: Uuid,
+) -> Result<(CookieJar, CurrentUser), ApiError> {
+    let user_agent = user_agent(headers);
     let token = session::create(
         &state.db,
         user_id,
-        client_ip(&headers),
+        client_ip(headers),
         user_agent.as_deref(),
     )
     .await?;
     let user = session::find_user(&state.db, &token)
         .await?
         .ok_or_else(|| ApiError::internal("yeni açılan oturum bulunamadı"))?;
-
-    Ok((
-        jar.add(session::cookie(state.environment, token)),
-        Json(user),
-    ))
+    Ok((jar.add(session::cookie(state.environment, token)), user))
 }
 
 async fn me(Extension(user): Extension<CurrentUser>) -> Json<CurrentUser> {
@@ -160,7 +167,7 @@ fn user_agent(headers: &HeaderMap) -> Option<String> {
 
 /// İsteği gönderen cihazın adresi. Sunucu yalnızca Caddy'nin arkasında dinler;
 /// gerçek adres `X-Forwarded-For` başlığının ilk değerindedir.
-fn client_ip(headers: &HeaderMap) -> Option<IpAddr> {
+pub(crate) fn client_ip(headers: &HeaderMap) -> Option<IpAddr> {
     headers
         .get("x-forwarded-for")?
         .to_str()

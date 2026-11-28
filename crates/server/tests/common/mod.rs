@@ -22,6 +22,7 @@ pub struct Client {
 
 pub struct Reply {
     pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
     pub body: Vec<u8>,
 }
 
@@ -136,6 +137,18 @@ impl Client {
         self.send(request, Body::from(body)).await
     }
 
+    /// Gövdesi ham bayt olan PUT isteği.
+    pub async fn put_bytes(&self, uri: &str, content_type: &str, body: Vec<u8>) -> Reply {
+        let request = Request::put(uri).header(header::CONTENT_TYPE, content_type);
+        self.send(request, Body::from(body)).await
+    }
+
+    /// Ek başlıklı GET isteği.
+    pub async fn get_with(&self, uri: &str, name: &str, value: &str) -> Reply {
+        self.send(Request::get(uri).header(name, value), Body::empty())
+            .await
+    }
+
     pub async fn delete(&self, uri: &str) -> Reply {
         self.send(Request::delete(uri), Body::empty()).await
     }
@@ -153,6 +166,7 @@ impl Client {
             .unwrap();
         Reply {
             status: response.status(),
+            headers: response.headers().clone(),
             body: response
                 .into_body()
                 .collect()

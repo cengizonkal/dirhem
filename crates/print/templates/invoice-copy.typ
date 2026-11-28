@@ -20,11 +20,21 @@
 #set par(leading: 0.45em, spacing: 0.6em)
 
 // Başlık: logo, firma; sağda belge bilgileri.
+// Başlıktaki logo (`logo.rs`): firmanın logosu ya da Dirhem'in. Geniş logo en çok 40 mm geniş,
+// öteki 18 mm yüksektir.
+#let logo = if "logo" in sys.inputs {
+  if sys.inputs.logo_wide {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, width: 40mm)
+  } else {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, height: 18mm)
+  }
+}
+
 #grid(
-  columns: (18mm, 1fr, auto),
+  columns: (auto, 1fr, auto),
   column-gutter: 5mm,
   align: top,
-  image("logo.svg", width: 18mm),
+  logo,
   {
     let lines = (data.company.address, data.company.tax, data.company.phone).filter(l => l != "")
     if data.company.name != "" { text(size: 13pt, weight: "bold", data.company.name) }

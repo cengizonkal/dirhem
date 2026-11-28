@@ -1161,15 +1161,17 @@ impl<'a> Import<'a> {
         self.sections.push(section);
 
         // Program fatura numarasının devri: en son yılın son numarası.
+        let prefix = crate::settings::invoice_prefix(&mut *tx).await?;
         for (year, last) in &series {
             sqlx::query(
                 "INSERT INTO document_series (doc_type, year, prefix, last_number)
-                 VALUES ('sales_invoice', $1, 'KM', $2)
+                 VALUES ('sales_invoice', $1, $3, $2)
                  ON CONFLICT (doc_type, year) DO UPDATE
                     SET last_number = greatest(document_series.last_number, EXCLUDED.last_number)",
             )
             .bind(year)
             .bind(last)
+            .bind(&prefix)
             .execute(&mut *tx)
             .await?;
         }
@@ -1181,7 +1183,7 @@ impl<'a> Import<'a> {
             .bind(year)
             .fetch_one(&mut *tx)
             .await?;
-            self.next_invoice_no = Some(format!("KM-{year}-{:05}", last + 1));
+            self.next_invoice_no = Some(format!("{prefix}-{year}-{:05}", last + 1));
         }
         Ok(())
     }

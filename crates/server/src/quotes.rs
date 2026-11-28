@@ -1201,12 +1201,8 @@ async fn pdf(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Resp
         draft: quote.status == QuoteStatus::Draft,
         date: format::date(quote.quote_date),
         valid_until: quote.valid_until.map(format::date).unwrap_or_default(),
-        company: Header {
-            name: company.legal_name,
-            address: company.address.unwrap_or_default(),
-            tax: tax(company.tax_office, company.tax_no),
-            phone: company.phone.unwrap_or_default(),
-        },
+        company: crate::settings::print_header(&company),
+        logo: crate::logo::load(&state.db).await?,
         customer: Header {
             name: quote.customer_name.clone(),
             address: customer.0.unwrap_or_default(),

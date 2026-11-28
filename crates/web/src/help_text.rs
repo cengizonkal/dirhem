@@ -127,6 +127,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["matbu"] => &FORMS,
         // Ayarlar
         ["ayarlar"] => &SETTINGS,
+        ["kurulum"] => &SETUP,
         ["kullanicilar"] => &USERS,
         ["kullanicilar", _] => &USER_FORM,
         ["roller"] => &ROLES,
@@ -152,7 +153,7 @@ pub static GENERAL: Topic = Topic {
         "Gruptaki sayfanın adına basın. Sayfa açılır.",
         "Bir faturayı, ürünü ya da cariyi bulmak için üstteki arama kutusuna yazın.",
         "Günün işlerini görmek için \"Ana sayfa\"ya ve \"Hatırlatmalar\"a bakın.",
-        "Ana sayfaya dönmek için sol üstteki Dirhem logosuna basın.",
+        "Ana sayfaya dönmek için sol üstteki logoya basın.",
         "Sayfanın nasıl kullanıldığını görmek için \"Yardım\" düğmesine basın.",
     ],
     terms: &[],
@@ -3079,13 +3080,70 @@ static FORMS: Topic = Topic {
 // Ayarlar
 // ---------------------------------------------------------------------------------------------
 
+static SETUP: Topic = Topic {
+    title: "Kurulum sihirbazı",
+    about: "Sihirbaz yeni kurulan Dirhem'i firmanıza göre ayarlar. Altı adımı vardır: firma, logo, \
+            kurallar, fatura numarası, kasa ve banka, son olarak sonraki işler.",
+    steps: &[
+        "\"Firma\" adımında unvanı ve iletişim bilgilerini yazın. Sonra \"Kaydet ve devam\"a basın.",
+        "Logonuz varsa, \"Logo seç\" düğmesine basın. Logonuz yoksa, \"Devam\"a basın.",
+        "Kur ve KDV kurallarını mali müşavirinize sorun.",
+        "\"Kurallar\" adımında kur türünü ve hangi günün kurunu seçin.",
+        "\"Fatura no\" adımında fatura önekini yazın. Dirhem önek olarak unvanın baş harflerini önerir.",
+        "Elinizdeki ilk boş matbu formun numarasını yazın.",
+        "\"Kasa, banka\" adımında açılacak kasaları işaretleyin.",
+        "Banka hesabını açmak için hesabın adını, para birimini ve IBAN'ı yazın.",
+        "Son adımda sonraki işlerin listesine bakın.",
+    ],
+    terms: &[
+        (
+            "Adım çubuğu",
+            "Sayfanın üstündeki numaralı düğmelerdir. Bir numaraya basarsanız, o adım açılır. \
+             Bitmiş adımda ✓ işareti görünür.",
+        ),
+        (
+            "Kaydet ve devam",
+            "Adımı kaydeder ve sonraki adımı açar. Dirhem her adımı ayrı kaydeder.",
+        ),
+        (
+            "Fatura öneki",
+            "Satış faturası numarasının başıdır. Önek KM ise, numara KM-2026-00001 olur.",
+        ),
+        (
+            "İlk boş matbu formun numarası",
+            "Elinizdeki matbu formların en küçük numarasıdır. Dirhem faturayı keserken bu \
+             numarayı önerir.",
+        ),
+    ],
+    notes: &[
+        "Dikkat: Kuralları kesin bilmiyorsanız, önerilen değerlerle devam edin. Bütün ayarları \
+         sonra \"Firma ayarları\" sayfasında değiştirebilirsiniz.",
+        "Önce firma bilgilerini kaydedin. Unvan girilmeden kurallar ve fatura numarası \
+         kaydedilmez.",
+        "Sihirbazı yarıda bırakırsanız, kaydedilen adımlar kalır. Sihirbaz ana sayfadaki \
+         \"Kuruluş adımları\" kartından ya da \"Firma ayarları\" sayfasından yeniden açılır.",
+        "Eski programınızda bu yıl fatura kestiyseniz, son numarayı \"Açılış\" sayfasında \
+         devralın.",
+        "Kasa ya da banka hesabı zaten açıldıysa, adım yalnız hesapların listesini gösterir.",
+    ],
+    related: &[
+        ("Firma ayarları", "/ayarlar"),
+        ("Açılış", "/acilis"),
+        ("Kasa ve banka", "/kasa-banka"),
+        ("Kullanıcılar", "/kullanicilar"),
+    ],
+};
+
 static SETTINGS: Topic = Topic {
     title: "Firma ayarları",
     about: "Firmanın bilgileri ve Dirhem'in genel kuralları bu sayfadadır: kur, uyarı eşikleri, \
             fatura kalem sınırı ve vade hatırlatmaları.",
     steps: &[
-        "\"Firma\" bölümünde unvanı, vergi bilgilerini, telefonu ve adresi yazın. Bu bilgiler \
-         teklif, ekstre ve fatura çıktılarının başlığında görünür.",
+        "\"Firma\" bölümünde unvanı, vergi bilgilerini, telefonu, adresi ve e-postayı yazın. Bu \
+         bilgiler teklif, ekstre ve fatura çıktılarının başlığında görünür.",
+        "Menüde kısa bir ad görmek için \"Kısa ad\" kutusuna yazın.",
+        "Logo eklemek için \"Logo seç\" düğmesine basın. Dirhem logoyu hemen kaydeder.",
+        "\"Fatura numarası\" bölümünde \"Fatura öneki\"ni yazın.",
         "Kur kuralını mali müşavirinize sorun.",
         "\"Kur\" bölümünde \"Kur türü\"nü ve \"Hangi günün kuru\"nu seçin. Kur türü alış ya da \
          satış kurudur.",
@@ -3097,6 +3155,20 @@ static SETTINGS: Topic = Topic {
          altında durur.",
     ],
     terms: &[
+        (
+            "Kısa ad",
+            "Menüde, giriş ekranında ve sekme başlığında görünen addır. Kutu boşsa unvan görünür.",
+        ),
+        (
+            "Logo",
+            "Teklifin, ekstrenin ve fatura suretinin başında, menüde ve giriş ekranında görünür. \
+             Logo yoksa, çıktılarda Dirhem'in logosu görünür. Matbu faturaya logo basılmaz.",
+        ),
+        (
+            "Fatura öneki",
+            "Satış faturası numarasının başıdır. Önek KM ise, numara KM-2026-00001 olur. Bu yıl \
+             fatura kesildiyse, önek yıl içinde değişmez.",
+        ),
         (
             "SKT uyarı eşikleri (gün)",
             "Son kullanma tarihine kaç gün kala uyarı çıkacağını söyler. Birden çok sayıyı \
@@ -3131,8 +3203,10 @@ static SETTINGS: Topic = Topic {
          Sayfanın başı bunun nedenini yazar.",
         "Her alanın altındaki gri satır, alanın ne işe yaradığını söyler.",
         "Kaydetmeden başka bir sayfaya geçerseniz, Dirhem önce sorar.",
+        "Logo \"Kaydet\" düğmesini beklemez. Dirhem logoyu seçildiği anda kaydeder.",
     ],
     related: &[
+        ("Kurulum sihirbazı", "/kurulum"),
         ("Kurlar", "/kurlar"),
         ("Hatırlatmalar", "/hatirlatmalar"),
         ("KDV ve dönem kilidi", "/kdv"),

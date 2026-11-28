@@ -2,7 +2,7 @@
 //! kuralı (`reminders_page::RuleFields`). Tek "Kaydet" bütün bölümleri kaydeder; telefonda
 //! ekranın altında durur. Kaydedilmemiş değişiklik varken sayfadan çıkılırsa sorulur.
 
-use dirhem_api_types::{CompanySettings, Permission, RateDateRule, RateKind, Settings};
+use dirhem_api_types::{CompanySettings, Permission, Settings};
 use dirhem_domain::format;
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 
 use crate::api;
+use crate::company_ui::{LogoField, RateFields};
 use crate::money_ui::fix_summary;
 use crate::ui::{
     ACTION_BAR, Checkbox, ClientErrors, ErrorAlert, Field, FormErrors, INPUT, LEAD, LoadError,
@@ -27,6 +28,14 @@ pub fn SettingsPage() -> impl IntoView {
              vade hatırlatmaları. Alttaki tek \"Kaydet\" düğmesi bütün bölümleri kaydeder; kaydetmeden \
              çıkarsanız Dirhem sorar."
         </p>
+        <Show when=move || can(Permission::SettingsEdit).get()>
+            <p class="mt-1 text-sm">
+                <A href="/kurulum" attr:class="font-medium text-sky-800 hover:underline">
+                    "Kurulum sihirbazı"
+                </A>
+                <span class="text-slate-600">": ayarları adım adım yapın."</span>
+            </p>
+        </Show>
         {move || match settings.get() {
             None => view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
             Some(Err(error)) => {
@@ -46,10 +55,16 @@ fn SettingsForm(current: Settings) -> impl IntoView {
     let text = |value: Option<String>| RwSignal::new(value.unwrap_or_default());
 
     let legal_name = RwSignal::new(fields.legal_name);
+    let short_name = text(fields.short_name);
     let tax_office = text(fields.tax_office);
     let tax_no = text(fields.tax_no);
     let address = text(fields.address);
     let phone = text(fields.phone);
+    let email = text(fields.email);
+    let invoice_prefix = RwSignal::new(fields.invoice_prefix);
+    let prefix_locked = current.invoice_prefix_locked;
+    let has_logo = RwSignal::new(current.has_logo);
+    let session = expect_context::<crate::app::Session>();
     let rate_kind = RwSignal::new(fields.rate_kind);
     let rate_date_rule = RwSignal::new(fields.rate_date_rule);
     let expiry_warn_days = RwSignal::new(
@@ -98,10 +113,13 @@ fn SettingsForm(current: Settings) -> impl IntoView {
         }
         let input = CompanySettings {
             legal_name: legal_name.get_untracked().trim().to_owned(),
+            short_name: optional_text(&short_name.get_untracked()),
             tax_office: optional_text(&tax_office.get_untracked()),
             tax_no: optional_text(&tax_no.get_untracked()),
             address: optional_text(&address.get_untracked()),
             phone: optional_text(&phone.get_untracked()),
+            email: optional_text(&email.get_untracked()),
+            invoice_prefix: invoice_prefix.get_untracked().trim().to_uppercase(),
             rate_kind: rate_kind.get_untracked(),
             rate_date_rule: rate_date_rule.get_untracked(),
             expiry_warn_days: days,
@@ -116,6 +134,8 @@ fn SettingsForm(current: Settings) -> impl IntoView {
                 Ok(saved) => {
                     unsaved.dirty.set(false);
                     configured.set(true);
+                    invoice_prefix.set(saved.fields.invoice_prefix.clone());
+                    session.refresh_branding();
                     expiry_warn_days.set(
                         saved
                             .fields
@@ -166,6 +186,14 @@ fn SettingsForm(current: Settings) -> impl IntoView {
                         max_length=200
                         hint="Firmanın resmî adı: teklif, ekstre ve fatura çıktılarının başlığında yazar."
                     />
+                    <TextField
+                        label="Kısa ad"
+                        value=short_name
+                        errors
+                        field="short_name"
+                        max_length=40
+                        hint="Menüde, giriş ekranında ve sekme başlığında yazar. Boşsa unvan yazar."
+                    />
                     <div class="grid gap-4 sm:grid-cols-3">
                         <TextField
                             label="Vergi dairesi"
@@ -202,6 +230,47 @@ fn SettingsForm(current: Settings) -> impl IntoView {
                             class=INPUT
                         ></textarea>
                     </Field>
+                    <TextField
+                        label="E-posta"
+                        value=email
+                        errors
+                        field="email"
+                        input_type="email"
+                        hint="Teklif ve ekstre çıktılarının başlığında, telefonun yanında yazar."
+                    />
+                </section>
+
+                <section class="space-y-4 rounded-xl bg-white p-5 shadow-sm">
+                    <h2 class="font-semibold">"Logo"</h2>
+                    // Logo "Kaydet"i beklemez: seçilince yüklenir.
+                    <LogoField has_logo editable />
+                </section>
+
+                <section class="space-y-4 rounded-xl bg-white p-5 shadow-sm">
+                    <h2 class="font-semibold">"Fatura numarası"</h2>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <TextField
+                            label="Fatura öneki"
+                            value=invoice_prefix
+                            errors
+                            field="invoice_prefix"
+                            max_length=6
+                            disabled=Signal::derive(move || prefix_locked)
+                            hint="Büyük harf ya da rakam, en çok 6 karakter."
+                        />
+                        <p class="self-center text-sm text-slate-600">
+                            {move || format!(
+                                "Fatura numarası: {}-{}-00001",
+                                invoice_prefix.get().trim().to_uppercase(),
+                                crate::money_ui::today().year(),
+                            )}
+                        </p>
+                    </div>
+                    <Show when=move || prefix_locked>
+                        <p class="text-sm text-slate-600">
+                            "Bu yıl fatura kesildi: önek yıl içinde değişmez."
+                        </p>
+                    </Show>
                 </section>
 
                 <section class="space-y-4 rounded-xl bg-white p-5 shadow-sm">
@@ -210,60 +279,7 @@ fn SettingsForm(current: Settings) -> impl IntoView {
                         "Kurlar her iş günü TCMB'den alınır. Hangi kurun ve hangi günün kurunun kullanılacağını \
                          mali müşavirinize sorun; kesilmiş belgelerin kuru sonradan değişmez."
                     </p>
-                    <div class="grid gap-4 sm:grid-cols-2">
-                        <Field
-                            label="Kur türü"
-                            error=errors.get("rate_kind")
-                            hint="Dövizli belgeler TL'ye TCMB'nin bu kuruyla çevrilir."
-                        >
-                            <select
-                                class=INPUT
-                                on:change=move |event| {
-                                    rate_kind.set(if event_target_value(&event) == "selling" {
-                                        RateKind::Selling
-                                    } else {
-                                        RateKind::Buying
-                                    })
-                                }
-                            >
-                                <option value="buying" selected=move || rate_kind.get() == RateKind::Buying>
-                                    "TCMB döviz alış"
-                                </option>
-                                <option value="selling" selected=move || rate_kind.get() == RateKind::Selling>
-                                    "TCMB döviz satış"
-                                </option>
-                            </select>
-                        </Field>
-                        <Field
-                            label="Hangi günün kuru"
-                            error=errors.get("rate_date_rule")
-                            hint="Belgenin tarihine göre hangi günün kurunun alınacağı."
-                        >
-                            <select
-                                class=INPUT
-                                on:change=move |event| {
-                                    rate_date_rule.set(if event_target_value(&event) == "previous_business_day" {
-                                        RateDateRule::PreviousBusinessDay
-                                    } else {
-                                        RateDateRule::SameDay
-                                    })
-                                }
-                            >
-                                <option
-                                    value="same_day"
-                                    selected=move || rate_date_rule.get() == RateDateRule::SameDay
-                                >
-                                    "Belge günü yayımlanan kur"
-                                </option>
-                                <option
-                                    value="previous_business_day"
-                                    selected=move || rate_date_rule.get() == RateDateRule::PreviousBusinessDay
-                                >
-                                    "Belge gününden önceki iş gününün kuru"
-                                </option>
-                            </select>
-                        </Field>
-                    </div>
+                    <RateFields rate_kind rate_date_rule errors />
                 </section>
 
                 <section class="space-y-4 rounded-xl bg-white p-5 shadow-sm">

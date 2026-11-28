@@ -1,12 +1,12 @@
 //! Komut satırından yapılan yönetim işleri.
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::auth::password;
 
 /// Kurulumda verilen "Yönetici" rolünün adı (migrations/0009_seed.sql).
-const ADMIN_ROLE: &str = "Yönetici";
+pub const ADMIN_ROLE: &str = "Yönetici";
 pub const MIN_PASSWORD_LENGTH: usize = 10;
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +48,18 @@ pub async fn create_user(
     password: &str,
     role: &str,
 ) -> Result<Uuid, CreateAdminError> {
+    let mut connection = db.acquire().await?;
+    create_user_in(&mut connection, username, display_name, password, role).await
+}
+
+/// [`create_user`], verilen bağlantıda (transaction içinde de olabilir).
+pub async fn create_user_in(
+    connection: &mut PgConnection,
+    username: &str,
+    display_name: &str,
+    password: &str,
+    role: &str,
+) -> Result<Uuid, CreateAdminError> {
     if !is_valid_username(username) {
         return Err(CreateAdminError::InvalidUsername);
     }
@@ -61,7 +73,7 @@ pub async fn create_user(
 
     let role_id: Uuid = sqlx::query_scalar("SELECT id FROM roles WHERE name = $1")
         .bind(role)
-        .fetch_optional(db)
+        .fetch_optional(&mut *connection)
         .await?
         .ok_or(CreateAdminError::RoleMissing)?;
 
@@ -80,7 +92,7 @@ pub async fn create_user(
     .bind(display_name)
     .bind(password_hash)
     .bind(role_id)
-    .execute(db)
+    .execute(&mut *connection)
     .await;
 
     match result {

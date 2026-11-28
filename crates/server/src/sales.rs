@@ -36,8 +36,6 @@ use crate::{AppState, audit, authz, input, ledger, payments, rates, settings};
 
 /// `document_series` ve `journal_entries.source_type` için belge türü.
 const DOC_TYPE: &str = "sales_invoice";
-/// Program numarasının öneki: `KM-2026-00236`.
-const PREFIX: &str = "KM";
 
 pub fn protected_routes() -> Router<AppState> {
     Router::new()
@@ -943,7 +941,10 @@ async fn preview(
         suggested_form_no: suggested,
         shortages,
         next_invoice_no: invoice_number(
-            prefix.as_deref().unwrap_or(PREFIX),
+            &match prefix {
+                Some(prefix) => prefix,
+                None => settings::invoice_prefix(&mut connection).await?,
+            },
             year,
             last.unwrap_or(0) + 1,
         ),
@@ -1083,7 +1084,8 @@ async fn post_invoice(
         .ok_or_else(|| ApiError::internal("satış fişinde 120 satırı yok"))?;
 
     let year = invoice.invoice_date.year();
-    let (prefix, number) = ledger::next_number(&mut tx, DOC_TYPE, year, PREFIX).await?;
+    let default_prefix = settings::invoice_prefix(&mut tx).await?;
+    let (prefix, number) = ledger::next_number(&mut tx, DOC_TYPE, year, &default_prefix).await?;
     let invoice_no = invoice_number(&prefix, year, number);
 
     // Taslaktaki parti seçimi yerine düşülen partiler yazılır.

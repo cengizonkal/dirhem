@@ -78,7 +78,10 @@ Faz 7 (güvenlik temeli)
 **İşler**
 
 - [ ] Tarama: kodda, yardım metinlerinde ve varsayılanlarda firmaya özgü ne var? Örnek: firma adı, logo, belge seri öneki, eski programın adı, medikal örnekler.
-- [ ] İlk kurulum sihirbazı: firma bilgileri (ad, adres, vergi no, logo), ilk yönetici, para birimleri, KDV oranları, hesap planı (varsayılan KKTC Tek Düzen), belge serileri.
+- [x] İlk kurulum sihirbazı (28.11.2026, `/kurulum`): firma bilgileri (unvan, kısa ad, vergi, adres, telefon, e-posta), logo, kurallar (kur, ithalat KDV'si, kalem sınırı, SKT), satış faturası öneki ve ilk matbu no, kasa ve banka hesapları. İlk yönetici tarayıcıdan açılır: hiç kullanıcı yokken giriş ekranının yerinde "Hoş geldiniz" formu durur, ilk kullanıcı açılınca kapanır.
+  - Logo veritabanında durur (gece yedeğine girer); teklif, hesap bildirisi, fatura sureti ve ekstrenin başında, menüde ve giriş ekranında görünür. Logo yoksa çıktılar bugünkü gibi Dirhem'in logosunu basar.
+  - Fatura öneki ayardadır (`company_settings.invoice_prefix`); bu yıl fatura kesildiyse yıl içinde değişmez. Var olan kurulumda göç öneki son yılın serisinden alır (KM).
+  - [ ] Kalan: para birimleri (bugün TRY, EUR, USD) ve KDV oranları sihirbazda yok; hesap planı KKTC Tek Düzen ile gelir. Koddaki varsayılan önek hâlâ "KM" (testler bu numaralarla yazılı); sihirbaz her firmaya kendi önekini sorar.
 - [ ] Özellik anahtarları: SKT takibi, ithalat dosyası, ödünç mal, üretim girişi, teklif, telefon ekranları. Kapalı özellik menüde görünmez.
 - [ ] Matbu fatura formu: alan yerleri ayardan girilir; deneme baskısı sayfası. Her firmanın formu başkadır.
 - [ ] Muhasip rolü: salt okunur. Raporları, yevmiyeyi, mizanı ve müşavir paketini görür. Kayıt giremez.

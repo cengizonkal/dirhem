@@ -49,13 +49,20 @@ prepare() {
     cleanup
     psql -d dirhem -c "CREATE DATABASE $db"
     $server migrate > /dev/null
-    echo 'deneme-parola-1' | $server create-admin ali "Ali Yılmaz" > /dev/null
+    # İlk kurulum senaryosu (onboarding) boş kurulumla başlar: yönetici ve deneme verisi yok.
+    local fresh=""
+    [[ "$1" == onboarding ]] && fresh=1
+    if [[ -z "$fresh" ]]; then
+        echo 'deneme-parola-1' | $server create-admin ali "Ali Yılmaz" > /dev/null
+    fi
     # Sabit kurlar: testler TCMB'ye bağlanmaz.
     psql -d "$db" -c "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
                       SELECT d, c, k, CASE c WHEN 'EUR' THEN 50 ELSE 42 END, 'tcmb'
                         FROM generate_series(current_date - 90, current_date + 30, '1 day') d,
                              (VALUES ('EUR'), ('USD')) AS cur(c), (VALUES ('buying'), ('selling')) AS kind(k)"
-    psql -d "$db" < e2e/seed.sql
+    if [[ -z "$fresh" ]]; then
+        psql -d "$db" < e2e/seed.sql
+    fi
     # Senaryonun kendi verisi (API'si olmayan tablolar için): e2e/<ad>.seed.sql.
     if [[ -f "e2e/$1.seed.sql" ]]; then
         psql -d "$db" < "e2e/$1.seed.sql"

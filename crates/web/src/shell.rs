@@ -395,6 +395,32 @@ fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
     }
 }
 
+/// Menünün başı: firmanın logosu ve kısa adı. Logo varsa ad logonun altında, küçük yazar (geniş
+/// logonun yanında ad sığmaz). Logo yoksa Dirhem'in logosu, firma adı yoksa "Dirhem" yazar.
+#[component]
+fn MenuBrand() -> impl IntoView {
+    let session = expect_context::<Session>();
+    move || {
+        let branding = session.branding.get();
+        let name = branding.name.unwrap_or_else(|| "Dirhem".to_owned());
+        let title = name.clone();
+        match branding.logo_url {
+            Some(src) => view! {
+                <span class="flex min-w-0 flex-col items-start gap-1">
+                    <img src=src alt="" class="h-9 max-w-[12rem] object-contain" />
+                    <span class="max-w-full truncate text-sm" title=title>{name}</span>
+                </span>
+            }
+            .into_any(),
+            None => view! {
+                <img src="/logo.svg" alt="" class="h-7 w-7 shrink-0" />
+                <span class="min-w-0 truncate" title=title>{name}</span>
+            }
+            .into_any(),
+        }
+    }
+}
+
 #[component]
 pub fn Shell() -> impl IntoView {
     let session = expect_context::<Session>();
@@ -437,8 +463,7 @@ pub fn Shell() -> impl IntoView {
                         attr:title="Ana sayfa"
                         attr:class="flex items-center gap-2 rounded-lg px-2 py-2 text-lg font-semibold tracking-tight hover:bg-slate-50"
                     >
-                        <img src="/logo.svg" alt="" class="h-7 w-7" />
-                        "Dirhem"
+                        <MenuBrand />
                     </A>
                 </div>
                 <Menu menu_open />
@@ -490,7 +515,10 @@ pub fn Shell() -> impl IntoView {
                         attr:aria-label="Ana sayfa"
                         attr:class="shrink-0 rounded-lg p-1 hover:bg-slate-100 md:hidden"
                     >
-                        <img src="/logo.svg" alt="" class="h-6 w-6" />
+                        {move || match session.branding.get().logo_url {
+                            Some(src) => view! { <img src=src alt="" class="h-6 max-w-[5rem] object-contain" /> }.into_any(),
+                            None => view! { <img src="/logo.svg" alt="" class="h-6 w-6" /> }.into_any(),
+                        }}
                     </A>
                     <div class="min-w-0 flex-1">
                         <GlobalSearch />

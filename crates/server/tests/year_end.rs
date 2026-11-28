@@ -74,6 +74,7 @@ impl TestEnv {
             .unwrap();
         Reply {
             status: response.status(),
+            headers: response.headers().clone(),
             body: response
                 .into_body()
                 .collect()

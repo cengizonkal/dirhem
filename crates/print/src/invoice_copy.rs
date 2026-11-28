@@ -13,20 +13,19 @@ use typst_as_lib::TypstEngine;
 use typst_layout::PagedDocument;
 
 use crate::invoice_form::{FormLine, PrintError, Rendered};
+use crate::logo::{self, Fallback};
 use crate::statement::Header;
 
 const TEMPLATE: &str = include_str!("../templates/invoice-copy.typ");
 const FONT_REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 const FONT_BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
-/// Arayüzün logosu; çizgileri `currentColor`, baskıda mürekkep rengine boyanır.
-const LOGO: &str = include_str!("../../web/assets/logo.svg");
-/// Şablondaki yazı rengi (`ink`).
-const INK: &str = "#1b2a5e";
 
 /// Basılacak suret. Tarihler ve kur basılacakları biçimde gelir (`24.11.2026`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvoiceCopy {
     pub company: Header,
+    /// Firmanın logosu (PNG); yoksa Dirhem'in logosu basılır (`logo.rs`).
+    pub logo: Option<Vec<u8>>,
     pub customer: Header,
     /// Program numarası: `KM-2026-00236`.
     pub invoice_no: String,
@@ -108,23 +107,22 @@ impl InvoiceCopy {
             in_words: format!("Yalnız {}", words::amount(totals.gross)),
             printed_at: &self.printed_at,
         };
-        compile(&view)
+        compile(&view, self.logo.as_deref())
     }
 }
 
-fn compile(view: &View<'_>) -> Result<Rendered, PrintError> {
+fn compile(view: &View<'_>, firm_logo: Option<&[u8]>) -> Result<Rendered, PrintError> {
     static ENGINE: LazyLock<TypstEngine<typst_as_lib::TypstTemplateMainFile>> =
         LazyLock::new(|| {
-            let logo = LOGO.replace("currentColor", INK).into_bytes();
             TypstEngine::builder()
                 .main_file(TEMPLATE)
                 .fonts([FONT_REGULAR, FONT_BOLD])
-                .with_static_file_resolver([("logo.svg", logo)])
                 .build()
         });
     let json = serde_json::to_string(view).map_err(|e| PrintError::Typst(e.to_string()))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), json.into_value());
+    logo::insert(&mut inputs, firm_logo, Fallback::Dirhem);
     let compiled = ENGINE.compile_with_input::<_, PagedDocument>(inputs);
     let warnings = compiled
         .warnings
@@ -227,6 +225,7 @@ mod tests {
 
     fn copy(lines: usize, discount: u32) -> InvoiceCopy {
         InvoiceCopy {
+            logo: None,
             company: Header {
                 name: "Örnek Laboratuvar Ltd.".to_owned(),
                 address: "Lefkoşa".to_owned(),
@@ -275,5 +274,22 @@ mod tests {
     #[test]
     fn a_copy_without_lines_is_refused() {
         assert!(matches!(copy(0, 0).render(), Err(PrintError::NoLines)));
+    }
+
+    #[test]
+    fn a_firm_logo_is_printed_in_the_header() {
+        let without = copy(2, 0).render().unwrap();
+        for png in crate::logo::TEST_LOGOS {
+            let with = InvoiceCopy {
+                logo: Some(png.to_vec()),
+                ..copy(2, 0)
+            }
+            .render()
+            .unwrap();
+            assert!(with.warnings.is_empty(), "{:?}", with.warnings);
+            assert_eq!(with.pages, without.pages);
+            // Logo yoksa Dirhem'in logosu basılır; firma logosu onun yerini alır.
+            assert_ne!(with.pdf, without.pdf);
+        }
     }
 }

@@ -636,10 +636,20 @@ fn setup_steps(
         detail: if settings.configured {
             settings.fields.legal_name.clone()
         } else {
-            "Unvan, vergi numarası ve adres teklif, ekstre ve fatura çıktılarında yazar.".to_owned()
+            "Kurulum sihirbazı firma bilgilerini, logoyu, kuralları ve fatura numarasını adım adım \
+             sorar."
+                .to_owned()
         },
-        href: "/ayarlar".to_owned(),
-        action: "Ayarları açın",
+        href: if settings.configured {
+            "/ayarlar".to_owned()
+        } else {
+            "/kurulum".to_owned()
+        },
+        action: if settings.configured {
+            "Ayarları açın"
+        } else {
+            "Kurulumu başlatın"
+        },
     });
     let active: Vec<&MoneyAccount> = accounts.iter().filter(|a| a.fields.is_active).collect();
     let has_lira = active.iter().any(|a| a.fields.currency == Currency::Try);

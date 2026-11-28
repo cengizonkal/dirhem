@@ -176,6 +176,9 @@ pub struct OpeningStatus {
     pub legacy_max_form_no: Option<i32>,
     /// Fatura numarasının en son devralındığı gün; devralınmadıysa `None`.
     pub series_set_on: Option<Date>,
+    /// Satış faturası numarasının öneki (firma ayarları): `KM`.
+    #[serde(default = "crate::default_invoice_prefix")]
+    pub invoice_prefix: String,
 }
 
 /// Program fatura numarasının devri: `PUT /api/v1/opening/series`.

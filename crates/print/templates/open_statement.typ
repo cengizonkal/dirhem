@@ -32,11 +32,21 @@
 #let num(value) = align(right, value)
 
 // Başlık: logo ve firma solda, belgenin adı ve rapor tarihi sağda.
+// Başlıktaki logo (`logo.rs`): firmanın logosu ya da Dirhem'in. Geniş logo en çok 40 mm geniş,
+// öteki 18 mm yüksektir.
+#let logo = if "logo" in sys.inputs {
+  if sys.inputs.logo_wide {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, width: 40mm)
+  } else {
+    image(sys.inputs.logo, format: sys.inputs.logo_format, height: 18mm)
+  }
+}
+
 #grid(
-  columns: (18mm, 1fr, auto),
+  columns: (auto, 1fr, auto),
   column-gutter: 4mm,
   align: (left + top, left + top, right + top),
-  image(bytes(data.logo), format: "svg", width: 18mm),
+  logo,
   [
     #text(size: 13pt, weight: "bold")[#data.company.name] \
     #stacked((data.company.address, data.company.tax, data.company.phone))

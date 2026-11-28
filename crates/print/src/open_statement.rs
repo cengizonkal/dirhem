@@ -10,21 +10,22 @@ use typst_as_lib::TypstEngine;
 use typst_layout::PagedDocument;
 
 use crate::invoice_form::{PrintError, Rendered};
+use crate::logo::{self, Fallback};
 use crate::statement::Header;
 
 const TEMPLATE: &str = include_str!("../templates/open_statement.typ");
 const FONT_REGULAR: &[u8] = include_bytes!("../fonts/LiberationSans-Regular.ttf");
 const FONT_BOLD: &[u8] = include_bytes!("../fonts/LiberationSans-Bold.ttf");
-/// Arayüzün logosu; rengi `currentColor`dır, basılırken mürekkep rengine boyanır.
-const LOGO: &str = include_str!("../../web/assets/logo.svg");
-/// Şablondaki mürekkep rengiyle aynı.
-const INK: &str = "#1b2a5e";
 
 /// Basılacak hesap bildirisi. Sayılar ve tarihler basılacakları biçimde gelir (`1.050,00`,
 /// `24.11.2026`); şablonda hesap yoktur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OpenStatementDoc {
     pub company: Header,
+    /// Firmanın logosu (PNG); yoksa Dirhem'in logosu basılır. JSON'a girmez, şablona ayrı
+    /// girdi olarak gider (`logo.rs`).
+    #[serde(skip)]
+    pub logo: Option<Vec<u8>>,
     pub party: Header,
     /// Rapor tarihi: "19.11.2026".
     pub as_of: String,
@@ -69,14 +70,6 @@ pub struct OpenStatementRow {
     pub level: String,
 }
 
-/// Şablona giden veri: belge ve logo.
-#[derive(Serialize)]
-struct Input<'a> {
-    #[serde(flatten)]
-    doc: &'a OpenStatementDoc,
-    logo: String,
-}
-
 impl OpenStatementDoc {
     pub fn render(&self) -> Result<Rendered, PrintError> {
         static ENGINE: LazyLock<TypstEngine<typst_as_lib::TypstTemplateMainFile>> =
@@ -86,13 +79,10 @@ impl OpenStatementDoc {
                     .fonts([FONT_REGULAR, FONT_BOLD])
                     .build()
             });
-        let input = Input {
-            doc: self,
-            logo: LOGO.replace("currentColor", INK),
-        };
-        let json = serde_json::to_string(&input).map_err(|e| PrintError::Typst(e.to_string()))?;
+        let json = serde_json::to_string(self).map_err(|e| PrintError::Typst(e.to_string()))?;
         let mut inputs = Dict::new();
         inputs.insert("data".into(), json.into_value());
+        logo::insert(&mut inputs, self.logo.as_deref(), Fallback::Dirhem);
         let compiled = ENGINE.compile_with_input::<_, PagedDocument>(inputs);
         let warnings = compiled
             .warnings
@@ -160,6 +150,7 @@ mod tests {
 
     fn doc(sections: Vec<OpenStatementPrintSection>) -> OpenStatementDoc {
         OpenStatementDoc {
+            logo: None,
             company: Header {
                 name: "Örnek Laboratuvar Ltd.".to_owned(),
                 address: "Lefkoşa".to_owned(),
@@ -197,5 +188,22 @@ mod tests {
         let empty = doc(Vec::new()).render().unwrap();
         assert_eq!(empty.pages, 1);
         assert!(empty.warnings.is_empty(), "{:?}", empty.warnings);
+    }
+
+    #[test]
+    fn a_firm_logo_is_printed_in_the_header() {
+        let without = doc(Vec::new()).render().unwrap();
+        for png in crate::logo::TEST_LOGOS {
+            let with = OpenStatementDoc {
+                logo: Some(png.to_vec()),
+                ..doc(Vec::new())
+            }
+            .render()
+            .unwrap();
+            assert!(with.warnings.is_empty(), "{:?}", with.warnings);
+            assert_eq!(with.pages, without.pages);
+            // Logo yoksa Dirhem'in logosu basılır; firma logosu onun yerini alır.
+            assert_ne!(with.pdf, without.pdf);
+        }
     }
 }

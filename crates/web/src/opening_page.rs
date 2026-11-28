@@ -890,10 +890,14 @@ fn SubmitWithConfirm(
     }
 }
 
-/// "Dirhem'in son fatura numarası: 237 (sıradaki KM-2026-00238)."
+/// "Dirhem'in son fatura numarası: 237 (sıradaki KM-2026-00238)." Önek firma ayarlarındadır.
 fn series_text(status: &OpeningStatus) -> String {
     let year = today().year();
-    let next = format!("KM-{year}-{:05}", status.last_invoice_number + 1);
+    let next = format!(
+        "{}-{year}-{:05}",
+        status.invoice_prefix,
+        status.last_invoice_number + 1
+    );
     let mut text = if status.last_invoice_number > 0 {
         format!(
             "Dirhem'in bu yılki son fatura numarası: {} (sıradaki {next}).",
@@ -934,6 +938,9 @@ fn SeriesBox(status: Status, refresh: Callback<()>) -> impl IntoView {
             return;
         };
         let current = status.get_untracked().and_then(Result::ok);
+        let prefix = current
+            .as_ref()
+            .map_or_else(|| "KM".to_owned(), |status| status.invoice_prefix.clone());
         // Bu yılın numarası biliniyor: küçültme isteği sunucuda sessizce yok sayılır.
         if year == today().year()
             && let Some(current) = &current
@@ -958,7 +965,7 @@ fn SeriesBox(status: Status, refresh: Callback<()>) -> impl IntoView {
             .unwrap_or_default();
         let question = format!(
             "{year} yılının son fatura numarası {last_number} olarak devralınacak: sıradaki fatura \
-             KM-{year}-{:05} numarasını alır. Geri alınamaz: numara sonradan küçültülemez.{again}",
+             {prefix}-{year}-{:05} numarasını alır. Geri alınamaz: numara sonradan küçültülemez.{again}",
             last_number + 1
         );
         pending.set(Some((InvoiceSeriesInput { year, last_number }, question)));
@@ -980,9 +987,10 @@ fn SeriesBox(status: Status, refresh: Callback<()>) -> impl IntoView {
                 // büyük bir numara kayıtlıysa sunucu onu korur).
                 let text = if input.year == today().year() {
                     format!(
-                        "{} yılının son fatura numarası {}; sıradaki fatura KM-{}-{:05}.",
+                        "{} yılının son fatura numarası {}; sıradaki fatura {}-{}-{:05}.",
                         input.year,
                         status.last_invoice_number,
+                        status.invoice_prefix,
                         input.year,
                         status.last_invoice_number + 1
                     )
