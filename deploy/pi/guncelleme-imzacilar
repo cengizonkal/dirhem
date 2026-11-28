@@ -1,0 +1,9 @@
+# Güncelleme paketlerini imzalayabilen anahtarlar (ssh-keygen "allowed signers" biçimi).
+# Pi'deki yeri: /etc/dirhem/guncelleme-imzacilar. Güncelleyici, imzası buradaki anahtarlardan
+# biriyle atılmamış paketi kurmaz. Gizli anahtar geliştirme makinesindedir
+# (~/.config/dirhem/paket-imza-anahtari); yedeği olmadan kaybolursa Pi'ye bir daha paket
+# kurulamaz (bkz. README, "Güncelleme").
+dirhem namespaces="dirhem-paket" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNZSBQUeqKdgsZmkMOGizmNfcdIBlrpBbECSpYtUeax
+# Yedek anahtar (28.11.2026): gizli kısmı çevrimdışı saklanır. Ana anahtar kaybolur ya da
+# çalınırsa paket bununla imzalanır (bkz. docs/acik-kaynak-plani.md, Faz 7).
+dirhem namespaces="dirhem-paket" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPbFNVDbThwE0+kCdKGuNw6XBLHmJBhAMi0VzDrTFUJ6

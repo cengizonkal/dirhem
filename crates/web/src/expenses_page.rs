@@ -1,0 +1,1153 @@
+//! Giderler (PLAN.md 6.5; Faz 2 3.8): masraf fişleri, belge eki, gider kategorileri.
+//! `/giderler` fiş listesi (kartlar), `/giderler/yeni` yeni masraf fişi, `/giderler/{id}` fişin
+//! sayfası (ayrıntı, belge ekleri, geçmiş, iptal). Sekme adreste durur ve adresi izler:
+//! `/giderler?sekme=tekrarlayan` tekrarlayan gider şablonları (Faz 5 3.2;
+//! `recurring_expenses_page.rs`), `/giderler?sekme=kategoriler` gider kategorileri.
+
+use std::cell::RefCell;
+
+use dirhem_api_types::{
+    AccountOption, DocumentStatus, Expense, ExpenseCategory, ExpenseCategoryInput, ExpenseInput,
+    MoneyAccount, Permission,
+};
+use dirhem_domain::{Currency, format};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use leptos_router::NavigateOptions;
+use leptos_router::components::A;
+use leptos_router::hooks::{use_location, use_navigate, use_query_map};
+use rust_decimal::{Decimal, RoundingStrategy};
+use uuid::Uuid;
+
+use crate::api::{self, PartyRole};
+use crate::api_money;
+use crate::history::CardHistory;
+use crate::money_ui::{
+    AccountSelect, Attachments, CurrencySelect, PartyChoice, PartyPicker, ReasonPanel, amount,
+    fix_summary, iso, money, month_start, no_error, parse_iso, today,
+};
+use crate::ui::{
+    ACTION_BAR, AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors,
+    EmptyState, ErrorAlert, Field, FilterField, FormActions, FormErrors, INPUT, IconButton, LEAD,
+    LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, TextField,
+    Toasts, Unsaved, UnsavedGuard, can, show_save_error, sized_input, status_badge,
+};
+
+/// Listenin adresi; fişin sayfasından dönüş buraya.
+const LIST: &str = "/giderler";
+
+/// Etkin kasa/banka hesaplarında en çok kullanılan para birimi (eşitlikte TRY); hesap yoksa
+/// `None`. Yeni masraf fişi, gider şablonu ve kredi bununla açılır: yalnız EUR hesabı olan
+/// ofiste form "TRY hesabı yok" uyarısıyla başlamasın.
+pub fn usual_currency(accounts: &[MoneyAccount]) -> Option<Currency> {
+    let count = |currency: Currency| {
+        accounts
+            .iter()
+            .filter(|a| a.fields.is_active && a.fields.currency == currency)
+            .count()
+    };
+    Currency::ALL
+        .into_iter()
+        .filter(|currency| count(*currency) > 0)
+        .max_by_key(|currency| (count(*currency), *currency == Currency::Try))
+}
+
+/// Sunucunun bir seferde verdiği en çok fiş.
+const LIST_LIMIT: usize = 500;
+
+/// İptal başlatan düğme (kırmızı çerçeveli).
+const CANCEL_BUTTON: &str = "rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Expenses,
+    Recurring,
+    Categories,
+}
+
+impl Tab {
+    fn href(self) -> &'static str {
+        match self {
+            Self::Expenses => LIST,
+            Self::Recurring => "/giderler?sekme=tekrarlayan",
+            Self::Categories => "/giderler?sekme=kategoriler",
+        }
+    }
+}
+
+#[component]
+pub fn ExpensesPage() -> impl IntoView {
+    let can_settings = can(Permission::SettingsEdit);
+    // Sekme adresten okunur: bağlantıyla, menüyle ya da geri/ileri ile adres değişince ekran da
+    // değişir.
+    let query = use_query_map();
+    let tab = Memo::new(move |_| {
+        query.with(|q| match q.get_str("sekme") {
+            Some("tekrarlayan") => Tab::Recurring,
+            Some("kategoriler") if can_settings.get() => Tab::Categories,
+            _ => Tab::Expenses,
+        })
+    });
+    let navigate = use_navigate();
+    let go = Callback::new(move |href: &'static str| navigate(href, Default::default()));
+    let tab_button = move |value: Tab, label: &'static str| {
+        view! {
+            <button
+                type="button"
+                class="border-b-2 px-3 py-2 text-sm font-medium"
+                class=("border-sky-700", move || tab.get() == value)
+                class=("text-sky-800", move || tab.get() == value)
+                class=("border-transparent", move || tab.get() != value)
+                class=("text-slate-600", move || tab.get() != value)
+                aria-current=move || (tab.get() == value).then_some("page")
+                on:click=move |_| {
+                    if tab.get_untracked() != value {
+                        go.run(value.href());
+                    }
+                }
+            >
+                {label}
+            </button>
+        }
+    };
+    view! {
+        <PageHeader
+            title="Giderler"
+            lead="Kira, elektrik, kırtasiye gibi işletme giderleri masraf fişi olarak girilir; kesilen fiş hemen kesinleşir. Her dönem tekrarlanan giderler şablonla tutulur."
+            action="Yeni masraf fişi"
+            show_action=Signal::derive(move || tab.get() == Tab::Expenses)
+            on_action=Callback::new(move |()| go.run("/giderler/yeni"))
+        />
+        <div class="mt-3 flex flex-wrap gap-1 border-b border-slate-200">
+            {tab_button(Tab::Expenses, "Masraf fişleri")}
+            {tab_button(Tab::Recurring, "Tekrarlayan")}
+            <Show when=move || can_settings.get()>
+                {tab_button(Tab::Categories, "Gider kategorileri")}
+            </Show>
+        </div>
+        {move || match tab.get() {
+            Tab::Expenses => view! { <ExpenseList /> }.into_any(),
+            Tab::Recurring => {
+                view! { <crate::recurring_expenses_page::RecurringExpenses /> }.into_any()
+            }
+            Tab::Categories => view! { <Categories /> }.into_any(),
+        }}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fiş listesi
+// ---------------------------------------------------------------------------
+
+/// Listenin süzgeçleri. Sayfadan çıkınca da saklanır: fişin sayfasından listeye dönünce aralık
+/// yeniden seçilmesin.
+#[derive(Clone)]
+struct ListFilter {
+    from: String,
+    to: String,
+    category: Option<Uuid>,
+}
+
+thread_local! {
+    static FILTER: RefCell<Option<ListFilter>> = const { RefCell::new(None) };
+}
+
+#[component]
+fn ExpenseList() -> impl IntoView {
+    // İlk açılışta bu ayın fişleri.
+    let start = FILTER
+        .with(|f| f.borrow().clone())
+        .unwrap_or_else(|| ListFilter {
+            from: iso(month_start(today())),
+            to: String::new(),
+            category: None,
+        });
+    let from = RwSignal::new(start.from);
+    let to = RwSignal::new(start.to);
+    let category = RwSignal::new(start.category);
+    Effect::new(move || {
+        let filter = ListFilter {
+            from: from.get(),
+            to: to.get(),
+            category: category.get(),
+        };
+        FILTER.with(|f| *f.borrow_mut() = Some(filter));
+    });
+    let categories = LocalResource::new(api_money::expense_categories);
+    let rows = LocalResource::new(move || {
+        let (from, to, category) = (from.get(), to.get(), category.get());
+        async move { api_money::expenses(from, to, category).await }
+    });
+    // Süzgeç varsayılandan (bu ay) farklı mı: boş listenin metni buna göre değişir. İlk
+    // açılıştaki ay süzgeç sayılmaz.
+    let this_month = iso(month_start(today()));
+    let filtered = move || {
+        from.with(|f| *f != this_month)
+            || !to.with(String::is_empty)
+            || category.with(Option::is_some)
+    };
+    let clear = move |_| {
+        from.set(String::new());
+        to.set(String::new());
+        category.set(None);
+    };
+
+    view! {
+        <div class="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+            <FilterField label="Başlangıç">
+                <input type="date" bind:value=from class=sized_input("w-40") />
+            </FilterField>
+            <FilterField label="Bitiş">
+                <input type="date" bind:value=to class=sized_input("w-40") />
+            </FilterField>
+            <FilterField label="Kategori">
+                <select
+                    class=sized_input("w-56")
+                    on:change=move |event| category.set(event_target_value(&event).parse().ok())
+                >
+                    <option value="" selected=move || category.with(Option::is_none)>"Tümü"</option>
+                    {move || {
+                        categories
+                            .get()
+                            .and_then(Result::ok)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|c| {
+                                let id = c.id;
+                                view! {
+                                    <option
+                                        value=id.to_string()
+                                        selected=move || category.get() == Some(id)
+                                    >
+                                        {c.input.name}
+                                    </option>
+                                }
+                            })
+                            .collect_view()
+                    }}
+                </select>
+            </FilterField>
+        </div>
+
+        {move || {
+            let list = match rows.get() {
+                None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
+                Some(Err(error)) => return view! { <LoadError message=error.message() /> }.into_any(),
+                Some(Ok(list)) => list,
+            };
+            if list.is_empty() {
+                return if filtered() {
+                    view! {
+                        <EmptyState text="Bu tarih aralığına ve kategoriye uyan masraf fişi yok.">
+                            <button type="button" class=SECONDARY_BUTTON on:click=clear>
+                                "Süzgeci temizle"
+                            </button>
+                        </EmptyState>
+                    }
+                        .into_any()
+                } else {
+                    view! {
+                        <EmptyState
+                            text="Bu ay henüz masraf fişi yok."
+                            hint="\"Yeni masraf fişi\" ile girin. Önceki ayların fişleri için \"Başlangıç\" tarihini değiştirin."
+                        />
+                    }
+                        .into_any()
+                };
+            }
+            let mut totals: Vec<(Currency, Decimal)> = Vec::new();
+            for expense in list.iter().filter(|e| e.status == DocumentStatus::Posted) {
+                match totals.iter_mut().find(|(c, _)| *c == expense.input.currency) {
+                    Some((_, sum)) => *sum += expense.gross_amount,
+                    None => totals.push((expense.input.currency, expense.gross_amount)),
+                }
+            }
+            let total = totals
+                .into_iter()
+                .map(|(currency, sum)| money(sum, currency))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let count = if list.len() >= LIST_LIMIT {
+                format!("İlk {LIST_LIMIT} masraf fişi gösteriliyor; tarih aralığını daraltın.")
+            } else {
+                format!("{} masraf fişi", list.len())
+            };
+            view! {
+                <ul class=CARD_LIST aria-label="Masraf fişleri">
+                    {list.into_iter().map(|expense| view! { <ExpenseCard expense /> }).collect_view()}
+                </ul>
+                <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <p class="text-xs text-slate-500">{count}</p>
+                    {(!total.is_empty())
+                        .then(|| {
+                            view! {
+                                <p class="text-sm">
+                                    <span class="text-slate-600">"Toplam (iptaller hariç): "</span>
+                                    <span class="font-semibold tabular-nums">{total}</span>
+                                </p>
+                            }
+                        })}
+                </div>
+            }
+                .into_any()
+        }}
+    }
+}
+
+/// Fişin nasıl ödendiği: hesabın adı ya da "veresiye · tedarikçi"; eski programdan gelen
+/// geçiş öncesi masrafında "geçiş öncesi" (ödemesi açılış bakiyelerinde).
+fn payment_text(expense: &Expense) -> String {
+    if expense.before_opening {
+        return "geçiş öncesi".to_owned();
+    }
+    expense
+        .money_account_name
+        .clone()
+        .or_else(|| {
+            expense
+                .payee_name
+                .clone()
+                .map(|p| format!("veresiye · {p}"))
+        })
+        .unwrap_or_default()
+}
+
+/// Listedeki fiş: solda açıklama, durum, tarih, kategori ve ödeme; sağda tutar.
+#[component]
+fn ExpenseCard(expense: Expense) -> impl IntoView {
+    let cancelled = expense.status == DocumentStatus::Cancelled;
+    let details = [
+        Some(format::date(expense.input.expense_date)),
+        Some(expense.category_name.clone()),
+        Some(payment_text(&expense)).filter(|p| !p.is_empty()),
+        expense
+            .input
+            .document_no
+            .clone()
+            .map(|no| format!("belge no {no}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    view! {
+        <li class=LIST_CARD class=("opacity-60", cancelled)>
+            <div class="min-w-0 flex-1 basis-64 break-words">
+                <A href=format!("/giderler/{}", expense.id) attr:class=CARD_LINK>
+                    {expense.input.description.clone()}
+                </A>
+                {status_badge(expense.status)}
+                <p class="mt-0.5 text-xs text-slate-500">{details}</p>
+            </div>
+            // Belge eki (fişin fotoğrafı ya da PDF'i) varsa ataş.
+            {(expense.attachment_count > 0).then(|| view! {
+                <span class="self-center text-slate-500" title="Belge eki var">
+                    <svg viewBox="0 0 20 20" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.5"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M13.5 6.5 7.8 12.2a1.5 1.5 0 0 0 2.1 2.1l6-6a3 3 0 0 0-4.2-4.2l-6 6a4.5 4.5 0 0 0 6.4 6.4l5.4-5.4" />
+                    </svg>
+                    <span class="sr-only">"belge eki var"</span>
+                </span>
+            })}
+            <div class="ml-auto text-right">
+                <p class="whitespace-nowrap font-semibold tabular-nums" class=("line-through", cancelled)>
+                    {money(expense.gross_amount, expense.input.currency)}
+                </p>
+            </div>
+        </li>
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fişin sayfası
+// ---------------------------------------------------------------------------
+
+/// `/giderler/yeni` ya da `/giderler/{id}`. Adres yalnızca `/giderler/` ile başlıyorsa okunur:
+/// sayfa değişirken başka bir sayfanın kimliğini fiş sanmamak için.
+#[component]
+pub fn ExpensePage() -> impl IntoView {
+    let location = use_location();
+    let key = Memo::new(move |_| {
+        location.pathname.with(|path| {
+            path.strip_prefix("/giderler/")
+                .map(|rest| rest.trim_end_matches('/').to_owned())
+        })
+    });
+    move || match key.get() {
+        None => ().into_any(),
+        Some(key) if key == "yeni" => view! { <ExpenseEditor /> }.into_any(),
+        Some(key) => match key.parse::<Uuid>() {
+            Ok(id) => view! { <ExpenseLoader id /> }.into_any(),
+            Err(_) => view! {
+                <p class="text-slate-600">"Masraf fişi bulunamadı."</p>
+                <BackLink />
+            }
+            .into_any(),
+        },
+    }
+}
+
+/// Listeye dönüş bağlantısı (bulunamayan ya da yüklenemeyen fişin altında).
+#[component]
+fn BackLink() -> impl IntoView {
+    view! {
+        <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
+            "← Giderler"
+        </A>
+    }
+}
+
+#[component]
+fn ExpenseLoader(id: Uuid) -> impl IntoView {
+    let state = RwSignal::new(None::<Result<Expense, String>>);
+    spawn_local(async move {
+        state.set(Some(api_money::expense(id).await.map_err(|e| e.message())));
+    });
+    let replace = Callback::new(move |expense: Expense| state.set(Some(Ok(expense))));
+    move || match state.get() {
+        None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
+        Some(Err(message)) => view! {
+            <LoadError message />
+            <BackLink />
+        }
+        .into_any(),
+        Some(Ok(expense)) => view! { <ExpenseView expense on_changed=replace /> }.into_any(),
+    }
+}
+
+/// Kesinleşmiş ya da iptal edilmiş fiş: ayrıntı, belge ekleri, geçmiş; "İptal et" başlığın
+/// altında neden sorar.
+#[component]
+fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    // Fiş az önce kesildiyse (`?kesildi=1`) belge eki kutusu öne çıkar: fişin fotoğrafı şimdi
+    // eklenir.
+    let just_cut = use_query_map().with_untracked(|q| q.get_str("kesildi").is_some())
+        && expense.attachment_count == 0;
+    let attachments_box = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if just_cut && let Some(element) = attachments_box.get() {
+            let options = web_sys::ScrollIntoViewOptions::new();
+            options.set_block(web_sys::ScrollLogicalPosition::Center);
+            element.scroll_into_view_with_scroll_into_view_options(&options);
+        }
+    });
+    let can_cancel = can(Permission::InvoiceCancel);
+    let id = expense.id;
+    let status = expense.status;
+    let posted = status == DocumentStatus::Posted;
+    let code = expense.input.currency;
+    let vat = expense.gross_amount - expense.input.net_amount;
+    let cancelling = RwSignal::new(false);
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let confirm = Callback::new(move |reason: String| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        spawn_local(async move {
+            match api_money::cancel_expense(id, reason).await {
+                Ok(expense) => {
+                    toasts.show("Masraf fişi iptal edildi.");
+                    on_changed.run(expense);
+                }
+                Err(e) => {
+                    error.set(Some(e.message()));
+                    busy.set(false);
+                }
+            }
+        });
+    });
+    let info = |label: &'static str, value: String| {
+        view! {
+            <p>
+                <span class="text-slate-500">{format!("{label}: ")}</span>
+                {value}
+            </p>
+        }
+    };
+    let paid = payment_text(&expense);
+    let input = expense.input.clone();
+
+    view! {
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-xl font-semibold">"Masraf fişi" {status_badge(status)}</h1>
+            <div class="flex flex-wrap items-center gap-3">
+                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
+                <Show when=move || posted && can_cancel.get()>
+                    <button
+                        type="button"
+                        class=CANCEL_BUTTON
+                        on:click=move |_| {
+                            error.set(None);
+                            cancelling.set(true);
+                        }
+                    >
+                        "İptal et"
+                    </button>
+                </Show>
+            </div>
+        </div>
+        // İptal bölümü sayfanın içinde, düğmenin altında açılır.
+        <Show when=move || cancelling.get()>
+            <ReasonPanel
+                title="Masraf fişi iptal edilsin mi?"
+                explanation="İptal geri alınamaz: fiş iptal olarak kalır, kaydı ters kayıtla geri alınır; veresiyeyse tedarikçiye yazılan borç düşer. Doğrusu yeni bir fişle girilir."
+                action="Fişi iptal et"
+                busy
+                error
+                on_confirm=confirm
+                on_close=Callback::new(move |()| cancelling.set(false))
+            />
+        </Show>
+
+        <section class="mt-4 grid gap-x-6 gap-y-2 rounded-xl bg-white p-4 text-sm shadow-sm sm:grid-cols-2 lg:grid-cols-3">
+            <p class="break-words text-base font-semibold sm:col-span-2 lg:col-span-3">
+                {input.description.clone()}
+            </p>
+            {info("Tarih", format::date(input.expense_date))}
+            {info("Kategori", expense.category_name.clone())}
+            {info("Ödeme", paid)}
+            {info("Belge no", input.document_no.clone().unwrap_or_else(|| "—".to_owned()))}
+            {info("Tutar (KDV hariç)", money(input.net_amount, code))}
+            <p>
+                <span class="text-slate-500">
+                    {format!("KDV %{}: ", format::percent(input.vat_percent))}
+                </span>
+                {money(vat, code)}
+                {(!input.vat_deductible).then_some(" (indirilmez, gidere eklendi)")}
+            </p>
+            <p class="font-semibold">{format!("Toplam: {}", money(expense.gross_amount, code))}</p>
+            {(code != Currency::Try)
+                .then(|| {
+                    view! {
+                        <p class="text-slate-600">
+                            {format!(
+                                "Karşılığı: {} · {}",
+                                money(expense.gross_try, Currency::Try),
+                                money(expense.gross_eur, Currency::Eur),
+                            )}
+                        </p>
+                    }
+                })}
+            {input
+                .notes
+                .clone()
+                .map(|notes| {
+                    view! {
+                        <p class="sm:col-span-2 lg:col-span-3">
+                            <span class="text-slate-500">"Not: "</span>
+                            {notes}
+                        </p>
+                    }
+                })}
+            {expense
+                .cancel_reason
+                .clone()
+                .map(|reason| {
+                    view! {
+                        <p class="text-red-800 sm:col-span-2 lg:col-span-3">
+                            <span class="font-medium">"İptal nedeni: "</span>
+                            {reason}
+                        </p>
+                    }
+                })}
+        </section>
+
+        <div node_ref=attachments_box class="mt-4 space-y-3 rounded-xl bg-white p-4 shadow-sm">
+            {just_cut.then(|| view! {
+                <p role="status" class="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                    "Masraf fişi kesildi. Şimdi fişin fotoğrafını ekleyin: \"Fotoğraf ya da PDF ekle\"ye basın."
+                </p>
+            })}
+            <Attachments entity_type="expense" entity_id=id />
+            <CardHistory entity_type="expense" entity_id=id />
+        </div>
+    }
+}
+
+fn round2(value: Decimal) -> Decimal {
+    value.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+}
+
+/// Yeni masraf fişi (`/giderler/yeni`). "Fişi kes" fişi kaydeder ve kesinleştirir; ardından
+/// fişin sayfası açılır (belge eki oradan eklenir).
+#[component]
+fn ExpenseEditor() -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    let unsaved = expect_context::<Unsaved>();
+    let navigate = use_navigate();
+    let categories = LocalResource::new(api_money::expense_categories);
+    let accounts = LocalResource::new(|| api::money_accounts(false));
+    let account_list =
+        Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
+    let date = RwSignal::new(iso(today()));
+    let category = RwSignal::new(None::<Uuid>);
+    let description = RwSignal::new(String::new());
+    let document_no = RwSignal::new(String::new());
+    let on_credit = RwSignal::new(false);
+    let account = RwSignal::new(None::<Uuid>);
+    let supplier = RwSignal::new(None::<PartyChoice>);
+    let currency = RwSignal::new(Currency::Try);
+    // Para birimi etkin hesapların para birimiyle başlar; kullanıcı seçtiyse dokunulmaz.
+    let currency_chosen = RwSignal::new(false);
+    Effect::new(move |_| {
+        let list = account_list.get();
+        if !currency_chosen.get_untracked()
+            && let Some(usual) = usual_currency(&list)
+        {
+            currency.set(usual);
+        }
+    });
+    let net = RwSignal::new(String::new());
+    let vat_percent = RwSignal::new("20".to_owned());
+    let vat_amount = RwSignal::new(String::new());
+    let vat_deductible = RwSignal::new(true);
+    let notes = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let errors = FormErrors::new();
+    let general = RwSignal::new(None::<String>);
+    // Fişin kimliği sayfa açılırken bir kez üretilir: tekrar gönderim ikinci fiş açmaz.
+    let id = Uuid::now_v7();
+
+    // Para birimi değişince başka para birimindeki hesap seçili kalmasın.
+    Effect::new(move || {
+        let code = currency.get();
+        let Some(chosen) = account.get_untracked() else {
+            return;
+        };
+        let fits = account_list.with_untracked(|list| {
+            list.iter()
+                .any(|a| a.id == chosen && a.fields.currency == code)
+        });
+        if !fits {
+            account.set(None);
+        }
+    });
+
+    let computed_vat = move || {
+        let net = amount(&net.get())?;
+        let percent = amount(&vat_percent.get()).unwrap_or_default();
+        Some(round2(net * percent / Decimal::ONE_HUNDRED))
+    };
+    let gross = move || {
+        let net = amount(&net.get())?;
+        let vat = amount(&vat_amount.get())
+            .or_else(computed_vat)
+            .unwrap_or_default();
+        Some(net + vat)
+    };
+
+    let opened = {
+        let navigate = navigate.clone();
+        Callback::new(move |id: Uuid| {
+            // Geri tuşu boş forma değil listeye dönsün.
+            let options = NavigateOptions {
+                replace: true,
+                ..Default::default()
+            };
+            // `?kesildi=1`: fişin sayfası fotoğraf eklemeyi önerir.
+            navigate(&format!("/giderler/{id}?kesildi=1"), options);
+        })
+    };
+    let cancel = move |_| {
+        unsaved.dirty.set(false);
+        navigate(LIST, Default::default());
+    };
+
+    let submit = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        let mut client = ClientErrors::default();
+        let expense_date = parse_iso(&date.get_untracked());
+        if expense_date.is_none() {
+            client.add("expense_date", "Tarihi seçin.");
+        }
+        let category_id = category.get_untracked();
+        if category_id.is_none() {
+            client.add("category_id", "Kategoriyi seçin.");
+        }
+        let net_amount = client.decimal("net_amount", &net.get_untracked());
+        if net_amount.is_none() {
+            client.add("net_amount", "Tutarı yazın (örnek: 1.234,56).");
+        }
+        let percent = client
+            .decimal("vat_percent", &vat_percent.get_untracked())
+            .unwrap_or_default();
+        let vat = client.decimal("vat_amount", &vat_amount.get_untracked());
+        let (payee_id, money_account_id) = if on_credit.get_untracked() {
+            let payee = supplier.get_untracked().map(|s| s.id);
+            if payee.is_none() {
+                client.add("payee_id", "Veresiye için tedarikçiyi seçin.");
+            }
+            (payee, None)
+        } else {
+            let chosen = account.get_untracked();
+            if chosen.is_none() {
+                client.add(
+                    "money_account_id",
+                    "Ödenen kasa ya da banka hesabını seçin.",
+                );
+            }
+            (None, chosen)
+        };
+        let (Some(expense_date), Some(category_id), Some(net_amount), true) =
+            (expense_date, category_id, net_amount, client.is_empty())
+        else {
+            general.set(Some(fix_summary(client.0.len())));
+            errors.set(client.0);
+            return;
+        };
+        let input = ExpenseInput {
+            expense_date,
+            category_id,
+            description: description.get_untracked().trim().to_owned(),
+            document_no: Some(document_no.get_untracked().trim().to_owned())
+                .filter(|d| !d.is_empty()),
+            payee_id,
+            money_account_id,
+            currency: currency.get_untracked(),
+            net_amount,
+            vat_percent: percent,
+            vat_amount: vat,
+            vat_deductible: vat_deductible.get_untracked(),
+            notes: Some(notes.get_untracked().trim().to_owned()).filter(|n| !n.is_empty()),
+        };
+        busy.set(true);
+        errors.clear();
+        general.set(None);
+        spawn_local(async move {
+            match api_money::save_expense(id, &input).await {
+                Ok(expense) => {
+                    unsaved.dirty.set(false);
+                    toasts.show("Masraf fişi kesildi.");
+                    opened.run(expense.id);
+                }
+                Err(e) => {
+                    show_save_error(&e, errors, general, None);
+                    busy.set(false);
+                }
+            }
+        });
+    };
+
+    view! {
+        <UnsavedGuard>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <h1 class="text-xl font-semibold">"Yeni masraf fişi"</h1>
+                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
+            </div>
+            <p class=LEAD>
+                "Fiş kesilince kesinleşir ve değiştirilemez; yanlışsa iptal edilip doğrusu yeniden girilir. \"Fişi kes\"ten sonra fişin sayfası açılır; faturanın ya da fişin fotoğrafını orada ekleyin."
+            </p>
+            <form novalidate on:submit=submit>
+                <section class="mt-4 grid max-w-3xl gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-2">
+                    <Field label="Tarih" error=errors.get("expense_date")>
+                        <input
+                            type="date"
+                            class=INPUT
+                            bind:value=date
+                            aria-invalid=errors.invalid("expense_date")
+                        />
+                    </Field>
+                    <Field label="Kategori" error=errors.get("category_id")>
+                        <select
+                            class=INPUT
+                            aria-invalid=errors.invalid("category_id")
+                            on:change=move |event| category.set(event_target_value(&event).parse().ok())
+                        >
+                            <option value="" selected=move || category.with(Option::is_none)>"Seçin"</option>
+                            {move || {
+                                categories
+                                    .get()
+                                    .and_then(Result::ok)
+                                    .unwrap_or_default()
+                                    .into_iter()
+                                    .filter(|c| c.input.is_active)
+                                    .map(|c| {
+                                        let id = c.id;
+                                        view! {
+                                            <option
+                                                value=id.to_string()
+                                                selected=move || category.get() == Some(id)
+                                            >
+                                                {c.input.name}
+                                            </option>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                        </select>
+                    </Field>
+                    <TextField
+                        label="Açıklama"
+                        value=description
+                        errors
+                        field="description"
+                        max_length=200
+                        hint="Ör. Kasım kirası"
+                        class="sm:col-span-2"
+                    />
+                    <Field label="Ödeme" error=no_error()>
+                        <select
+                            class=INPUT
+                            on:change=move |event| on_credit.set(event_target_value(&event) == "credit")
+                        >
+                            <option value="cash" selected=move || !on_credit.get()>
+                                "Peşin (kasa/banka)"
+                            </option>
+                            <option value="credit" selected=move || on_credit.get()>
+                                "Veresiye (tedarikçiye borç)"
+                            </option>
+                        </select>
+                    </Field>
+                    <Show
+                        when=move || on_credit.get()
+                        fallback=move || {
+                            view! {
+                                <AccountSelect
+                                    label="Ödenen hesap"
+                                    accounts=account_list
+                                    selected=account
+                                    filter=Callback::new(move |a: MoneyAccount| {
+                                        a.fields.currency == currency.get()
+                                    })
+                                    error=errors.get("money_account_id")
+                                />
+                            }
+                        }
+                    >
+                        <PartyPicker
+                            label="Tedarikçi"
+                            role=PartyRole::Supplier
+                            selected=supplier
+                            error=errors.get("payee_id")
+                        />
+                    </Show>
+                    <div on:change=move |_| currency_chosen.set(true)>
+                        <CurrencySelect label="Para birimi" selected=currency />
+                    </div>
+                    <TextField label="Belge no" value=document_no errors field="document_no" max_length=50 />
+                    <TextField
+                        label="Tutar (KDV hariç)"
+                        value=net
+                        errors
+                        field="net_amount"
+                        input_mode="decimal"
+                        numeric=true
+                    />
+                    <div class="grid grid-cols-2 gap-2">
+                        <TextField
+                            label="KDV %"
+                            value=vat_percent
+                            errors
+                            field="vat_percent"
+                            input_mode="decimal"
+                            numeric=true
+                        />
+                        <Field label="KDV tutarı" error=errors.get("vat_amount") hint="Boşsa hesaplanır">
+                            <input
+                                type="text"
+                                inputmode="decimal"
+                                autocomplete="off"
+                                class=format!("{INPUT} text-right tabular-nums")
+                                bind:value=vat_amount
+                                aria-invalid=errors.invalid("vat_amount")
+                                placeholder=move || {
+                                    computed_vat().map(|v| format::decimal(v, 2)).unwrap_or_default()
+                                }
+                            />
+                        </Field>
+                    </div>
+                    <label class="flex items-center gap-2 text-sm sm:col-span-2">
+                        <input
+                            type="checkbox"
+                            class="h-4 w-4 rounded border-slate-300"
+                            prop:checked=move || !vat_deductible.get()
+                            on:change=move |event| vat_deductible.set(!event_target_checked(&event))
+                        />
+                        "KDV indirilmez (gidere eklenir)"
+                    </label>
+                    <TextField
+                        label="Not"
+                        value=notes
+                        errors
+                        field="notes"
+                        max_length=1000
+                        class="sm:col-span-2"
+                    />
+                </section>
+                <section class="mt-4 max-w-3xl space-y-2">
+                    <p class="text-right text-sm font-semibold tabular-nums">
+                        {move || gross().map(|g| format!("Toplam: {}", money(g, currency.get())))}
+                    </p>
+                    <ErrorAlert message=general />
+                </section>
+                <div class=ACTION_BAR>
+                    <button type="button" class=SECONDARY_BUTTON on:click=cancel>
+                        "Vazgeç"
+                    </button>
+                    <button type="submit" class=PRIMARY_BUTTON disabled=move || busy.get()>
+                        {move || if busy.get() { "Kesiliyor…" } else { "Fişi kes" }}
+                    </button>
+                </div>
+            </form>
+        </UnsavedGuard>
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kategoriler
+// ---------------------------------------------------------------------------
+
+/// Açık kategori formu: listede aynı anda yalnızca biri.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Editing {
+    New,
+    Existing(Uuid),
+}
+
+#[component]
+fn Categories() -> impl IntoView {
+    let rows = LocalResource::new(api_money::expense_categories);
+    let accounts = LocalResource::new(api_money::expense_accounts);
+    let options = Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
+    let editing = RwSignal::new(None::<Editing>);
+    let done = Callback::new(move |()| {
+        editing.set(None);
+        rows.refetch();
+    });
+    let close = Callback::new(move |()| editing.set(None));
+    view! {
+        <div class="mt-4 flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1 basis-64">
+                <p class="max-w-2xl text-sm text-slate-600">
+                    "Masraf fişinde seçilen gider türleri. Her kategori, giderin muhasebede yazılacağı hesaba bağlıdır; kullanılmayan kategori pasife alınır."
+                </p>
+                // Kategorilerin hesapları müşavir içindir: kartlarda değil, bu satırda.
+                {move || {
+                    let mapping = rows
+                        .get()
+                        .and_then(Result::ok)
+                        .map(|list| {
+                            list.iter()
+                                .map(|c| format!("{}: {} {}", c.input.name, c.account_code, c.account_name))
+                                .collect::<Vec<_>>()
+                                .join(" · ")
+                        })
+                        .filter(|text| !text.is_empty())
+                        .map(|text| format!(" Kategorilerin hesapları: {text}."))
+                        .unwrap_or_default();
+                    view! {
+                        <AccountantNote text=format!(
+                            "Kategorinin fişi, bağlı olduğu hesaba borç yazılır: gider hesapları (770 Genel Yönetim Giderleri, 760 Pazarlama Satış ve Dağıtım Giderleri gibi) ya da demirbaş alımında 255 Demirbaşlar. Hesap değişirse yeni fişler yeni hesaba yazılır, eski fişler değişmez.{mapping}"
+                        ) />
+                    }
+                }}
+            </div>
+            <button type="button" class=PRIMARY_BUTTON on:click=move |_| editing.set(Some(Editing::New))>
+                "Yeni kategori"
+            </button>
+        </div>
+        // Yeni kategori formu düğmenin altında açılır.
+        <Show when=move || editing.get() == Some(Editing::New)>
+            <CategoryForm current=None options on_done=done on_close=close />
+        </Show>
+        {move || {
+            let list = match rows.get() {
+                None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
+                Some(Err(error)) => return view! { <LoadError message=error.message() /> }.into_any(),
+                Some(Ok(list)) => list,
+            };
+            if list.is_empty() {
+                return view! {
+                    <EmptyState
+                        text="Henüz gider kategorisi yok."
+                        hint="\"Yeni kategori\" ile ilkini ekleyin; masraf fişi kategorisiz kesilemez."
+                    />
+                }
+                    .into_any();
+            }
+            view! {
+                <ul class=CARD_LIST aria-label="Gider kategorileri">
+                    {list
+                        .into_iter()
+                        .map(|category| view! { <CategoryRow category editing options on_done=done /> })
+                        .collect_view()}
+                </ul>
+            }
+                .into_any()
+        }}
+    }
+}
+
+/// Listedeki kategori; "Düzenle" formu satırın altında açar.
+#[component]
+fn CategoryRow(
+    category: ExpenseCategory,
+    editing: RwSignal<Option<Editing>>,
+    options: Signal<Vec<AccountOption>>,
+    on_done: Callback<()>,
+) -> impl IntoView {
+    let id = category.id;
+    let active = category.input.is_active;
+    let current = category.clone();
+    view! {
+        <li class="rounded-xl bg-white px-4 py-3 shadow-sm">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div class="min-w-0 flex-1 basis-56 break-words" class=("opacity-60", !active)>
+                    <span class="font-medium">{category.input.name.clone()}</span>
+                    {(!active).then(|| view! { <Badge text="pasif" /> })}
+                    {category
+                        .input
+                        .personnel_cost
+                        .then(|| view! { <Badge text="personel maliyeti" /> })}
+                </div>
+                <div class="ml-auto">
+                    <IconButton
+                        icon=ActionIcon::Edit
+                        label="Düzenle"
+                        on_click=Callback::new(move |()| editing.set(Some(Editing::Existing(id))))
+                    />
+                </div>
+            </div>
+            <Show when=move || editing.get() == Some(Editing::Existing(id))>
+                <CategoryForm
+                    current=Some(current.clone())
+                    options
+                    on_done
+                    on_close=Callback::new(move |()| editing.set(None))
+                />
+            </Show>
+        </li>
+    }
+}
+
+/// Kategori ekleme ve düzenleme formu: düğmenin ya da satırın altında açılan bölüm.
+#[component]
+fn CategoryForm(
+    current: Option<ExpenseCategory>,
+    options: Signal<Vec<AccountOption>>,
+    on_done: Callback<()>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    let creating = current.is_none();
+    let id = current.as_ref().map_or_else(Uuid::now_v7, |c| c.id);
+    let name = RwSignal::new(
+        current
+            .as_ref()
+            .map(|c| c.input.name.clone())
+            .unwrap_or_default(),
+    );
+    let account = RwSignal::new(current.as_ref().map(|c| c.input.account_id));
+    let active = RwSignal::new(current.as_ref().is_none_or(|c| c.input.is_active));
+    let personnel = RwSignal::new(current.as_ref().is_some_and(|c| c.input.personnel_cost));
+    let busy = RwSignal::new(false);
+    let errors = FormErrors::new();
+    let general = RwSignal::new(None::<String>);
+    let submit = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        general.set(None);
+        // Bütün hatalar bir seferde.
+        let mut client = ClientErrors::default();
+        let name_text = name.get_untracked().trim().to_owned();
+        if name_text.is_empty() {
+            client.add("name", "Kategorinin adını yazın.");
+        }
+        let account_id = account.get_untracked();
+        if account_id.is_none() {
+            client.add("account_id", "Gider hesabını seçin.");
+        }
+        let (Some(account_id), true) = (account_id, client.is_empty()) else {
+            general.set(Some(fix_summary(client.0.len())));
+            errors.set(client.0);
+            return;
+        };
+        let input = ExpenseCategoryInput {
+            name: name_text,
+            account_id,
+            is_active: active.get_untracked(),
+            personnel_cost: personnel.get_untracked(),
+        };
+        errors.clear();
+        busy.set(true);
+        spawn_local(async move {
+            match api_money::save_expense_category(id, &input).await {
+                Ok(saved) => {
+                    toasts.show(format!("Kategori kaydedildi: {}", saved.input.name));
+                    on_done.run(());
+                }
+                Err(e) => {
+                    show_save_error(&e, errors, general, Some("name"));
+                    busy.set(false);
+                }
+            }
+        });
+    };
+    let title = if creating {
+        "Yeni kategori"
+    } else {
+        "Kategoriyi düzenle"
+    };
+    view! {
+        <Panel title=title.to_owned() on_close>
+            <form novalidate class="space-y-4 px-5 py-4" on:submit=submit>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <TextField label="Ad" value=name errors field="name" max_length=100 />
+                    <Field
+                        label="Gider hesabı"
+                        error=errors.get("account_id")
+                        hint="Bu kategorinin fişleri muhasebede bu hesaba yazılır"
+                    >
+                        <select
+                            class=INPUT
+                            aria-invalid=errors.invalid("account_id")
+                            on:change=move |event| account.set(event_target_value(&event).parse().ok())
+                        >
+                            <option value="" selected=move || account.with(Option::is_none)>"Seçin"</option>
+                            {move || {
+                                options
+                                    .get()
+                                    .into_iter()
+                                    .map(|a| {
+                                        let id = a.id;
+                                        view! {
+                                            <option
+                                                value=id.to_string()
+                                                selected=move || account.get() == Some(id)
+                                            >
+                                                {format!("{} {}", a.code, a.name)}
+                                            </option>
+                                        }
+                                    })
+                                    .collect_view()
+                            }}
+                        </select>
+                    </Field>
+                </div>
+                <Show when=move || !creating>
+                    <Checkbox
+                        label="Aktif"
+                        checked=active
+                        hint="(pasif kategori yeni fişlerde seçilemez; eski fişleri durur)"
+                    />
+                </Show>
+                <Checkbox
+                    label="Personel maliyetine sayılır"
+                    checked=personnel
+                    hint="(personel maliyeti raporu; ör. sosyal sigorta primleri)"
+                />
+                <ErrorAlert message=general />
+                <FormActions busy on_cancel=on_close />
+            </form>
+        </Panel>
+    }
+}

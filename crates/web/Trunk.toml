@@ -1,0 +1,12 @@
+# Geliştirme: `trunk serve` arayüzü 127.0.0.1:5173'te sunar ve /api isteklerini
+# yerelde çalışan sunucuya (cargo run -p dirhem-server) aktarır.
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 5173
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api/"

@@ -1,0 +1,11 @@
+# Arayüzden gelen güncelleme istekleri ("Şimdi denetle", dosyadan güncelleme). Sunucu kendi
+# dizinine "istek" dosyasını bırakır; güncelleyici root olarak işler ve dosyayı siler.
+[Unit]
+Description=Dirhem güncelleme isteklerini izler
+
+[Path]
+PathExists=/var/lib/dirhem/guncelleme/istek
+Unit=dirhem-guncelle-istek.service
+
+[Install]
+WantedBy=multi-user.target

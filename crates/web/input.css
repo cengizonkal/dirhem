@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+/* Sınıf adları Rust kaynaklarındaki view! makrolarından toplanır. */
+@source "./src";
+
+/* Yardım paneli sağdan kayarak açılır (help.rs). Hareketi azaltmak isteyende kaymaz
+   (motion-safe:). */
+@theme {
+  --animate-yardim-gir: yardim-gir 180ms ease-out;
+
+  @keyframes yardim-gir {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+}

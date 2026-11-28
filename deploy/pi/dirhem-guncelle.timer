@@ -1,0 +1,12 @@
+# Her gece 03:15'te (gece yedeğinden sonra) güncelleme denetimi. Pi o saatte kapalıysa
+# açıldığında yapılır.
+[Unit]
+Description=Dirhem güncelleme denetimi (her gece 03:15)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

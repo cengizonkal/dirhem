@@ -1,0 +1,12 @@
+# Her pazartesi 07:00'de (firmanın saati) geçen haftanın özeti hazırlanır. Pi o saatte kapalıysa
+# açılınca çalışır (Persistent). Aynı hafta yeniden üretilirse kayıt yenilenir.
+[Unit]
+Description=Dirhem haftalık özet (%i)
+
+[Timer]
+OnCalendar=Mon 07:00 Europe/Nicosia
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

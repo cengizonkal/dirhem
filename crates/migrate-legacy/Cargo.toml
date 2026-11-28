@@ -1,0 +1,26 @@
+[package]
+name = "dirhem-migrate-legacy"
+description = "Mevcut programın dışa aktarımlarını okur, sorunları raporlar ve veritabanına aktarır."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+calamine = "0.38.0"
+dirhem-domain.workspace = true
+dotenvy = "0.15"
+rust_decimal.workspace = true
+serde_json.workspace = true
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros", "uuid", "json", "rust_decimal", "time"] }
+thiserror.workspace = true
+time = "0.3"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread"] }
+uuid = { workspace = true, features = ["v7"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rust_xlsxwriter = "0.104.0"

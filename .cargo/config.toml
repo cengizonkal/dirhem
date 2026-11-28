@@ -1,0 +1,10 @@
+# Raspberry Pi için çapraz derleme (deploy/deploy.sh).
+#
+# Bağlayıcı olarak Rust'ın kendi lld'si kullanılır. Bağımlılıklardan biri (psm, Typst üzerinden)
+# küçük bir assembly dosyası derler; bunun için clang yeterlidir, ayrı bir çapraz derleyici gerekmez.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[env]
+CC_aarch64_unknown_linux_musl = "clang"
+AR_aarch64_unknown_linux_musl = "llvm-ar"

@@ -1,0 +1,7 @@
+[Unit]
+Description=Dirhem gece yedeği
+After=postgresql@17-main.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dirhem-backup

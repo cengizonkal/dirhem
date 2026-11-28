@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Kontroller: biçim, clippy, testler. CI olmadığı için kapı budur; deploy.sh kurmadan önce çalıştırır.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+docker compose up -d --wait > /dev/null    # testler yerel PostgreSQL ister
+
+echo "== Biçim"
+cargo fmt --all --check
+echo "== Clippy"
+cargo clippy --quiet --workspace --all-targets -- -D warnings
+cargo clippy --quiet -p dirhem-web --target wasm32-unknown-unknown -- -D warnings
+echo "== Testler"
+# sqlx testleri her test için geçici bir veritabanı açar; kayıtlarını DATABASE_URL'deki
+# veritabanında tutar. Geliştirme veritabanına (`.env`) dokunmasın diye ayrı bir veritabanı.
+# Aynı anda iki koşu (ayrı çalışma kopyaları) aynı kayıt veritabanını paylaşmamalı: biri
+# ötekinin geçici veritabanlarını siler. İkinci koşu için: DIRHEM_TESTS_DB=dirhem_tests_2
+tests_db="${DIRHEM_TESTS_DB:-dirhem_tests}"
+tests_url="postgres://dirhem:dirhem@127.0.0.1:54317/$tests_db"
+docker compose exec -T db psql -U dirhem -d postgres -tAc \
+    "SELECT 1 FROM pg_database WHERE datname = '$tests_db'" | grep -q 1 ||
+    docker compose exec -T db psql -U dirhem -d postgres -qc "CREATE DATABASE $tests_db"
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+if ! DATABASE_URL="$tests_url" cargo test --workspace > "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+grep -E "^test result" "$log" | awk '{passed += $4} END {print passed " test geçti"}'
+echo "== Kontroller geçti"

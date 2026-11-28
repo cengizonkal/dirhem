@@ -1,0 +1,36 @@
+[Unit]
+Description=Dirhem API sunucusu (canlı)
+After=postgresql@17-main.service network.target
+Wants=postgresql@17-main.service
+
+[Service]
+User=dirhem
+Group=dirhem
+EnvironmentFile=/etc/dirhem/dirhem.env
+ExecStart=/opt/dirhem/current/dirhem-server serve
+Restart=on-failure
+RestartSec=3
+
+# Sertleştirme: servis yalnızca veritabanı soketine ve kendi portuna ihtiyaç duyar.
+NoNewPrivileges=true
+ProtectSystem=strict
+# Belge ekleri (fatura fotoğrafı, PDF) burada; geri kalan her yer salt okunur.
+ReadWritePaths=/var/lib/dirhem/files
+# Güncelleme istekleri ("Şimdi denetle", yüklenen paket): güncelleyici buradan okur.
+# Dizin yoksa servis yine açılır (baştaki eksi); yalnızca arayüzden güncelleme istenemez.
+ReadWritePaths=-/var/lib/dirhem/guncelleme
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

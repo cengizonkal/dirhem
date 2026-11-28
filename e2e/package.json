@@ -1,0 +1,8 @@
+{
+  "name": "dirhem-e2e",
+  "private": true,
+  "description": "Uçtan uca tarayıcı testleri; çalıştırmak için e2e/run.sh",
+  "devDependencies": {
+    "playwright": "^1.48.0"
+  }
+}

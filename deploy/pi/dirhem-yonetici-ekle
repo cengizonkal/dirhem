@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Yönetici kullanıcısı oluşturur; parolayı ekrana yazdırmadan sorar.
+# Yeri: /usr/local/bin/dirhem-yonetici-ekle
+#   sudo dirhem-yonetici-ekle ali "Ali Veli"
+set -euo pipefail
+
+user=dirhem
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    echo 'kullanım: sudo dirhem-yonetici-ekle <kullanıcı adı> ["Görünen Ad"]' >&2
+    exit 2
+fi
+[[ $EUID -eq 0 ]] || { echo "sudo ile çalıştırın" >&2; exit 1; }
+
+set -a
+# shellcheck disable=SC1090
+. "/etc/dirhem/$user.env"
+set +a
+exec runuser -u "$user" -- "/opt/$user/current/dirhem-server" create-admin "$@"

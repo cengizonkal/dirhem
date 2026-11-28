@@ -1,0 +1,42 @@
+# Dirhem: ofis ağından HTTPS. Yeri: /etc/caddy/Caddyfile
+{
+	# Sertifikaları Caddy'nin kendi yerel otoritesi üretir; internetten sertifika istenmez.
+	local_certs
+	skip_install_trust
+}
+
+# Sıkıştırma. Arayüzün en büyük dosyası wasm'dır; Caddy onu kendiliğinden sıkıştırmadığı
+# için türler açıkça sayılır.
+(sikistir) {
+	encode zstd gzip {
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/problem+json*
+			header Content-Type application/javascript*
+			header Content-Type application/wasm*
+			header Content-Type image/svg+xml*
+		}
+	}
+}
+
+# Canlı ortam
+https://dirhem.local {
+	import sikistir
+	reverse_proxy 127.0.0.1:8080
+}
+
+# HTTP yalnızca iki iş için açık: kök sertifikayı indirmek ve HTTPS'e yönlendirmek.
+# Kök sertifika gizli değildir; cihazlara bir kez kurulur (bkz. README).
+http://dirhem.local {
+	handle /sertifika {
+		root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=\"dirhem-kok-sertifika.crt\""
+		file_server
+	}
+	handle {
+		redir https://dirhem.local{uri} permanent
+	}
+}

@@ -1,0 +1,71 @@
+# Fazlar
+
+[PLAN.md](../../PLAN.md) bölüm 9'daki yol haritasının iş listelerine bölünmüş hali. Her faz belgesi aynı yapıdadır: amaç, ön koşullar, işler, kabul ölçütleri, testler, riskler, bu fazda olmayanlar.
+
+Kapsamın kaynağı PLAN.md'dir. Bu belgeler yeni özellik eklemez; planı yapılacak sıraya dizer.
+
+## Fazlar
+
+| Faz | Amaç | Durum (24.11.2026) |
+|---|---|---|
+| [0. Altyapı ve denemeler](faz-0-altyapi.md) | Pi'de çalışan boş arayüz, ofis ağından erişim, gece yedekleri. En riskli iki parça (telefonlardan HTTPS ile erişim, matbu baskı) denenmiş. | Sürüyor |
+| [1. Çekirdek](faz-1-cekirdek.md) | Kartlar girilebiliyor, muhasebe motoru testli. | Tamamlandı; müşavir incelemesi bekliyor |
+| [2. Ofis işlemleri ve geçiş](faz-2-ofis-islemleri-ve-gecis.md) | Mevcut programın yerini alıyor. | Yazılım tamam; iade ve ödünç müşavir cevabını, canlıya geçiş Pi provasını bekliyor |
+| [3. Teklif, telefon ve haftalık rapor](faz-3-teklif-telefon-haftalik-rapor.md) | Günlük işlerin tamamı programda. | Yazılım tamam; müşavir soruları bekliyor |
+| [4. Raporlar](faz-4-raporlar.md) | Yönetim raporları ve müşavir paketi. | Yazılım tamam; gerçek veriyle gözden geçirme bekliyor |
+| [5. Borç/alacak+](faz-5-borc-alacak.md) | Vade hatırlatmaları, kur değerlemesi, yıl sonu. | Yazılım tamam; müşavir ve kullanıcı teyidi bekliyor |
+| [6. İhtiyaç olursa](faz-6-ihtiyac-olursa.md) | Ertelenen konular. | Planlanmadı |
+| [7–14. Açık kaynak ve servis](../acik-kaynak-plani.md) | Kod açılır; orta ölçekli şirketler ücretsiz kullanır; gelir kurulum, aktarım ve servisten. | Plan (28.11.2026) |
+
+**MVP = Faz 0–2.** Faz 2 bittiğinde program canlıya geçer ve mevcut programın yerini alır.
+
+## Sıra ve bağımlılık
+
+```
+Faz 0 ──► Faz 1 ──► Faz 2 (MVP, canlıya geçiş) ──┬──► Faz 3
+                                                 ├──► Faz 4
+                                                 └──► Faz 5
+Faz 6: sırasız; ihtiyaç doğunca
+```
+
+- Faz 0, 1 ve 2 sırayla yapılır.
+- Faz 3, 4 ve 5 birbirine bağlı değildir; hepsi Faz 2'ye dayanır. Planlanan sıra 3 → 4 → 5.
+- Faz 6'daki konular bir faz değil, bekleyen işler listesidir.
+
+## Mali müşavirin cevapları hangi fazı bekletiyor
+
+Sorular PLAN.md bölüm 1.1'de. Cevap gelene kadar her konu ayar olarak tasarlanır ve varsayılanla ilerlenir.
+
+| # | Soru | Beklettiği yer |
+|---|---|---|
+| 1 | Kur türü (alış/satış) ve hangi günün kuru | Faz 1'de ayarla başlanır. **Faz 2 başlamadan cevap gerekli.** |
+| 2 | Kur farkının kaydı | **Faz 2 başlamadan cevap gerekli** (tahsilat ve eşleştirme). Dönem sonu değerleme: Faz 5. |
+| 3 | İthalat KDV'si, beyanname dökümü | **Faz 2 başlamadan cevap gerekli** (ithalat, KDV dökümü). |
+| 4 | Hesap planı ve kodlar | Faz 1 (hesap eşlemeleri, gider hesapları). Başlangıç planıyla ilerlenir. |
+| 5 | İade: iptal mi, iade faturası mı | Faz 2 (iptal ve iade kuralı). |
+| 6 | Ödünç malın kaydı | Faz 2 (ödünç mal). |
+| 7 | Demirbaş, hediye, kongre destekleri | Faz 2 (gider kategorileri, hediye), Faz 3 (demirbaş). |
+| 8 | Hangi ithalat masrafları maliyete girer | Faz 2 (masraf dağıtımı). |
+| 9 | Müşavire verilecek dökümler ve biçimi | Faz 4 (müşavir paketi). |
+| 10 | KKTC Tek Düzen uyumu: 7/A mı 7/B mi, kredinin kur zararı, 692, 92/2026 kararnamesi, %10 / %20 KDV | Bekletmiyor; varsayılanlar [kktc-tekduzen-uyumu.md](../kktc-tekduzen-uyumu.md) belgesinde. |
+| 11 | Geçiş gününden önce gelmiş ve ödenmiş giderler (yemek, elektrik, telefon, kira) Dirhem'e gider olarak girilsin mi? Girilecekse karşı hesap ne olsun (kasa açılış bakiyesinde zaten düşülmüş)? | Bekletmiyor. 28.11.2026'dan beri: ofis kuruluştan beri kâr/zarar istedi; eski programdan maaş, sigorta ve ihtiyat sandığı primleri ve giderler eski tarihleriyle gider olarak girer, karşı hesap 500 (açılış). Kasa, banka ve cari bakiyeleri değişmez; hâlâ ödenmemişse açık kalem ayrıca girilir. Satışlar ve satılan malın maliyeti sonraki adım (Q15). |
+| 12 | Eski programda "hibe/devir" ile girilmiş, değeri belirlenmemiş demirbaşlar (araç, bilgisayar, telefon, yazıcı, mobilya): değeri ne olsun, nasıl kaydedilsin? | Bekletmiyor. Eski programdan aktarımda alınmadı (Dirhem'de demirbaşın bedeli zorunlu); değer gelince Demirbaşlar ekranından girilir (27.11.2026). |
+| 13 | Açılış stoğunun maliyeti: eski programda maliyeti olmayan ilk stok (29.08.2026 aktarımı) için toplu tahmini bedel ne olsun? Aynı ürünün sonraki alışındaki maliyetle tahmin uygun mu? | Bekletmiyor. Varsayılan: maliyeti bilinen parti o maliyetle, aynı ürünün başka alışı varsa onun maliyetiyle (tahmini), kalanlar toplu bedelden "adet × tipik fiyat" oranında (tahmini) açılır (27.11.2026). |
+| 14 | İthalat dosyasına bağlı yabancı tedarikçi faturasının kalemleri KDV'siz (%0) mi girilsin? İthalat KDV'si gümrükte ödendiği için faturada KDV yoksa tedarikçi borcu KDV'siz olur; ürün kartındaki oranla (%5) girilince borç KDV kadar şişiyor. | Bekletmiyor. Varsayılan: dosyaya bağlı faturada kalemler %0 gelir, kullanıcı değiştirebilir; gümrükte ödenen KDV masraf olarak girilir (27.11.2026, arayüz incelemesi). |
+| 15 | Geçiş öncesi gelir tablosu kalemleri (Q11): (a) 500 karşı hesabı uygun mu, ayrı bir "geçmiş yıllar" hesabı mı (570/580)? (b) Eski giderlerde KDV ayrılmadı: müşavirden gelen satırlar KDV hariç, elle girilenler KDV dahil. (c) 01.08.2026'da peşin ödenen yıllık kira (12 ay) tek seferde gider yazıldı; aylara bölünsün mü (180)? (d) Primler kuruma ödenen toplamla (çalışan + işveren payı) gider yazıldı; maaş gideri net maaştır. (e) Yeni gider kategorilerinin hesapları: akaryakıt, reklam, temsil 760; ötekiler 770. | Bekletmiyor. Varsayılanlar yandaki gibi; hepsi Giderler → Kategoriler'den ya da kayıt iptal edilip yeniden girilerek değişir (28.11.2026). |
+
+## Bir faz ne zaman biter
+
+1. İş listesindeki bütün maddeler işaretlenmiştir.
+2. Kabul ölçütlerinin her biri Pi'deki test ortamında denenmiştir.
+3. `cargo test --workspace` geçer, `cargo clippy --workspace --all-targets -- -D warnings` temizdir.
+4. Faz belgesi ve PLAN.md güncel durumu gösterir.
+
+Faz 2 için ek koşul: geçiş test ortamında prova edilmiş, canlıya alınmış ve iki haftalık paralel çalışma tamamlanmıştır.
+
+## İş listelerini okuma
+
+- `- [x]` tamamlandı, `- [ ]` yapılmadı.
+- Madde sonunda **(sürüyor)** yazıyorsa üzerinde çalışılıyor.
+- Parantez içindeki ad dokunulan yeri gösterir: `domain`, `api-types`, `server`, `web`, `migrations`, `deploy`, ya da tablo adı.
+- **(kullanıcı)** yazan işler geliştirici dışında birinin yapacağı işlerdir: donanım alımı, hesap açma, müşavire soru iletme.

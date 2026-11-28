@@ -1,0 +1,17 @@
+# Güncelleme yarıda kesildiyse (elektrik kesintisi, yeniden başlatma) açılışta, servisler
+# başlamadan ortamı eski sürümüne ve güncelleme öncesi veritabanına döndürür. İz dosyası
+# yoksa hiç çalışmaz.
+[Unit]
+Description=Dirhem: yarıda kalan güncellemeyi geri al
+ConditionPathExists=/var/lib/dirhem-guncelleme/yarim
+After=postgresql@17-main.service
+Wants=postgresql@17-main.service
+Before=dirhem.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dirhem-guncelle _kurtar
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

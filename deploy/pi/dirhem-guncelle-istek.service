@@ -1,0 +1,9 @@
+[Unit]
+Description=Dirhem güncelleme isteği (arayüzden)
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dirhem-guncelle _istek
+TimeoutStartSec=45min

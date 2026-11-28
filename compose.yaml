@@ -1,0 +1,22 @@
+# Geliştirme ve testler için yerel PostgreSQL. Canlı ortam Pi'de ayrıca kurulur.
+#   docker compose up -d      veritabanını başlatır
+#   docker compose down -v    veritabanını verisiyle birlikte siler
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: dirhem
+      POSTGRES_PASSWORD: dirhem
+      POSTGRES_DB: dirhem
+    ports:
+      - "127.0.0.1:54317:5432"
+    volumes:
+      - dirhem-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dirhem -d dirhem"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  dirhem-db:

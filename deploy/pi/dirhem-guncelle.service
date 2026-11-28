@@ -1,0 +1,11 @@
+# Gece güncelleme denetimi: GitHub'da yayımlanan son sürüme bakar, yenisi varsa kurar
+# (/usr/local/bin/dirhem-guncelle). Sonuç "Güncelleme" sayfasında görünür.
+[Unit]
+Description=Dirhem güncelleme denetimi (GitHub)
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dirhem-guncelle _denetle
+TimeoutStartSec=45min

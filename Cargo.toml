@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/api-types", "crates/print", "crates/server", "crates/web", "crates/migrate-legacy"]
+# `web` tarayıcı için derlenir (wasm32, Trunk ile); düz `cargo build/test` onu atlar.
+default-members = ["crates/domain", "crates/api-types", "crates/print", "crates/server", "crates/migrate-legacy"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+dirhem-domain = { path = "crates/domain" }
+dirhem-api-types = { path = "crates/api-types" }
+dirhem-print = { path = "crates/print" }
+
+rust_decimal = { version = "1.43", features = ["macros", "serde-with-str"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+uuid = { version = "1.29", features = ["serde"] }
+proptest = "1.12"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Para hesabında kayan nokta yok (PLAN.md, ilke 1).
+float_arithmetic = "deny"
+float_cmp = "deny"
+
+# Parola özeti hata ayıklama derlemesinde çok yavaş; testler için bu paketler hep optimize derlenir.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Ek fotoğraflarını küçültme testleri (`attachments::shrink`) iyileştirmesiz çok yavaş.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3

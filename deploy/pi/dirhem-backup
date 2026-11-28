@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Gece yedeği: canlı veritabanının pg_dump çıktısı ve Caddy'nin sertifika otoritesi.
+# Yeri: /usr/local/bin/dirhem-backup. root olarak çalışır.
+set -euo pipefail
+# Yedek dizini listelenebilir (haftalık özet son yedeğin zamanını okur); dosyalar yalnızca
+# sahibine açıktır.
+umask 077
+
+dir=/var/backups/dirhem
+keep_days=30
+target="$dir/dirhem-$(date +%Y%m%d-%H%M%S).dump"
+
+runuser -u postgres -- pg_dump --format=custom --file="$target.partial" dirhem
+runuser -u postgres -- pg_restore --list "$target.partial" > /dev/null    # yedek okunabiliyor mu
+chmod 600 "$target.partial"
+mv "$target.partial" "$target"
+
+# Sertifika otoritesinin anahtarı: kaybolursa bütün cihazlara yeni kök sertifika kurmak gerekir.
+caddy_data=/var/lib/caddy/.local/share/caddy
+if [[ -d "$caddy_data/pki" ]]; then
+    (umask 077 && tar -C "$caddy_data" -czf "$dir/caddy-pki.tar.gz.partial" pki)
+    mv "$dir/caddy-pki.tar.gz.partial" "$dir/caddy-pki.tar.gz"
+fi
+
+# Belge ekleri (fatura fotoğrafları, PDF'ler). Dosyalar içerik özetiyle adlandığı için
+# değişmez; arşiv her gece baştan yazılır.
+files=/var/lib/dirhem/files
+if [[ -d "$files" ]]; then
+    tar -C "$files" -czf "$dir/files.tar.gz.partial" .
+    mv "$dir/files.tar.gz.partial" "$dir/files.tar.gz"
+fi
+
+# Yıl sonu yedekleri (PLAN.md 8.4, Faz 5 3.5): ayrı dizinde en az 5 yıl saklanır.
+#   dirhem-YYYY-yil-sonu.dump  yeni yılın ilk gecesinin (Ocak'ın ilk başarılı) yedeği: YYYY'nin
+#                              son hâli, kapanıştan önce
+#   dirhem-YYYY-kapanis.dump   YYYY yılı programda kapatıldıktan sonraki ilk gecenin yedeği
+# Her birinin yanında aynı gecenin ekleri (files-…tar.gz). Kopya sabit bağlantıdır (aynı dosya
+# sistemi, yer kaplamaz; gece yedeği silinse de kalır); olmazsa dosya kopyalanır.
+yearly="$dir/yil-sonu"
+keep_years=6
+mkdir -p "$yearly"
+this_year="$(date +%Y)"
+keep_yearly() {    # $1: yedeğin adı (uzantısız)
+    local name="$1" files_name="files-${1#dirhem-}"
+    if [[ -e "$yearly/$name.dump" ]]; then
+        return 0
+    fi
+    ln "$target" "$yearly/$name.dump.partial" 2> /dev/null \
+        || cp "$target" "$yearly/$name.dump.partial"
+    mv "$yearly/$name.dump.partial" "$yearly/$name.dump"
+    if [[ -f "$dir/files.tar.gz" && ! -e "$yearly/$files_name.tar.gz" ]]; then
+        ln "$dir/files.tar.gz" "$yearly/$files_name.tar.gz.partial" 2> /dev/null \
+            || cp "$dir/files.tar.gz" "$yearly/$files_name.tar.gz.partial"
+        mv "$yearly/$files_name.tar.gz.partial" "$yearly/$files_name.tar.gz"
+    fi
+    echo "yıl sonu yedeği: $yearly/$name.dump"
+}
+if [[ "$(date +%m)" == 01 ]]; then
+    keep_yearly "dirhem-$((this_year - 1))-yil-sonu"
+fi
+# Kapanan yıllar (tablo yoksa ya da sorgu başarısızsa atlanır; gece yedeği yine alınmıştır).
+closed_years="$(runuser -u postgres -- psql -d dirhem -AtX \
+    -c 'SELECT fiscal_year FROM year_end_closings ORDER BY 1' 2> /dev/null || true)"
+for year in $closed_years; do
+    if [[ "$year" =~ ^[0-9]{4}$ ]] && (( year >= this_year - keep_years )); then
+        keep_yearly "dirhem-$year-kapanis"
+    fi
+done
+for old in "$yearly"/dirhem-*.dump "$yearly"/files-*.tar.gz; do
+    [[ -e "$old" ]] || continue
+    if [[ "$(basename "$old")" =~ -([0-9]{4})- ]] && (( BASH_REMATCH[1] < this_year - keep_years )); then
+        rm -f "$old"
+    fi
+done
+
+# Gece yedekleri 30 gün; yıl sonu dizinine dokunulmaz (-maxdepth 1).
+find "$dir" -maxdepth 1 -name 'dirhem-*.dump' -mtime +"$keep_days" -delete
+find "$dir" -name '*.partial' -mmin +60 -delete
+
+echo "yedek alındı: $target ($(du -h "$target" | cut -f1))"

@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+# Dirhem güncelleyici. Yeri: /usr/local/bin/dirhem-guncelle. root olarak çalışır.
+#
+# Pi ofis ağında durur; dışarıdan kimse bağlanamaz. Güncellemeyi Pi kendisi alır, iki yoldan:
+#   1. GitHub: her gece (dirhem-guncelle.timer) ve arayüzdeki "Şimdi denetle" düğmesiyle
+#      depoda yayımlanan son sürüme bakılır; kurulu olandan yeniyse indirilip kurulur.
+#   2. Dosya: aynı paket arayüzden yüklenir (internet ya da GitHub yokken) ya da geliştirme
+#      makinesinden kopyalanır (deploy/deploy.sh).
+#
+# İki yol da aynı paketi kurar: dirhem-<sürüm>.tar = paket.tar.gz + imzası. İmzası
+# /etc/dirhem/guncelleme-imzacilar'daki anahtarlardan biriyle atılmamış paket açılmaz;
+# kurulu olandan eski paket kurulmaz. Kurulumu paketin kendi betiği yapar (pi/kur.sh); bozulursa
+# eski sürüm ve güncelleme öncesi veritabanı geri gelir.
+#
+#   sudo dirhem-guncelle denetle          GitHub'daki son sürüme bakar, yenisi varsa kurar
+#   sudo dirhem-guncelle dosya <paket>    paketi dosyadan kurar
+#   sudo dirhem-guncelle anahtar          GitHub erişim anahtarını sorar, kaydeder ve dener
+#   sudo dirhem-guncelle durum            son çalışmanın sonucu ve günlüğü
+#
+# Alt çizgiyle başlayan komutları (_denetle, _istek, _dosya, _kurtar) systemd çağırır. Kurulum
+# hep systemd altında koşar: SSH bağlantısı ya da tarayıcı kapansa da yarıda kalmaz.
+#
+# Sonuç /var/lib/dirhem-guncelleme altına yazılır (durum, son-denetim, gunluk); sunucu oradan
+# okuyup "Güncelleme" sayfasında gösterir.
+set -euo pipefail
+cd /
+
+# shellcheck source=deploy/pi/ortak.sh
+. "${DIRHEM_ORTAK:-/usr/local/lib/dirhem/ortak.sh}"
+
+gunluk="$durum_dizini/gunluk"
+ayar=/etc/dirhem/guncelleme.env
+imzacilar=/etc/dirhem/guncelleme-imzacilar
+kilit=/run/dirhem-guncelle.lock
+betik=/usr/local/bin/dirhem-guncelle
+# Sonucun kaynağı: github, dosya (arayüzden yüklenen) ya da elle (komut satırı, deploy.sh).
+kaynak=elle
+# Arayüzden yüklenen paketin en büyük boyutu (sunucudaki sınırla aynı).
+en_buyuk_paket=$((400 * 1024 * 1024))
+
+kok_gerek() {
+    [[ $EUID -eq 0 ]] || { echo "root olarak çalıştırın (sudo)" >&2; exit 1; }
+}
+
+# --- Durum dosyaları ---------------------------------------------------------------------
+
+durum_yaz() {    # durum (calisiyor|guncel|kuruldu|kurulamadi|denetlenemedi), sürüm, mesaj
+    local yeni="$durum_dizini/durum.yeni"
+    {
+        echo "durum=$1"
+        echo "zaman=$(date '+%d.%m.%Y %H:%M')"
+        echo "epoch=$(date +%s)"
+        echo "kaynak=$kaynak"
+        echo "surum=$2"
+        echo "mesaj=$(tr '\n' ' ' <<< "$3" | sed 's/ *$//')"
+    } > "$yeni"
+    chmod 644 "$yeni"
+    mv "$yeni" "$durum_dizini/durum"
+}
+
+# Sonucu yazar ve çıkar. Her çalışma tek bir sonuçla biter.
+bitir() {    # çıkış kodu, durum, sürüm, mesaj
+    echo
+    echo "== Sonuç: $4"
+    durum_yaz "$2" "$3" "$4"
+    exit "$1"
+}
+
+denetim_yaz() {
+    printf 'zaman=%s\nepoch=%s\n' "$(date '+%d.%m.%Y %H:%M')" "$(date +%s)" > "$durum_dizini/son-denetim.yeni"
+    chmod 644 "$durum_dizini/son-denetim.yeni"
+    mv "$durum_dizini/son-denetim.yeni" "$durum_dizini/son-denetim"
+}
+
+# --- Çalışmanın çerçevesi: kilit, günlük, yarıda kalan işin toparlanması ---------------------
+
+tee_pid=
+temizle() {
+    local kod=$?
+    rm -rf -- "$durum_dizini"/is.* "$durum_dizini/gelen.tar" 2> /dev/null || true
+    # Sonuç yazılmadan çıkıldıysa (beklenmeyen hata) durum "çalışıyor"da kalmasın.
+    if grep -qx 'durum=calisiyor' "$durum_dizini/durum" 2> /dev/null; then
+        echo "!! güncelleyici beklenmeyen bir hatayla durdu (çıkış kodu $kod)"
+        durum_yaz kurulamadi "" "Güncelleme beklenmeyen bir hatayla durdu; ayrıntısı günlükte."
+    fi
+    if [[ -n "$tee_pid" ]]; then
+        exec >&- 2>&-
+        wait "$tee_pid" 2> /dev/null || true
+    fi
+}
+
+# Kilidi alır, günlüğü başlatır, yarıda kalan güncelleme varsa geri alır.
+# `bekle` 0 ise ve başka bir güncelleme sürüyorsa sessizce çıkar (gece denetimi).
+basla() {    # kaynak, bekle (saniye)
+    kaynak="$1"
+    install -d -m 755 "$durum_dizini"
+    exec 9> "$kilit"
+    if ! flock -w "$2" 9; then
+        echo "başka bir güncelleme sürüyor; çıkılıyor" >&2
+        exit 0
+    fi
+    exec > >(tee "$gunluk") 2>&1
+    tee_pid=$!
+    chmod 644 "$gunluk" 2> /dev/null || true
+    trap temizle EXIT
+    echo "== $(date '+%d.%m.%Y %H:%M:%S') güncelleyici başladı ($kaynak)"
+    durum_yaz calisiyor "" "Güncelleme sürüyor."
+
+    local geri_alinan
+    if [[ -f "$yarim" ]]; then
+        if geri_alinan="$(kurtar 1)"; then
+            echo "$geri_alinan" > "$durum_dizini/kurulamayan"
+            echo "yarıda kalan güncelleme geri alındı: $geri_alinan"
+        else
+            bitir 1 kurulamadi "" "Yarıda kalan güncelleme geri alınamadı. Cihazı kapatıp açın; düzelmezse destek isteyin."
+        fi
+    fi
+}
+
+# --- Paket ------------------------------------------------------------------------------
+
+# Paketi doğrular ve kurar; sonucu yazıp çıkar.
+paketi_kur() {    # paket dosyası
+    local dosya="$1" is surum hedef ortam kurulu sonuc mesaj
+    local -a adaylar=() ortamlar=()
+    is="$(mktemp -d "$durum_dizini/is.XXXXXX")"
+
+    step "Paket doğrulanıyor"
+    # Dış dosya güvenilmezdir: açılmaz, yalnızca iki üyesi okunur.
+    if ! tar -xOf "$dosya" paket.tar.gz > "$is/paket.tar.gz" 2> /dev/null \
+        || ! tar -xOf "$dosya" paket.tar.gz.sig > "$is/paket.tar.gz.sig" 2> /dev/null; then
+        bitir 1 kurulamadi "" "Dosya bir Dirhem güncelleme paketi değil; kurulmadı."
+    fi
+    if ! ssh-keygen -Y verify -f "$imzacilar" -I dirhem -n dirhem-paket \
+        -s "$is/paket.tar.gz.sig" < "$is/paket.tar.gz"; then
+        bitir 1 kurulamadi "" "Paketin imzası doğrulanamadı; kurulmadı."
+    fi
+    # İmzası doğrulanan içerik güvenilirdir.
+    mkdir "$is/paket"
+    tar -xzf "$is/paket.tar.gz" -C "$is/paket" --no-same-owner
+    surum="$(head -n 1 "$is/paket/SURUM" 2> /dev/null || true)"
+    hedef="$(head -n 1 "$is/paket/HEDEF" 2> /dev/null || true)"
+    # Test ortamı kaldırıldı (25.11.2026): eski "hepsi" paketleri yalnızca canlıya kurulur,
+    # yalnızca test ortamı için üretilmiş paket kurulmaz.
+    case "$hedef" in
+        canli | hepsi) adaylar=(dirhem) ;;
+    esac
+    if [[ ! "$surum" =~ ^[0-9]{8}-[0-9]{6}$ || ${#adaylar[@]} -eq 0 \
+        || ! -f "$is/paket/pi/kur.sh" || ! -f "$is/paket/dirhem-server" || ! -d "$is/paket/web" ]]; then
+        bitir 1 kurulamadi "" "Paketin içeriği eksik; kurulmadı."
+    fi
+    echo "sürüm: $surum · hedef: $hedef"
+
+    # Kurulu olandan eski ya da onunla aynı sürüm kurulmaz: hatası bilinen eski bir paket
+    # yeniden yüklenerek sistem geriye çekilemez.
+    for ortam in "${adaylar[@]}"; do
+        kurulu="$(kurulu_surum "$ortam")"
+        if [[ -n "$kurulu" && ! "$surum" > "$kurulu" ]]; then
+            echo "$ortam: kurulu sürüm $kurulu; atlandı"
+        else
+            ortamlar+=("$ortam")
+        fi
+    done
+    if (( ${#ortamlar[@]} == 0 )); then
+        bitir 0 guncel "$surum" "Paketteki sürüm zaten kurulu ya da kurulu olandan eski; bir şey değişmedi."
+    fi
+
+    sonuc="$is/sonuc"
+    if DIRHEM_SONUC="$sonuc" bash "$is/paket/pi/kur.sh" "$is/paket" "${ortamlar[@]}"; then
+        mesaj="$(head -n 1 "$sonuc" 2> /dev/null || true)"
+        rm -f "$durum_dizini/kurulamayan"
+        bitir 0 kuruldu "$surum" "${mesaj:-Yeni sürüm kuruldu.}"
+    fi
+    mesaj="$(head -n 1 "$sonuc" 2> /dev/null || true)"
+    echo "$surum" > "$durum_dizini/kurulamayan"
+    bitir 1 kurulamadi "$surum" "${mesaj:-Yeni sürüm kurulamadı; eski sürüm çalışıyor.}"
+}
+
+# --- GitHub -----------------------------------------------------------------------------
+
+ayarlari_oku() {
+    DIRHEM_GUNCELLEME_DEPO="${DIRHEM_GUNCELLEME_DEPO:-}"
+    DIRHEM_GUNCELLEME_ANAHTAR="${DIRHEM_GUNCELLEME_ANAHTAR:-}"
+    if [[ -r "$ayar" ]]; then
+        # shellcheck disable=SC1090
+        . "$ayar"
+    fi
+}
+
+# GitHub'dan bir adresi dosyaya indirir; HTTP kodunu yazar. Erişim anahtarı komut satırında
+# (ve süreç listesinde) görünmesin diye curl'e ayar olarak, standart girdiden verilir.
+github_iste() {    # adres, çıktı dosyası, kabul edilen tür
+    local ayarlar
+    ayarlar="header = \"Accept: $3\""$'\n'"header = \"X-GitHub-Api-Version: 2022-11-28\""
+    if [[ -n "$DIRHEM_GUNCELLEME_ANAHTAR" ]]; then
+        ayarlar+=$'\n'"header = \"Authorization: Bearer $DIRHEM_GUNCELLEME_ANAHTAR\""
+    fi
+    curl --config - --silent --show-error --location --retry 3 --retry-delay 5 \
+        --connect-timeout 20 --max-time 1200 --output "$2" --write-out '%{http_code}' "$1" \
+        <<< "$ayarlar"
+}
+
+# Depodaki son sürümün bilgisini indirir. Çıktı: sürüm. Hata: mesajı yazar, 1 döner.
+son_surum() {    # bilgi dosyası (JSON)
+    local kod etiket
+    if [[ -z "$DIRHEM_GUNCELLEME_DEPO" ]]; then
+        echo "Güncelleme deposu tanımlı değil ($ayar)."
+        return 1
+    fi
+    if ! kod="$(github_iste "https://api.github.com/repos/$DIRHEM_GUNCELLEME_DEPO/releases/latest" \
+        "$1" application/vnd.github+json)"; then
+        echo "GitHub'a ulaşılamadı; internet bağlantısını kontrol edin."
+        return 1
+    fi
+    case "$kod" in
+        200) ;;
+        401 | 403)
+            echo "GitHub erişim anahtarı geçersiz ya da süresi dolmuş (HTTP $kod)."
+            return 1
+            ;;
+        404)
+            if [[ -z "$DIRHEM_GUNCELLEME_ANAHTAR" ]]; then
+                echo "GitHub erişim anahtarı girilmemiş."
+            else
+                echo "Depoda yayımlanmış sürüm yok ya da erişim anahtarı bu depoyu göremiyor."
+            fi
+            return 1
+            ;;
+        *)
+            echo "GitHub beklenmeyen bir cevap verdi (HTTP $kod)."
+            return 1
+            ;;
+    esac
+    etiket="$(jq -r '.tag_name // empty' "$1" 2> /dev/null || true)"
+    if [[ ! "${etiket#v}" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+        echo "Son sürümün etiketi tanınmadı: ${etiket:-yok}."
+        return 1
+    fi
+    echo "${etiket#v}"
+}
+
+# Son sürüme bakar; kurulu olandan yeniyse indirir ve kurar. Sonucu yazıp çıkar.
+# `zorla` 1 ise daha önce kurulamayan sürüm de yeniden denenir.
+github_denetle() {    # zorla (1|0)
+    local zorla="$1" is surum kurulu adres kod
+    ayarlari_oku
+    is="$(mktemp -d "$durum_dizini/is.XXXXXX")"
+    step "GitHub: ${DIRHEM_GUNCELLEME_DEPO:-?}"
+    if ! surum="$(son_surum "$is/son.json")"; then
+        bitir 1 denetlenemedi "" "$surum"
+    fi
+    denetim_yaz
+    kurulu="$(kurulu_surum dirhem)"
+    echo "yayımlanan son sürüm: $surum · kurulu: ${kurulu:-yok}"
+    if [[ -n "$kurulu" && ! "$surum" > "$kurulu" ]]; then
+        bitir 0 guncel "$kurulu" "Kurulu sürüm güncel."
+    fi
+    if [[ "$zorla" != 1 && "$(head -n 1 "$durum_dizini/kurulamayan" 2> /dev/null || true)" == "$surum" ]]; then
+        # Aynı sürüm her gece yeniden denenmez: her deneme sistemi kısa süre durdurur.
+        bitir 1 kurulamadi "$surum" "Bu sürüm daha önce kurulamadı; kendiliğinden yeniden denenmez. Yeni sürüm bekleniyor; \"Şimdi denetle\" yeniden dener."
+    fi
+    adres="$(jq -r --arg ad "dirhem-$surum.tar" '.assets[]? | select(.name == $ad) | .url' "$is/son.json" | head -n 1)"
+    if [[ -z "$adres" ]]; then
+        bitir 1 denetlenemedi "$surum" "Yayımlanan sürümün paketi (dirhem-$surum.tar) eklenmemiş."
+    fi
+    step "İndiriliyor: dirhem-$surum.tar"
+    if ! kod="$(github_iste "$adres" "$is/dirhem-$surum.tar" application/octet-stream)" || [[ "$kod" != 200 ]]; then
+        bitir 1 denetlenemedi "$surum" "Paket indirilemedi (HTTP ${kod:-yok}); bir sonraki denetimde yeniden denenir."
+    fi
+    echo "indirildi: $(du -h "$is/dirhem-$surum.tar" | cut -f1)"
+    paketi_kur "$is/dirhem-$surum.tar"
+}
+
+# --- Arayüzden gelen istekler --------------------------------------------------------------
+
+# Sunucular kendi istek dizinlerine "istek" dosyası bırakır (içeriği: denetle | dosya; dosya ise
+# yanında paket.tar). Dizin servis kullanıcısının yazabildiği yerdedir: içindekiler onun
+# yetkisiyle okunur ki bir bağlantı (symlink) hilesiyle root'a başka dosya okutulamasın.
+# İstekler işe başlamadan silinir; yoksa systemd (PathExists) işi yeniden başlatır.
+istekleri_al() {
+    local ortam dizin istek
+    istenen_dosya=0
+    istenen_denetim=0
+    for ortam in dirhem; do
+        dizin="/var/lib/$ortam/guncelleme"
+        [[ -e "$dizin/istek" || -L "$dizin/istek" ]] || continue
+        istek="$(runuser -u "$ortam" -- head -c 16 "$dizin/istek" 2> /dev/null | tr -cd 'a-z' || true)"
+        case "$istek" in
+            dosya)
+                if runuser -u "$ortam" -- head -c "$((en_buyuk_paket + 1))" "$dizin/paket.tar" \
+                    > "$durum_dizini/gelen.tar" 2> /dev/null && [[ -s "$durum_dizini/gelen.tar" ]]; then
+                    istenen_dosya=1
+                    echo "istek ($ortam): yüklenen paket"
+                else
+                    rm -f "$durum_dizini/gelen.tar"
+                    echo "istek ($ortam): paket okunamadı" >&2
+                fi
+                ;;
+            denetle)
+                istenen_denetim=1
+                echo "istek ($ortam): denetle"
+                ;;
+            *) echo "istek ($ortam): tanınmadı" >&2 ;;
+        esac
+        rm -rf -- "$dizin/istek" "$dizin/paket.tar" "$dizin/paket.tar.partial"
+    done
+}
+
+# --- Elle çalıştırma -----------------------------------------------------------------------
+
+# Komutu systemd altında çalıştırır ve çıktısını izler: SSH bağlantısı kopsa da iş sürer.
+systemd_altinda() {    # güncelleyicinin komutu ve parametreleri
+    local izleyici durum=0
+    journalctl -u dirhem-guncelle-elle -f -n 0 -o cat --no-pager &
+    izleyici=$!
+    systemd-run --unit=dirhem-guncelle-elle --wait --collect --quiet "$betik" "$@" || durum=$?
+    sleep 1
+    kill "$izleyici" 2> /dev/null || true
+    return "$durum"
+}
+
+anahtar_kaydet() {
+    local anahtar bilgi surum
+    if [[ -t 0 ]]; then
+        read -rsp "GitHub erişim anahtarı (yazılan görünmez): " anahtar
+        echo
+    else
+        read -r anahtar
+    fi
+    anahtar="$(tr -d '[:space:]' <<< "$anahtar")"
+    if [[ ! "$anahtar" =~ ^[A-Za-z0-9_]{20,}$ ]]; then
+        echo "anahtar boş ya da biçimi tanınmadı; kaydedilmedi" >&2
+        exit 1
+    fi
+    install -d -m 755 /etc/dirhem
+    install -m 600 /dev/null "$ayar.yeni"
+    {
+        grep -v '^DIRHEM_GUNCELLEME_ANAHTAR=' "$ayar" 2> /dev/null || true
+        echo "DIRHEM_GUNCELLEME_ANAHTAR=$anahtar"
+    } > "$ayar.yeni"
+    mv "$ayar.yeni" "$ayar"
+    echo "kaydedildi: $ayar"
+
+    ayarlari_oku
+    bilgi="$(mktemp)"
+    if surum="$(son_surum "$bilgi")"; then
+        echo "anahtar çalışıyor: $DIRHEM_GUNCELLEME_DEPO deposunda yayımlanan son sürüm $surum"
+    else
+        echo "!! $surum" >&2
+        rm -f "$bilgi"
+        exit 1
+    fi
+    rm -f "$bilgi"
+}
+
+durum_goster() {
+    if [[ -f "$durum_dizini/durum" ]]; then
+        cat "$durum_dizini/durum"
+    else
+        echo "henüz güncelleme denetimi yapılmadı"
+    fi
+    echo "kurulu sürüm: $(kurulu_surum dirhem)"
+    if [[ -f "$durum_dizini/son-denetim" ]]; then
+        echo "GitHub'a son ulaşma: $(sed -n 's/^zaman=//p' "$durum_dizini/son-denetim")"
+    fi
+    systemctl list-timers dirhem-guncelle.timer --no-pager 2> /dev/null | sed -n 2p || true
+    if [[ "${1:-}" == "--gunluk" && -f "$gunluk" ]]; then
+        echo "--- günlük"
+        cat "$gunluk"
+    fi
+}
+
+main() {
+    case "${1:-}" in
+        denetle)
+            kok_gerek
+            systemd_altinda _denetle zorla
+            ;;
+        dosya)
+            kok_gerek
+            [[ $# -eq 2 && -f "$2" ]] || { echo "kullanım: dirhem-guncelle dosya <paket>" >&2; exit 2; }
+            install -d -m 755 "$durum_dizini"
+            install -m 600 "$2" "$durum_dizini/elle.tar"
+            systemd_altinda _dosya
+            ;;
+        anahtar)
+            kok_gerek
+            anahtar_kaydet
+            ;;
+        durum)
+            durum_goster "${2:-}"
+            ;;
+        _denetle)
+            # Gece denetimi başka bir güncelleme sürerken sessizce çekilir.
+            if [[ "${2:-}" == zorla ]]; then
+                basla github 1800
+                github_denetle 1
+            else
+                basla github 0
+                github_denetle 0
+            fi
+            ;;
+        _dosya)
+            basla elle 1800
+            if [[ ! -f "$durum_dizini/elle.tar" ]]; then
+                bitir 1 kurulamadi "" "Kurulacak paket bulunamadı."
+            fi
+            mv "$durum_dizini/elle.tar" "$durum_dizini/gelen.tar"
+            paketi_kur "$durum_dizini/gelen.tar"
+            ;;
+        _istek)
+            basla dosya 1800
+            istekleri_al
+            if [[ "$istenen_dosya" == 1 ]]; then
+                paketi_kur "$durum_dizini/gelen.tar"
+            elif [[ "$istenen_denetim" == 1 ]]; then
+                kaynak=github
+                github_denetle 1
+            fi
+            bitir 0 guncel "$(kurulu_surum dirhem)" "Bekleyen istek yoktu."
+            ;;
+        _kurtar)
+            # Açılışta, servisler başlamadan (dirhem-kurtar.service): servise dokunulmaz.
+            install -d -m 755 "$durum_dizini"
+            if ! geri_alinan="$(kurtar 0)"; then
+                echo "yarıda kalan güncelleme geri alınamadı; bir sonraki denetimde yeniden denenir" >&2
+                exit 1
+            fi
+            if [[ -n "$geri_alinan" ]]; then
+                echo "$geri_alinan" > "$durum_dizini/kurulamayan"
+                durum_yaz kurulamadi "$geri_alinan" "Güncelleme yarıda kesildi (elektrik kesintisi ya da yeniden başlatma); eski sürüme dönüldü."
+            fi
+            ;;
+        *)
+            sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0" >&2
+            exit 2
+            ;;
+    esac
+}
+
+main "$@"
+exit

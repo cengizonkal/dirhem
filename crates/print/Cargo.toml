@@ -1,0 +1,22 @@
+[package]
+name = "dirhem-print"
+description = "Baskı çıktıları: matbu fatura, teklif, ekstre. Typst ile PDF üretir."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirhem-domain.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+typst = "0.15"
+typst-as-lib = "0.18"
+typst-layout = "0.15"
+typst-pdf = "0.15"
+
+[lints]
+workspace = true

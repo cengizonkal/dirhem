@@ -1,0 +1,63 @@
+//! Dirhem arayüzü. Tarayıcıda çalışır (wasm32); `trunk` ile derlenir.
+
+mod accountant_page;
+mod api;
+mod api_buying;
+mod api_money;
+mod api_month;
+mod api_ops;
+mod api_quotes;
+mod app;
+mod backup_page;
+mod buying_ui;
+mod cash_page;
+mod cheques_page;
+mod customer_prices;
+mod delivery_pages;
+mod dues_page;
+mod expenses_page;
+mod fixed_assets_page;
+mod help;
+mod help_text;
+mod history;
+mod home;
+mod imports_page;
+mod legacy_invoices;
+mod loans_page;
+mod login;
+mod money_accounts;
+mod money_ui;
+mod month_end_pages;
+mod old_program_page;
+mod opening_page;
+mod parties;
+mod payments_page;
+mod payroll_page;
+mod period_end_page;
+mod print_trial;
+mod production_page;
+mod products;
+mod purchases_page;
+mod quotes_page;
+mod rates_page;
+mod recurring_expenses_page;
+mod reminders_page;
+mod reports_page;
+mod sales_invoice;
+mod sales_list;
+mod search;
+mod settings_page;
+mod share;
+mod shell;
+mod stock_entry_page;
+mod stock_ops_pages;
+mod stock_page;
+mod ui;
+mod update_page;
+mod users;
+mod weekly_page;
+
+fn main() {
+    console_error_panic_hook::set_once();
+    leptos::mount::mount_to_body(app::App);
+}

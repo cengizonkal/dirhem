@@ -1,0 +1,20 @@
+[package]
+name = "dirhem-api-types"
+description = "REST API'nin istek ve cevap tipleri; sunucu ve arayüz paylaşır."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirhem-domain.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Tarihler JSON'da "2026-11-24" biçiminde.
+time = { version = "0.3", default-features = false, features = ["std", "serde-human-readable"] }
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+# TCMB kurlarını çeker. Örnek: dirhem-rates@dirhem.
+# Sonuç veritabanındaki job_runs tablosuna da yazılır; başarısızlık ekranda uyarı olarak görünür.
+[Unit]
+Description=Dirhem TCMB kurları (%i)
+After=postgresql@17-main.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+Group=%i
+EnvironmentFile=/etc/dirhem/%i.env
+ExecStart=/opt/%i/current/dirhem-server fetch-rates
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=

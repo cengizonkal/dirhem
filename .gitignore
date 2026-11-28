@@ -1,0 +1,15 @@
+# Derleme çıktıları
+/target
+dist/
+
+# Müşteri verisi: mevcut programın dışa aktarımları, form örnekleri
+/documents/
+
+# Yerel ayarlar ve sırlar
+.env
+.env.*
+!.env.example
+
+# Uçtan uca testlerin Node paketleri
+/e2e/node_modules/
+/e2e/package-lock.json
