@@ -51,8 +51,9 @@ Faz 7 (güvenlik temeli)
 - [ ] Yedek anahtarlı listeyi içeren bir sürüm yayımlamak ve ilk müşterinin cihazına kurmak. Cihazdaki listenin iki anahtarı içerdiğini denetlemek.
 - [ ] Anahtar değiştirme provası: bir deneme cihazına yalnız yedek anahtarla imzalı bir paket kurulur. Sonra eski anahtar listeden çıkarılır.
 - [x] Sürüm paketleri token gerektirmeyen bir yerde: repo herkese açık (28.11.2026). Cihazlardaki GitHub token'ı artık gerekmiyor; silinmesi ayrı bir iş (aşağıda).
-- [ ] Güncelleyici token olmadan çalışsın; cihazlardaki token silinsin.
-- [ ] GitHub hesabında iki adımlı doğrulama. (kullanıcı)
+- [x] Güncelleyici token olmadan çalışır (token yalnız varsa gönderilir). Cihazdaki token, sonraki güncellemede `setup.sh` tarafından silinir (yalnız açık depo kullanan kurulumda).
+- [ ] Cihazda token'ın silindiği görülünce token GitHub'da iptal edilir. (kullanıcı) Önce iptal edilirse güncelleyici 401 alır ve durur.
+- [x] GitHub hesabında iki adımlı doğrulama (zaten açık, 28.11.2026).
 - [ ] Kısa el kitabı: anahtar kaybolursa ya da çalınırsa ne yapılır (README, "Güncelleme").
 
 **Kabul ölçütleri**

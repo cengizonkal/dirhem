@@ -445,7 +445,7 @@ mod tests {
             .unwrap(),
             "Güncellemeler 8 gündür denetlenemiyor: GitHub'a ulaşılamadı."
         );
-        // Depoya hiç ulaşılamadıysa (erişim anahtarı girilmemiş) hemen uyarılır.
+        // Depoya hiç ulaşılamadıysa (ör. internet yok) hemen uyarılır.
         assert_eq!(
             warning(Some(&run(UpdateState::CheckFailed)), None, NOW).unwrap(),
             "Güncellemeler denetlenemiyor: GitHub'a ulaşılamadı."

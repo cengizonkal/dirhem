@@ -174,11 +174,20 @@ install -m 755 "$here/dirhem-guncelle" /usr/local/bin/dirhem-guncelle
 install -m 644 "$here/guncelleme-imzacilar" /etc/dirhem/guncelleme-imzacilar
 # Durum, günlük ve iş dizini: herkes okur (sunucular durumu buradan gösterir), root yazar.
 install -d -m 755 "$durum_dizini"
-# Depo ve GitHub erişim anahtarı (anahtar `sudo dirhem-guncelle anahtar` ile girilir).
+# Güncelleme deposu. Depo herkese açıktır (28.11.2026); erişim anahtarı yalnız özel bir depo
+# için gerekir (`sudo dirhem-guncelle anahtar`).
 if [[ ! -f /etc/dirhem/guncelleme.env ]]; then
     install -m 600 /dev/null /etc/dirhem/guncelleme.env
 fi
 ensure_setting /etc/dirhem/guncelleme.env DIRHEM_GUNCELLEME_DEPO cengizonkal/dirhem
+# Depo açılmadan önce girilmiş anahtar silinir: GitHub'da iptal edilince güncelleyici onu
+# göndermeye devam eder ve 401 alıp durur. Başka (özel) bir depo kullanan kurulumun anahtarına
+# dokunulmaz.
+if grep -qx 'DIRHEM_GUNCELLEME_DEPO=cengizonkal/dirhem' /etc/dirhem/guncelleme.env \
+    && grep -q '^DIRHEM_GUNCELLEME_ANAHTAR=' /etc/dirhem/guncelleme.env; then
+    sed -i '/^DIRHEM_GUNCELLEME_ANAHTAR=/d' /etc/dirhem/guncelleme.env
+    echo "GitHub erişim anahtarı silindi: depo herkese açık, anahtar gerekmiyor"
+fi
 
 step "systemd servisleri"
 # Yalnızca değişen tanım yazılır; değişen zamanlayıcı ve yol birimleri aşağıda yeniden
@@ -246,9 +255,6 @@ echo "yedek saati : $(systemctl show dirhem-backup.timer -p NextElapseUSecRealti
 echo "kur çekme   : $(systemctl show dirhem-rates@dirhem.timer -p NextElapseUSecRealtime --value)"
 echo "haftalık    : $(systemctl show dirhem-weekly@dirhem.timer -p NextElapseUSecRealtime --value)"
 echo "güncelleme  : $(systemctl show dirhem-guncelle.timer -p NextElapseUSecRealtime --value)"
-if ! grep -q '^DIRHEM_GUNCELLEME_ANAHTAR=.' /etc/dirhem/guncelleme.env; then
-    echo "DİKKAT: GitHub erişim anahtarı girilmemiş (sudo dirhem-guncelle anahtar)"
-fi
 echo "caddy       : $(systemctl is-active caddy)"
 if [[ -f /var/run/reboot-required ]]; then
     echo "DİKKAT: güncellemeler yeniden başlatma istiyor (sudo reboot)"

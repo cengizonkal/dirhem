@@ -15,6 +15,7 @@
 #   sudo dirhem-guncelle denetle          GitHub'daki son sürüme bakar, yenisi varsa kurar
 #   sudo dirhem-guncelle dosya <paket>    paketi dosyadan kurar
 #   sudo dirhem-guncelle anahtar          GitHub erişim anahtarını sorar, kaydeder ve dener
+#                                         (yalnız özel depo için; açık depoda gerekmez)
 #   sudo dirhem-guncelle durum            son çalışmanın sonucu ve günlüğü
 #
 # Alt çizgiyle başlayan komutları (_denetle, _istek, _dosya, _kurtar) systemd çağırır. Kurulum
@@ -220,7 +221,7 @@ son_surum() {    # bilgi dosyası (JSON)
             ;;
         404)
             if [[ -z "$DIRHEM_GUNCELLEME_ANAHTAR" ]]; then
-                echo "GitHub erişim anahtarı girilmemiş."
+                echo "Depoda yayımlanmış sürüm bulunamadı ($DIRHEM_GUNCELLEME_DEPO)."
             else
                 echo "Depoda yayımlanmış sürüm yok ya da erişim anahtarı bu depoyu göremiyor."
             fi
