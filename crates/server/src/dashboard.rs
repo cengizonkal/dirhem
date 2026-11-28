@@ -26,9 +26,11 @@ async fn dashboard(
     let month_start = today.replace_day(1).unwrap_or(today);
     // Ciro raporuyla aynı tanım: 600 satırları, EUR karşılığı işlem günü kuruyla; iptal edilen
     // faturanın ters fişi de aynı güne düştüğü için kendiliğinden çıkar. Maliyet 621'den.
+    // Geçiş öncesi satışlar (eski program, `legacy_invoice`) da girer.
     let (turnover_eur, cogs_eur): (Decimal, Decimal) = sqlx::query_as(
         "SELECT coalesce(-sum(CASE WHEN l.debit_try > 0 THEN l.amount_eur ELSE -l.amount_eur END)
-                         FILTER (WHERE a.code LIKE '600%' AND e.source_type = 'sales_invoice'), 0),
+                         FILTER (WHERE a.code LIKE '600%'
+                                  AND e.source_type IN ('sales_invoice', 'legacy_invoice')), 0),
                 coalesce(sum(CASE WHEN l.debit_try > 0 THEN l.amount_eur ELSE -l.amount_eur END)
                          FILTER (WHERE l.account_id = (SELECT account_id FROM posting_rules
                                                         WHERE rule_key = 'cogs')), 0)
@@ -42,8 +44,12 @@ async fn dashboard(
     .fetch_one(&mut *connection)
     .await?;
     let invoice_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM sales_invoices
-          WHERE status = 'posted' AND invoice_date BETWEEN $1 AND $2",
+        "SELECT (SELECT count(*) FROM sales_invoices
+                  WHERE status = 'posted' AND invoice_date BETWEEN $1 AND $2)
+              + (SELECT count(*) FROM journal_entries e
+                  WHERE e.source_type = 'legacy_invoice' AND e.reverses_id IS NULL
+                    AND e.entry_date BETWEEN $1 AND $2
+                    AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_id = e.id))",
     )
     .bind(month_start)
     .bind(today)

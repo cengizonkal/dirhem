@@ -19,6 +19,7 @@ use dirhem_api_types::{
     BarChart, Cell, Choice, Column, ColumnKind, PeriodKind, Permission, ReportCurrency,
     ReportFilter, ReportGroup, ReportInfo, ReportTable, Row,
 };
+use dirhem_domain::format;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -107,9 +108,43 @@ const BEFORE_OPENING_NOTE: &str = "Dönemde eski programdan aktarılan geçiş �
                                    giderler var. Geçiş öncesi satışlar ve satılan malın maliyeti \
                                    henüz deftere girmedi: bu aylar için kâr/zarar eksiktir.";
 
-/// Dönemde eski programdan aktarılan geçiş öncesi masraf ya da maaş var mı.
-async fn has_before_opening(ctx: &Ctx<'_>) -> Result<bool, ApiError> {
-    Ok(sqlx::query_scalar(
+/// Eski satışların fişinin kaynak türü (`old_program::history`).
+const LEGACY_SALE: &str = "legacy_invoice";
+
+/// Dönemin geçiş öncesi kayıtları.
+struct BeforeOpening {
+    /// Eski programdan aktarılan masraf ya da maaş var.
+    costs: bool,
+    /// Dönemdeki eski satışların satışı ve tahmini maliyeti (raporun para biriminde).
+    sales: Option<(Decimal, Decimal)>,
+    /// Eski satışlar deftere yazıldı (herhangi bir dönemde).
+    sales_posted: bool,
+}
+
+impl BeforeOpening {
+    /// Kâr/zarar raporunun notu.
+    fn note(&self) -> Option<String> {
+        if let Some((revenue, cost)) = self.sales {
+            let mut text = "Dönemde eski programdan aktarılan geçiş öncesi satışlar var: \
+                            karşı hesap 500, cari ve stok bakiyeleri değişmez."
+                .to_owned();
+            if cost.is_zero() {
+                text.push_str(" Bu satışların maliyeti bilinmiyor: kâr fazla görünür.");
+            } else if !revenue.is_zero() {
+                text.push_str(&format!(
+                    " Satılan malın maliyeti tahminidir: satış × %{}.",
+                    format::decimal((cost / revenue * Decimal::ONE_HUNDRED).round_dp(1), 1)
+                ));
+            }
+            return Some(text);
+        }
+        (self.costs && !self.sales_posted).then(|| BEFORE_OPENING_NOTE.to_owned())
+    }
+}
+
+/// Dönemde eski programdan aktarılan geçiş öncesi masraf, maaş ya da satış var mı.
+async fn before_opening(ctx: &Ctx<'_>) -> Result<BeforeOpening, ApiError> {
+    let costs: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM journal_entries e
                          WHERE e.entry_date BETWEEN $1 AND $2 AND e.reverses_id IS NULL
                            AND ((e.source_type = 'expense'
@@ -121,7 +156,33 @@ async fn has_before_opening(ctx: &Ctx<'_>) -> Result<bool, ApiError> {
     .bind(ctx.from)
     .bind(ctx.to)
     .fetch_one(ctx.db)
-    .await?)
+    .await?;
+    let sql = format!(
+        "SELECT count(*) > 0,
+                coalesce(-sum({amount}) FILTER (WHERE r.rule_key = 'sales.revenue'), 0),
+                coalesce(sum({amount}) FILTER (WHERE r.rule_key = 'cogs'), 0)
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN posting_rules r ON r.account_id = l.account_id
+          WHERE e.source_type = $3 AND e.entry_date BETWEEN $1 AND $2",
+        amount = signed_amount(ctx.currency),
+    );
+    let (any, revenue, cost): (bool, Decimal, Decimal) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(ctx.from)
+        .bind(ctx.to)
+        .bind(LEGACY_SALE)
+        .fetch_one(ctx.db)
+        .await?;
+    let sales_posted: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM journal_entries WHERE source_type = $1)")
+            .bind(LEGACY_SALE)
+            .fetch_one(ctx.db)
+            .await?;
+    Ok(BeforeOpening {
+        costs,
+        sales: (any && !revenue.is_zero()).then_some((revenue, cost)),
+        sales_posted,
+    })
 }
 
 /// Yevmiye kaynağının görünen adı (gider kategorisi olmayan satırlar için).
@@ -131,6 +192,7 @@ fn source_label(source_type: &str) -> &'static str {
         "stock_issue" => "Stoktan çıkış (hediye, imha)",
         "stock_count" => "Sayım",
         "sales_invoice" => "Satış faturaları",
+        "legacy_invoice" => "Geçiş öncesi satışlar (eski program)",
         "purchase_invoice" => "Alış faturaları",
         "import_cost" => "İthalat masrafları",
         "payment" => "Tahsilat ve ödemeler",
@@ -408,8 +470,8 @@ async fn profit_loss(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
                 .to_owned(),
         );
     }
-    if has_before_opening(ctx).await? {
-        notes.push(BEFORE_OPENING_NOTE.to_owned());
+    if let Some(note) = before_opening(ctx).await?.note() {
+        notes.push(note);
     }
     notes.push(
         "Tutarlar kâra etkisiyle: gelir artı, gider eksi. Oran net satışlara göredir.".to_owned(),
@@ -449,6 +511,11 @@ struct Part {
 }
 
 impl Part {
+    /// Adedi ve tutarı yok (kalemsiz eski faturanın adedi sıfırdır, tutarı vardır).
+    fn is_empty(&self) -> bool {
+        self.quantity == 0 && self.revenue.is_zero()
+    }
+
     fn add(&mut self, other: Part) {
         self.quantity += other.quantity;
         self.revenue += other.revenue;
@@ -501,6 +568,45 @@ async fn line_margins(ctx: &Ctx<'_>, lines: &[SaleLine]) -> Result<Vec<Margin>, 
         .bind(&ids)
         .fetch_all(ctx.db)
         .await?;
+    // Eski satışın maliyeti faturanın fişindedir (satış × oran): kalem payına göre bölünür.
+    let legacy_ids: Vec<Uuid> = lines
+        .iter()
+        .filter(|l| l.legacy)
+        .map(|l| l.invoice_id)
+        .collect();
+    // Maliyet yalnız malın payına yazılmıştır (`old_program::history`): malın kalemine
+    // maliyet / (satış × malın payı) oranında düşer, hizmetin maliyeti yoktur.
+    let sql = format!(
+        "SELECT e.source_id,
+                coalesce(-sum({amount}) FILTER (WHERE r.rule_key = 'sales.revenue'), 0),
+                coalesce(sum({amount}) FILTER (WHERE r.rule_key = 'cogs'), 0),
+                coalesce((SELECT coalesce(sum(il.quantity * il.unit_price)
+                                              FILTER (WHERE pr.kind IS DISTINCT FROM 'service'), 0)
+                                 / nullif(sum(il.quantity * il.unit_price), 0)
+                            FROM legacy_invoice_lines il
+                            LEFT JOIN products pr ON pr.id = il.product_id
+                           WHERE il.invoice_id = e.source_id), 1)
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN posting_rules r ON r.account_id = l.account_id
+          WHERE e.source_type = 'legacy_invoice' AND e.source_id = ANY($1)
+          GROUP BY e.source_id",
+        amount = signed_amount(ctx.currency),
+    );
+    let legacy: HashMap<Uuid, Decimal> = if legacy_ids.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query_as::<_, (Uuid, Decimal, Decimal, Decimal)>(sqlx::AssertSqlSafe(sql))
+            .bind(&legacy_ids)
+            .fetch_all(ctx.db)
+            .await?
+            .into_iter()
+            .filter(|(_, revenue, cost, share)| {
+                !revenue.is_zero() && !cost.is_zero() && !share.is_zero()
+            })
+            .map(|(id, revenue, cost, share)| (id, cost / (revenue * share)))
+            .collect()
+    };
     let mut by_line: HashMap<Uuid, (Part, Part)> = HashMap::new();
     for (line_id, estimated, quantity, cost) in issued {
         let entry = by_line.entry(line_id).or_default();
@@ -515,6 +621,32 @@ async fn line_margins(ctx: &Ctx<'_>, lines: &[SaleLine]) -> Result<Vec<Margin>, 
     let currency = report_currency(ctx.currency);
     let mut margins = Vec::with_capacity(lines.len());
     for line in lines {
+        if line.legacy {
+            let part = Part {
+                quantity: line.quantity,
+                revenue: line.amount,
+                cost: Decimal::ZERO,
+            };
+            margins.push(match legacy.get(&line.invoice_id) {
+                // Hizmet stoktan düşmez; maliyeti yoktur.
+                _ if line.service => Margin {
+                    actual: part,
+                    ..Margin::default()
+                },
+                Some(ratio) => Margin {
+                    estimated: Part {
+                        cost: (line.amount * ratio).round_dp(2),
+                        ..part
+                    },
+                    ..Margin::default()
+                },
+                None => Margin {
+                    pending: part,
+                    ..Margin::default()
+                },
+            });
+            continue;
+        }
         let (mut actual, mut estimated) = by_line.get(&line.line_id).copied().unwrap_or_default();
         if line.service {
             // Hizmet stoktan düşmez; maliyeti yoktur.
@@ -592,7 +724,7 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             margin.total(),
             true,
         )));
-        if margin.estimated.quantity > 0 {
+        if !margin.estimated.is_empty() {
             rows.push(Row {
                 cells: margin_cells(
                     Cell::text("Tahmini maliyetli partilerden"),
@@ -603,7 +735,7 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
                 emphasis: false,
             });
         }
-        if margin.pending.quantity > 0 {
+        if !margin.pending.is_empty() {
             rows.push(Row {
                 cells: margin_cells(
                     Cell::text("Maliyeti henüz yazılmamış (stoğu bekleyen)"),
@@ -615,7 +747,7 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             });
         }
     }
-    if all.estimated.quantity > 0 || all.pending.quantity > 0 {
+    if !all.estimated.is_empty() || !all.pending.is_empty() {
         let summary = |label: &str, part: Part, cost_known: bool| Row {
             cells: margin_cells(Cell::text(label), part, cost_known),
             level: 0,
@@ -631,7 +763,7 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             all.estimated,
             true,
         ));
-        if all.pending.quantity > 0 {
+        if !all.pending.is_empty() {
             rows.push(summary(
                 "Maliyeti henüz yazılmamış satışlar (stoğu bekleyen)",
                 all.pending,
@@ -649,10 +781,17 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
     if ctx.currency == ReportCurrency::Eur {
         notes.push(EUR_COST_NOTE.to_owned());
     }
-    if all.estimated.quantity > 0 {
+    if !all.estimated.is_empty() {
         notes.push(ESTIMATED_NOTE.to_owned());
     }
-    if all.pending.quantity > 0 {
+    if lines.iter().any(|line| line.legacy) {
+        notes.push(format!(
+            "Geçiş öncesi satışların (eski program) maliyeti tahminidir: satış × oran. Kalemi \
+             olmayan eski faturalar \"{}\" satırındadır.",
+            sales::UNKNOWN_PRODUCT
+        ));
+    }
+    if !all.pending.is_empty() {
         notes.push(
             "Stoğu bekleyen satışın maliyeti mal eşlenince yazılır; o zamana kadar bu kısmın kârı \
              gösterilmez ve satırın brüt kârı maliyetsiz kısmı da içerir."

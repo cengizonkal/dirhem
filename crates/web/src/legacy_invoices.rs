@@ -25,8 +25,8 @@ const LINK: &str = "font-medium text-sky-800 hover:underline";
 /// Sunucunun bir seferde verdiği en çok eski fatura.
 const LIST_LIMIT: usize = 1000;
 
-/// Eski faturalar. Boş süzgeçler süzmez.
-async fn legacy_invoices(
+/// Eski faturalar. Boş süzgeçler süzmez. `status`: boş, `active` ya da `cancelled`.
+pub async fn legacy_invoices(
     search: String,
     status: String,
     from: String,
@@ -223,7 +223,10 @@ pub fn LegacyInvoiceList() -> impl IntoView {
             });
             view! {
                 <ul class=CARD_LIST aria-label="Eski faturalar">
-                    {list.into_iter().map(|invoice| view! { <InvoiceCard invoice /> }).collect_view()}
+                    {list
+                        .into_iter()
+                        .map(|invoice| view! { <LegacyInvoiceCard invoice marked=false /> })
+                        .collect_view()}
                 </ul>
                 <p class="mt-2 text-xs text-slate-500">{summary}</p>
                 {limit_note.map(|note| view! { <p class="mt-1 text-xs text-amber-800">{note}</p> })}
@@ -233,9 +236,10 @@ pub fn LegacyInvoiceList() -> impl IntoView {
     }
 }
 
-/// Listedeki eski fatura: solda numara, müşteri, tarih ve matbu no; sağda tutar.
+/// Listedeki eski fatura: solda numara, müşteri, tarih ve matbu no; sağda tutar. `marked`:
+/// "eski program" rozeti (satış faturaları listesinde, Dirhem'in faturalarıyla karışmasın).
 #[component]
-fn InvoiceCard(invoice: LegacyInvoiceSummary) -> impl IntoView {
+pub fn LegacyInvoiceCard(invoice: LegacyInvoiceSummary, marked: bool) -> impl IntoView {
     let href = format!("/eski-faturalar/{}", invoice.id);
     let cancelled = invoice.cancelled;
     let details = [
@@ -250,6 +254,7 @@ fn InvoiceCard(invoice: LegacyInvoiceSummary) -> impl IntoView {
         <li class=LIST_CARD class=("opacity-60", cancelled)>
             <div class="min-w-0 flex-1 basis-64 break-words">
                 <A href=href attr:class=CARD_LINK>{invoice.legacy_no}</A>
+                {marked.then(|| view! { <Badge text="eski program" tone=Tone::Neutral /> })}
                 {cancelled.then(|| view! { <Badge text="iptal" tone=Tone::Neutral /> })}
                 <p class="mt-0.5 text-sm text-slate-700">{invoice.customer_name}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{details}</p>

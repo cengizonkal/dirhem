@@ -76,6 +76,7 @@ async fn preview_tells_what_will_be_written_and_writes_nothing(db: PgPool) {
             ("Maaşlar", (2, 0, 0, 1)),
             ("Sigorta ve ihtiyat sandığı", (3, 0, 1, 1)),
             ("Giderler", (4, 0, 0, 1)),
+            ("Eski satışlar", (5, 0, 0, 1)),
         ])
     );
     assert_eq!(report.next_invoice_no.as_deref(), Some("KM-2026-00007"));
@@ -582,6 +583,7 @@ async fn import_writes_cards_archive_and_proposal_and_can_be_repeated(db: PgPool
             ("Maaşlar", (0, 0, 2, 1)),
             ("Sigorta ve ihtiyat sandığı", (0, 0, 5, 0)),
             ("Giderler", (0, 0, 4, 1)),
+            ("Eski satışlar", (0, 0, 5, 1)),
         ])
     );
     assert_eq!(
@@ -875,11 +877,12 @@ async fn salaries_premiums_and_expenses_go_to_the_ledger_with_their_old_dates(db
         .get(&format!("/api/v1/reports/profit-loss?{query}"))
         .await
         .json();
+    // Satışlar da deftere girdi: "eksik" notu çıkmaz.
     assert!(
-        profit
+        !profit
             .notes
             .iter()
-            .any(|n| n.contains("geçiş öncesi maaş, prim")),
+            .any(|n| n.contains("henüz deftere girmedi")),
         "{:#?}",
         profit.notes
     );
@@ -887,7 +890,14 @@ async fn salaries_premiums_and_expenses_go_to_the_ledger_with_their_old_dates(db
         .get("/api/v1/reports/profit-loss?from=2026-11-01&to=2026-11-30")
         .await
         .json();
-    assert!(!november.notes.iter().any(|n| n.contains("geçiş öncesi")));
+    assert!(
+        november
+            .notes
+            .iter()
+            .any(|n| n.contains("geçiş öncesi satışlar")),
+        "{:#?}",
+        november.notes
+    );
 
     // İkinci yükleme bir şey eklemez.
     let entries = count(&db, "journal_entries").await;
@@ -976,4 +986,162 @@ async fn records_from_the_opening_day_on_stay_out(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(bank_total, dec!(1000));
+}
+
+/// Eski satışların fişlerinin hesap bazında TL bakiyesi (borç artı).
+async fn sale_totals(db: &PgPool) -> Vec<(String, Decimal)> {
+    sqlx::query_as(
+        "SELECT a.code, sum(l.debit_try - l.credit_try)
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN accounts a ON a.id = l.account_id
+          WHERE e.source_type = 'legacy_invoice'
+          GROUP BY a.code ORDER BY a.code",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+/// Raporun satırları: (ilk sütun, sondan bir önceki sütun).
+fn label_and_amount(table: &ReportTable) -> Vec<(String, Decimal)> {
+    table
+        .rows
+        .iter()
+        .map(|row| {
+            let n = row.cells.len();
+            (
+                row.cells[0].label().unwrap_or_default().to_owned(),
+                row.cells[n - 2].number().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn old_sales_go_to_the_ledger_with_an_estimated_cost(db: PgPool) {
+    let admin = admin(&db).await;
+    let report: OldProgramReport = admin
+        .post_bytes("/api/v1/old-program/import", DUMP.to_vec())
+        .await
+        .json();
+    // Beş fatura deftere girer; iptal edilen girmez.
+    assert_eq!(sections(&report).get("Eski satışlar"), Some(&(5, 0, 0, 1)));
+    let notes = notes_of(&report);
+    assert!(
+        notes.iter().any(|n| n.starts_with(
+            "Satılan malın maliyeti tahminidir: satış × %35,3. Hizmet satışının maliyeti yoktur."
+        )),
+        "{notes:#?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n == &"Eski programda iptal edilmiş 1 fatura deftere girmedi."),
+        "{notes:#?}"
+    );
+    // 600: KDV hariç satış (EUR × eski programın kuru, TL fatura olduğu gibi); 621: satış × 0,3534;
+    // karşı hesap 500. Cari (120) ve stok (153) satırı yok.
+    assert_eq!(
+        sale_totals(&db).await,
+        [
+            ("500".to_owned(), dec!(74106.83)),
+            ("600".to_owned(), dec!(-114610.00)),
+            ("621".to_owned(), dec!(40503.17)),
+        ]
+    );
+    let dates: Vec<time::Date> = sqlx::query_scalar(
+        "SELECT entry_date FROM journal_entries WHERE source_type = 'legacy_invoice'
+          ORDER BY entry_date",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        dates,
+        [
+            date!(2026 - 07 - 14),
+            date!(2026 - 10 - 01),
+            date!(2026 - 10 - 06),
+            date!(2026 - 11 - 02),
+            date!(2026 - 11 - 20),
+        ]
+    );
+
+    // Ciro raporu eski satışları ayında gösterir; kalemi olmayan fatura ürün kırılımında ayrı
+    // satırdır.
+    let query = "from=2026-01-01&to=2026-12-31&currency=EUR";
+    let months: ReportTable = admin
+        .get(&format!("/api/v1/reports/turnover?{query}&by=month"))
+        .await
+        .json();
+    assert_eq!(
+        label_and_amount(&months),
+        [
+            ("Temmuz 2026".to_owned(), dec!(1000.00)),
+            ("Ekim 2026".to_owned(), dec!(1000.00)),
+            ("Kasım 2026".to_owned(), dec!(299.60)),
+        ]
+    );
+    let products: ReportTable = admin
+        .get(&format!("/api/v1/reports/turnover?{query}&by=product"))
+        .await
+        .json();
+    assert_eq!(
+        products.rows[0].cells[0].label(),
+        Some("Ürünü bilinmeyen eski satışlar")
+    );
+    let profit: ReportTable = admin
+        .get(&format!("/api/v1/reports/profit-loss?{query}"))
+        .await
+        .json();
+    assert!(
+        profit
+            .notes
+            .iter()
+            .any(|n| n.contains("geçiş öncesi satışlar var") && n.contains("satış × %35,3")),
+        "{:#?}",
+        profit.notes
+    );
+
+    // Ürün sonradan hizmet yapılırsa ikinci yüklemede faturanın maliyeti kalkar: fiş geri alınır
+    // ve yeniden yazılır. Öteki faturalar değişmez.
+    sqlx::query("UPDATE products SET kind = 'service', expiry_tracked = false WHERE code = 'S-1'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let again: OldProgramReport = admin
+        .post_bytes("/api/v1/old-program/import", DUMP.to_vec())
+        .await
+        .json();
+    assert_eq!(sections(&again).get("Eski satışlar"), Some(&(0, 1, 4, 1)));
+    assert_eq!(
+        sale_totals(&db).await,
+        [
+            ("500".to_owned(), dec!(77640.83)),
+            ("600".to_owned(), dec!(-114610.00)),
+            ("621".to_owned(), dec!(36969.17)),
+        ]
+    );
+    let margin: ReportTable = admin
+        .get(&format!("/api/v1/reports/gross-margin?{query}&by=product"))
+        .await
+        .json();
+    let service = margin
+        .rows
+        .iter()
+        .find(|row| row.cells[0].label().is_some_and(|l| l.contains("Montaj")))
+        .expect("hizmet satırı");
+    // Satış 10.000 TL / 50,1; maliyet yok.
+    assert_eq!(service.cells[2].number(), Some(dec!(199.60)));
+    assert_eq!(service.cells[3].number(), Some(dec!(0)));
+
+    // Üçüncü yükleme bir şey değiştirmez.
+    let entries = count(&db, "journal_entries").await;
+    let third: OldProgramReport = admin
+        .post_bytes("/api/v1/old-program/import", DUMP.to_vec())
+        .await
+        .json();
+    assert_eq!(sections(&third).get("Eski satışlar"), Some(&(0, 0, 5, 1)));
+    assert_eq!(count(&db, "journal_entries").await, entries);
 }

@@ -1,9 +1,16 @@
-//! Geçiş öncesi kayıtlar: maaşlar, sigorta ve ihtiyat sandığı primleri, masraflar.
+//! Geçiş öncesi kayıtlar: satışlar, maaşlar, sigorta ve ihtiyat sandığı primleri, masraflar.
 //!
 //! Şirketin kuruluşundan geçiş gününe kadarki bu kayıtlar eski tarihleriyle deftere girer
 //! ([`BeforeOpening`]): gider borç / açılış hesabı (`opening.equity`, 500) alacak. Ödemeleri kasa
 //! ve banka açılış bakiyelerinin içindedir; kasa, banka, cari ve personel bakiyeleri değişmez.
 //! Böylece kâr/zarar, gider dağılımı ve personel maliyeti raporları geçişten öncesini de gösterir.
+//! - Satış: eski fatura (`legacy_invoices`, iptal edilmemiş) KDV hariç tutarıyla 600 alacak /
+//!   500 borç ([`SaleBeforeOpening`]); satılan malın tahmini maliyeti 621 borç / 500 alacak.
+//!   Maliyet brüt kâr yöntemiyle tahmin edilir: satış × oran ([`proposal::cost_ratio`]); eski
+//!   faturaların çoğunda kalem yoktur. Kalemi olan faturada oran yalnız malın payına uygulanır:
+//!   hizmetin maliyeti yoktur. Alacak ve stok açılış bakiyelerindedir, değişmez. Fatura
+//!   sonradan iptal edildiyse ya da tutarı değiştiyse fişi geri alınır (değiştiyse yeniden
+//!   yazılır).
 //!
 //! - Sınır geçiş günüdür: ilk açılış fişinin tarihi; açılış yazılmadıysa yedeğin alındığı günün
 //!   ertesi. O gün ve sonrası Dirhem'e aittir: aktarılmaz, "Kontrol edin" listesinde çıkar.
@@ -19,13 +26,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dirhem_domain::posting::{AccountRef, BeforeOpening, Post, RuleKey, Side};
+use dirhem_domain::posting::{AccountRef, BeforeOpening, Post, RuleKey, SaleBeforeOpening, Side};
 use dirhem_domain::{Currency, DocumentRates, format};
 use rust_decimal::Decimal;
 use sqlx::PgConnection;
 use time::{Date, Duration};
 use uuid::Uuid;
 
+use super::proposal::{self, CostRatio};
 use super::source::{Expense, Premium, Salary};
 use super::{Import, fold, link, links, round2, section};
 use crate::cash::{internal, money};
@@ -35,6 +43,8 @@ use crate::{ledger, settings};
 
 /// Masraf ve prim fişinin kaynak türü (`expenses.rs` ile aynı).
 const EXPENSE: &str = "expense";
+/// Eski satış faturasının fişinin kaynak türü; kaynak kimliği `legacy_invoices.id`.
+pub const LEGACY_SALE: &str = "legacy_invoice";
 const ACCRUAL: &str = "payroll_accrual";
 const NOTE: &str = "Eski programdan aktarıldı. Geçiş öncesi kaydıdır: ödemesi açılış \
                     bakiyelerindedir.";
@@ -163,7 +173,14 @@ impl Import<'_> {
     /// Geçiş öncesi maaş, prim ve masrafları deftere yazar.
     pub(super) async fn history(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
         let source = self.source;
-        if source.salaries.is_empty() && source.premiums.is_empty() && source.expenses.is_empty() {
+        let sales: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM legacy_invoices)")
+            .fetch_one(&mut *tx)
+            .await?;
+        if !sales
+            && source.salaries.is_empty()
+            && source.premiums.is_empty()
+            && source.expenses.is_empty()
+        {
             return Ok(());
         }
         let opening: Option<Date> = sqlx::query_scalar(
@@ -184,14 +201,15 @@ impl Import<'_> {
         };
         self.info(match opening {
             Some(day) => format!(
-                "Maaşlar, primler ve giderler eski tarihleriyle deftere girer. Geçiş günü {}: \
-                 bu gün ve sonrası aktarılmaz. Karşı hesap 500'dür: kasa, banka, cari ve personel \
-                 bakiyeleri değişmez.",
+                "Satışlar, maaşlar, primler ve giderler eski tarihleriyle deftere girer. Geçiş \
+                 günü {}: bu gün ve sonrası aktarılmaz. Karşı hesap 500'dür: kasa, banka, cari, \
+                 stok ve personel bakiyeleri değişmez.",
                 format::date(day)
             ),
             None => format!(
-                "Maaşlar, primler ve giderler eski tarihleriyle deftere girer: yedeğin günü ({}) \
-                 dahil. Karşı hesap 500'dür: kasa, banka, cari ve personel bakiyeleri değişmez.",
+                "Satışlar, maaşlar, primler ve giderler eski tarihleriyle deftere girer: yedeğin \
+                 günü ({}) dahil. Karşı hesap 500'dür: kasa, banka, cari, stok ve personel \
+                 bakiyeleri değişmez.",
                 format::date(self.as_of())
             ),
         });
@@ -199,6 +217,7 @@ impl Import<'_> {
         self.salaries(tx, window, &staff).await?;
         self.premiums(tx, window, &staff).await?;
         self.old_expenses(tx, window).await?;
+        self.old_sales(tx, window).await?;
         Ok(())
     }
 
@@ -763,6 +782,239 @@ impl Import<'_> {
         self.no_rate_note("gider", &no_rate);
         self.sections.push(section);
         Ok(())
+    }
+
+    // -------------------------------------------------------------------------
+    // Satışlar
+    // -------------------------------------------------------------------------
+
+    /// Eski faturaları deftere yazar (bkz. modülün başı). Kaynak Dirhem'deki eski faturalardır:
+    /// önceki aktarımlarla ve Excel'den gelenler de girer.
+    async fn old_sales(&mut self, tx: &mut PgConnection, window: Window) -> Result<(), ApiError> {
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            id: Uuid,
+            legacy_no: String,
+            invoice_date: Date,
+            currency: String,
+            net: Decimal,
+            is_cancelled: bool,
+            customer: String,
+            /// Fiyatlı kalemlerde malın (hizmet olmayanın) payı; fiyatlı kalem yoksa yok.
+            goods_share: Option<Decimal>,
+            /// Defterdeki satış ve maliyet (faturanın para biriminde); yazılmadıysa yok.
+            posted_revenue: Option<Decimal>,
+            posted_cost: Option<Decimal>,
+        }
+        let rows: Vec<Row> = sqlx::query_as(
+            "WITH posted AS (
+                 SELECT e.source_id,
+                        sum(l.amount_orig) FILTER (WHERE r.rule_key = 'sales.revenue') AS revenue,
+                        sum(l.amount_orig) FILTER (WHERE r.rule_key = 'cogs') AS cost
+                   FROM journal_entries e
+                   JOIN journal_lines l ON l.entry_id = e.id
+                   JOIN posting_rules r ON r.account_id = l.account_id
+                  WHERE e.source_type = $1 AND e.reverses_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM journal_entries x WHERE x.reverses_id = e.id)
+                  GROUP BY e.source_id
+             )
+             SELECT i.id, i.legacy_no, i.invoice_date, i.currency,
+                    coalesce(i.net_amount, i.gross_amount - coalesce(i.vat_amount, 0)) AS net,
+                    i.is_cancelled, coalesce(p.name, i.customer_name) AS customer,
+                    (SELECT coalesce(sum(l.quantity * l.unit_price)
+                                         FILTER (WHERE pr.kind IS DISTINCT FROM 'service'), 0)
+                            / nullif(sum(l.quantity * l.unit_price), 0)
+                       FROM legacy_invoice_lines l
+                       LEFT JOIN products pr ON pr.id = l.product_id
+                      WHERE l.invoice_id = i.id) AS goods_share,
+                    posted.revenue AS posted_revenue, posted.cost AS posted_cost
+               FROM legacy_invoices i
+               LEFT JOIN parties p ON p.id = i.customer_id
+               LEFT JOIN posted ON posted.source_id = i.id
+              ORDER BY i.invoice_date, i.legacy_no",
+        )
+        .bind(LEGACY_SALE)
+        .fetch_all(&mut *tx)
+        .await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let ratio = proposal::cost_ratio(self.source);
+        let mut section = section("Eski satışlar");
+        let (mut later, mut locked, mut no_rate) =
+            (Left::default(), Left::default(), Left::default());
+        let (mut cancelled, mut withdrawn) = (0, 0);
+        for row in rows {
+            let net = round2(row.net);
+            let label = format!(
+                "{} · {} · {} {}",
+                row.legacy_no,
+                format::date(row.invoice_date),
+                format::decimal(net, 2),
+                row.currency
+            );
+            let goods = net * row.goods_share.unwrap_or(Decimal::ONE);
+            let cost = ratio
+                .map(|ratio| round2(goods * ratio.ratio))
+                .filter(|cost| *cost > Decimal::ZERO);
+            if let Some(posted) = row.posted_revenue {
+                let same = posted == net && row.posted_cost == cost;
+                if !row.is_cancelled && same {
+                    section.unchanged += 1;
+                    continue;
+                }
+                // Geri alma fişi asıl fişin tarihini taşır: dönem kilitliyse dokunulmaz.
+                if let Err(refusal) = window.admits(row.invoice_date) {
+                    section.skipped += 1;
+                    refused(refusal, &mut later, &mut locked, label);
+                    continue;
+                }
+                ledger::reverse_source(
+                    tx,
+                    self.user,
+                    LEGACY_SALE,
+                    row.id,
+                    &format!(
+                        "Geri alındı: satış faturası {} · geçiş öncesi",
+                        row.legacy_no
+                    ),
+                )
+                .await?;
+                if row.is_cancelled {
+                    withdrawn += 1;
+                    section.updated += 1;
+                    self.audit(
+                        tx,
+                        LEGACY_SALE,
+                        Some(row.id),
+                        format!("Eski satışın kaydı geri alındı (eski programda iptal): {label}"),
+                    )
+                    .await?;
+                    continue;
+                }
+            } else if row.is_cancelled {
+                cancelled += 1;
+                section.skipped += 1;
+                continue;
+            }
+            if let Err(refusal) = window.admits(row.invoice_date) {
+                section.skipped += 1;
+                refused(refusal, &mut later, &mut locked, label);
+                continue;
+            }
+            let Ok(currency) = row.currency.parse::<Currency>() else {
+                section.skipped += 1;
+                no_rate.push(label);
+                continue;
+            };
+            if net <= Decimal::ZERO {
+                section.skipped += 1;
+                continue;
+            }
+            let (Some(rate), Some(eur)) = (
+                self.prior_rate(row.invoice_date, currency).await,
+                self.prior_rate(row.invoice_date, Currency::Eur).await,
+            ) else {
+                section.skipped += 1;
+                no_rate.push(label);
+                continue;
+            };
+            let entry = SaleBeforeOpening {
+                rates: DocumentRates::new(currency, rate, eur).map_err(internal)?,
+                revenue: money(net, currency)?,
+                cost: cost.map(|cost| money(cost, currency)).transpose()?,
+            }
+            .post()
+            .map_err(internal)?;
+            let description = format!(
+                "Satış faturası {} · {} · geçiş öncesi",
+                row.legacy_no, row.customer
+            );
+            ledger::write(
+                tx,
+                self.user,
+                ledger::Header {
+                    date: row.invoice_date,
+                    description: &description,
+                    source_type: LEGACY_SALE,
+                    source_id: row.id,
+                },
+                &entry,
+            )
+            .await?;
+            let changed = row.posted_revenue.is_some();
+            self.audit(
+                tx,
+                LEGACY_SALE,
+                Some(row.id),
+                format!(
+                    "Eski satış deftere {}: {label} · {}",
+                    if changed {
+                        "yeniden yazıldı"
+                    } else {
+                        "yazıldı"
+                    },
+                    row.customer
+                ),
+            )
+            .await?;
+            if changed {
+                section.updated += 1;
+            } else {
+                section.added += 1;
+            }
+        }
+        self.info(
+            "Eski satış faturaları kendi tarihleriyle deftere girer: KDV hariç tutar 600 \
+             satışlara, karşı hesap 500. Cari, kasa, banka ve stok bakiyeleri değişmez.",
+        );
+        self.cost_note(ratio);
+        if cancelled > 0 {
+            self.info(format!(
+                "Eski programda iptal edilmiş {cancelled} fatura deftere girmedi."
+            ));
+        }
+        if withdrawn > 0 {
+            self.info(format!(
+                "Eski programda sonradan iptal edilen {withdrawn} faturanın kaydı geri alındı."
+            ));
+        }
+        self.later_note(
+            window,
+            "/eski-faturalar",
+            "fatura",
+            &later,
+            "Bu satışlar ciroya girmez. Müşavirinize danışın",
+        );
+        self.locked_note("fatura", &locked);
+        self.no_rate_note("fatura", &no_rate);
+        self.sections.push(section);
+        Ok(())
+    }
+
+    /// Tahmini maliyetin nasıl hesaplandığı.
+    fn cost_note(&mut self, ratio: Option<CostRatio>) {
+        let Some(ratio) = ratio else {
+            self.warn(
+                "/raporlar",
+                "Satılan malın maliyeti hesaplanamadı: eski programda maliyeti bilinen satış \
+                 kalemi yok. Kâr/zarar raporu geçiş öncesinin kârını fazla gösterir.",
+            );
+            return;
+        };
+        let mut text = format!(
+            "Satılan malın maliyeti tahminidir: satış × %{}. Hizmet satışının maliyeti yoktur. \
+             Oran, eski programda maliyeti bilinen {} satış kaleminden hesaplandı.",
+            format::decimal(ratio.ratio * Decimal::ONE_HUNDRED, 1),
+            ratio.lines
+        );
+        if ratio.dropped > 0 {
+            text.push_str(&format!(
+                " Birim maliyeti satış fiyatına uymayan {} kalem sayılmadı.",
+                ratio.dropped
+            ));
+        }
+        self.info(text);
     }
 
     /// Eski programın kuru: o gün ya da önceki en yakın gün; yoksa sonraki ilk gün.

@@ -120,6 +120,26 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
   });
   await page.screenshot({ path: `${out}/legacy-4-fiyat-gecmisi.png`, fullPage: true });
 
+  await step('in-sales-list', async () => {
+    // Satış faturaları listesi eski faturaları da gösterir: "eski program" rozetiyle, en altta.
+    await page.goto(BASE + '/satis');
+    const card = page.getByRole('listitem').filter({ hasText: 'KM-2026-00143' });
+    await card.getByText('eski program', { exact: true }).waitFor();
+    await page.getByText(/eski programdan 3 fatura/).waitFor();
+    // İptal süzgeci eski faturanın iptalini de gösterir; taslak süzgecinde eski fatura yoktur.
+    await page.getByRole('combobox', { name: 'Durum' }).selectOption('cancelled');
+    await page.getByRole('link', { name: 'KM-2026-00150' }).waitFor();
+    await page.getByRole('combobox', { name: 'Durum' }).selectOption('draft');
+    await page.getByRole('link', { name: 'KM-2026-00150' }).waitFor({ state: 'detached' });
+    await page.getByRole('combobox', { name: 'Durum' }).selectOption('');
+    // Kart eski faturayı açar.
+    await card.click({ position: { x: 5, y: 5 } });
+    await page.waitForURL('**/eski-faturalar/*');
+  });
+  await page.goto(BASE + '/satis');
+  await page.getByText(/eski programdan 3 fatura/).waitFor();
+  await page.screenshot({ path: `${out}/legacy-satis-listesi.png`, fullPage: true });
+
   console.log('failed:', failed, 'problems:', problems);
   await browser.close();
   process.exitCode = failed + problems.length > 0 ? 1 : 0;

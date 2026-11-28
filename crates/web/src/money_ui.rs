@@ -96,6 +96,7 @@ pub fn method_label(method: PaymentMethod) -> &'static str {
 pub fn source_label(source_type: &str) -> &'static str {
     match source_type {
         "sales_invoice" => "Satış faturası",
+        "legacy_invoice" => "Eski fatura",
         "purchase_invoice" => "Alış faturası",
         "payment" => "Ödeme",
         "payment_allocation" => "Eşleştirme",
@@ -127,6 +128,7 @@ pub fn movement_label(source_type: &str, incoming: bool) -> &'static str {
 pub fn source_link(source_type: &str, id: Uuid) -> Option<String> {
     Some(match source_type {
         "sales_invoice" => format!("/satis/{id}"),
+        "legacy_invoice" => format!("/eski-faturalar/{id}"),
         "purchase_invoice" => format!("/alis/{id}"),
         "payment" => format!("/odeme/{id}"),
         "expense" => format!("/giderler/{id}"),

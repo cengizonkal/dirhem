@@ -1,6 +1,8 @@
 //! Satış raporları (Faz 4 3.2): ciro, müşteri yoğunlaşması, en çok satan ürünler.
 //!
-//! Hepsi aynı kaynaktan okur: dönemin satış kalemleri ([`sale_lines`]). Bir faturanın cirosu
+//! Hepsi aynı kaynaktan okur: dönemin satış kalemleri ([`sale_lines`]). Geçiş öncesi satışlar
+//! (eski programın faturaları, fişin kaynağı `legacy_invoice`) da girer; kalemi olmayan eski
+//! fatura tek satırdır ("Ürünü bilinmeyen eski satışlar"). Bir faturanın cirosu
 //! yevmiyedeki 60x (satışlar) satırıdır; ürün ve marka kırılımı için bu tutar faturanın
 //! kalemlerine KDV hariç tutarları oranında kuruşu kuruşuna dağıtılır
 //! (`dirhem_domain::distribution`). Böylece kalemlerin toplamı her zaman faturanın defterdeki
@@ -123,6 +125,9 @@ pub(super) fn report_currency(currency: ReportCurrency) -> Currency {
     }
 }
 
+/// Eski faturanın ürünü bilinmeyen kaleminin ürün kırılımındaki adı.
+pub(super) const UNKNOWN_PRODUCT: &str = "Ürünü bilinmeyen eski satışlar";
+
 /// Dönemdeki bir satış kalemi: kesinleşmiş ve iptal edilmemiş faturadan.
 pub(super) struct SaleLine {
     pub invoice_id: Uuid,
@@ -144,6 +149,8 @@ pub(super) struct SaleLine {
     pub net_orig: Decimal,
     /// KDV hariç tutar, raporun para biriminde: faturanın 60x tutarından dağıtılan pay.
     pub amount: Decimal,
+    /// Geçiş öncesi satış (eski programın faturası); ürünü bilinmiyorsa `product_id` boştur.
+    pub legacy: bool,
 }
 
 impl SaleLine {
@@ -169,6 +176,7 @@ struct LineRow {
     net_amount: Decimal,
     /// Ürün ve marka süzgecinden geçiyor mu (dağıtım bütün kalemlerle yapılır, süzme sonra).
     selected: bool,
+    legacy: bool,
 }
 
 /// Dönemin satış kalemleri, ciroları raporun para biriminde. Süzgeçler: müşteri, ürün, marka
@@ -176,30 +184,53 @@ struct LineRow {
 pub(super) async fn sale_lines(ctx: &Ctx<'_>) -> Result<Vec<SaleLine>, ApiError> {
     let sql = format!(
         "WITH revenue AS (
-             SELECT e.source_id AS invoice_id, -sum({amount}) AS amount
+             SELECT e.source_type, e.source_id AS invoice_id, -sum({amount}) AS amount
                FROM journal_lines l
                JOIN journal_entries e ON e.id = l.entry_id
                JOIN accounts a ON a.id = l.account_id
-              WHERE e.source_type = 'sales_invoice' AND a.code LIKE '60%'
+              WHERE e.source_type IN ('sales_invoice', 'legacy_invoice') AND a.code LIKE '60%'
                 AND e.entry_date BETWEEN $1 AND $2
-              GROUP BY e.source_id
+              GROUP BY e.source_type, e.source_id
              HAVING count(*) FILTER (WHERE l.credit_try > 0)
                   > count(*) FILTER (WHERE l.debit_try > 0)
          )
-         SELECT i.id AS invoice_id, to_char(i.invoice_date, 'YYYY-MM') AS month,
+         SELECT i.id AS invoice_id, i.invoice_date, to_char(i.invoice_date, 'YYYY-MM') AS month,
                 i.customer_id, p.name AS customer, i.currency, r.amount AS invoice_amount,
-                sl.id AS line_id, sl.product_id, pr.name || ' · ' || pr.code AS product, pr.brand,
+                sl.id AS line_id, sl.line_no, sl.product_id,
+                pr.name || ' · ' || pr.code AS product, pr.brand,
                 pr.kind = 'service' AS service, sl.quantity::bigint AS quantity, sl.net_amount,
                 ($4::uuid IS NULL OR sl.product_id = $4)
-                AND ($5::text IS NULL OR lower(coalesce(pr.brand, '')) = lower($5)) AS selected
+                AND ($5::text IS NULL OR lower(coalesce(pr.brand, '')) = lower($5)) AS selected,
+                false AS legacy
            FROM revenue r
-           JOIN sales_invoices i ON i.id = r.invoice_id
+           JOIN sales_invoices i ON r.source_type = 'sales_invoice' AND i.id = r.invoice_id
            JOIN parties p ON p.id = i.customer_id
            JOIN sales_invoice_lines sl ON sl.invoice_id = i.id
            JOIN products pr ON pr.id = sl.product_id
           WHERE $3::uuid IS NULL OR i.customer_id = $3
-          ORDER BY i.invoice_date, i.id, sl.line_no",
+         UNION ALL
+         SELECT li.id, li.invoice_date, to_char(li.invoice_date, 'YYYY-MM'),
+                coalesce(li.customer_id, '00000000-0000-0000-0000-000000000000'::uuid),
+                coalesce(p.name, li.customer_name), li.currency, r.amount,
+                coalesce(l.id, li.id), (row_number() OVER (PARTITION BY li.id ORDER BY l.id))::int,
+                coalesce(pr.id, '00000000-0000-0000-0000-000000000000'::uuid),
+                coalesce(pr.name || ' · ' || pr.code, '{unknown}'), pr.brand,
+                coalesce(pr.kind = 'service', false), coalesce(l.quantity, 0)::bigint,
+                CASE WHEN l.id IS NULL
+                     THEN coalesce(li.net_amount, li.gross_amount - coalesce(li.vat_amount, 0))
+                     ELSE coalesce(round(l.quantity * l.unit_price, 2), 0) END,
+                ($4::uuid IS NULL OR pr.id = $4)
+                AND ($5::text IS NULL OR lower(coalesce(pr.brand, '')) = lower($5)),
+                true
+           FROM revenue r
+           JOIN legacy_invoices li ON r.source_type = 'legacy_invoice' AND li.id = r.invoice_id
+           LEFT JOIN parties p ON p.id = li.customer_id
+           LEFT JOIN legacy_invoice_lines l ON l.invoice_id = li.id
+           LEFT JOIN products pr ON pr.id = l.product_id
+          WHERE $3::uuid IS NULL OR li.customer_id = $3
+          ORDER BY invoice_date, invoice_id, line_no",
         amount = signed_amount(ctx.currency),
+        unknown = UNKNOWN_PRODUCT,
     );
     let rows: Vec<LineRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(ctx.from)
@@ -212,14 +243,17 @@ pub(super) async fn sale_lines(ctx: &Ctx<'_>) -> Result<Vec<SaleLine>, ApiError>
     let currency = report_currency(ctx.currency);
     let mut lines = Vec::with_capacity(rows.len());
     for invoice in rows.chunk_by(|a, b| a.invoice_id == b.invoice_id) {
+        // Tutarı ve adedi olmayan kalemler (kalemsiz eski fatura) eşit pay alır.
+        let mut fallback: Vec<Decimal> =
+            invoice.iter().map(|r| Decimal::from(r.quantity)).collect();
+        if fallback.iter().all(Decimal::is_zero) {
+            fallback = vec![Decimal::ONE; invoice.len()];
+        }
         let shares = split(
             invoice[0].invoice_amount,
             currency,
             &invoice.iter().map(|r| r.net_amount).collect::<Vec<_>>(),
-            &invoice
-                .iter()
-                .map(|r| Decimal::from(r.quantity))
-                .collect::<Vec<_>>(),
+            &fallback,
         )?;
         for (row, amount) in invoice.iter().zip(shares) {
             if !row.selected {
@@ -239,6 +273,7 @@ pub(super) async fn sale_lines(ctx: &Ctx<'_>) -> Result<Vec<SaleLine>, ApiError>
                 quantity: row.quantity,
                 net_orig: row.net_amount,
                 amount,
+                legacy: row.legacy,
             });
         }
     }
@@ -348,11 +383,19 @@ pub(super) fn breakdown_key(by: &str) -> impl Fn(&SaleLine) -> (String, Cell) + 
     move |line: &SaleLine| match by {
         "customer" => (
             line.customer_id.to_string(),
-            Cell::link(&line.customer, format!("/cariler/{}", line.customer_id)),
+            if line.customer_id.is_nil() {
+                Cell::text(&line.customer)
+            } else {
+                Cell::link(&line.customer, format!("/cariler/{}", line.customer_id))
+            },
         ),
         "product" => (
             line.product_id.to_string(),
-            Cell::link(&line.product, format!("/urunler/{}", line.product_id)),
+            if line.product_id.is_nil() {
+                Cell::text(&line.product)
+            } else {
+                Cell::link(&line.product, format!("/urunler/{}", line.product_id))
+            },
         ),
         "brand" => (
             line.brand_label().to_lowercase(),

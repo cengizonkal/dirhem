@@ -1,5 +1,7 @@
 //! Satış faturaları listesi: taslaklar üstte, arama ve süzgeçler. Faturalar kart olarak
-//! dizilir (telefonda da bütün bilgiler görünür); kartın tamamı faturayı açar.
+//! dizilir (telefonda da bütün bilgiler görünür); kartın tamamı faturayı açar. Eski programın
+//! faturaları ("eski program" rozetiyle) Dirhem'in faturalarının altındadır: hepsi geçişten
+//! öncedir.
 
 use dirhem_api_types::{DocumentStatus, SalesInvoiceSummary};
 use dirhem_domain::{Currency, format};
@@ -9,6 +11,7 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use rust_decimal::Decimal;
 
 use crate::api;
+use crate::legacy_invoices::{LegacyInvoiceCard, legacy_invoices};
 use crate::ui::{
     Badge, CARD_LINK, CARD_LIST, EmptyState, FilterField, INPUT, LIST_CARD, LoadError, NOTE_BOX,
     PageHeader, SECONDARY_BUTTON, Tone, sized_input,
@@ -71,6 +74,19 @@ pub fn SalesList() -> impl IntoView {
         let (search, status, from, to) = (search.get(), status.get(), from.get(), to.get());
         async move { api::sales_invoices(search, status, from, to).await }
     });
+    // Eski faturalar aynı süzgeçle; taslağı yoktur.
+    let legacy = LocalResource::new(move || {
+        let (search, status, from, to) = (search.get(), status.get(), from.get(), to.get());
+        async move {
+            let status = match status.as_str() {
+                "draft" => return Ok(Vec::new()),
+                "posted" => "active",
+                "cancelled" => "cancelled",
+                _ => "",
+            };
+            legacy_invoices(search, status.to_owned(), from, to, None).await
+        }
+    });
     let navigate = use_navigate();
     let open_new = Callback::new(move |()| navigate("/satis/yeni", Default::default()));
     // Arama ya da süzgeç listeyi daraltıyor mu (boş listenin metni buna göre değişir).
@@ -127,12 +143,16 @@ pub fn SalesList() -> impl IntoView {
         </div>
 
         {move || {
-            let list = match invoices.get() {
-                None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
-                Some(Err(error)) => return view! { <LoadError message=error.message() /> }.into_any(),
-                Some(Ok(list)) => list,
+            let (list, old) = match (invoices.get(), legacy.get()) {
+                (None, _) | (_, None) => {
+                    return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any();
+                }
+                (Some(Err(error)), _) | (_, Some(Err(error))) => {
+                    return view! { <LoadError message=error.message() /> }.into_any();
+                }
+                (Some(Ok(list)), Some(Ok(old))) => (list, old),
             };
-            if list.is_empty() {
+            if list.is_empty() && old.is_empty() {
                 return if filtered() {
                     view! {
                         <EmptyState text="Bu aramaya ve süzgece uyan fatura yok.">
@@ -152,14 +172,26 @@ pub fn SalesList() -> impl IntoView {
                         .into_any()
                 };
             }
-            let count = if list.len() >= LIST_LIMIT {
+            let mut count = if list.len() >= LIST_LIMIT {
                 format!("İlk {LIST_LIMIT} fatura gösteriliyor; aramayı ya da tarih aralığını daraltın.")
+            } else if list.is_empty() {
+                String::new()
             } else {
                 format!("{} fatura", list.len())
             };
+            if !old.is_empty() {
+                if !count.is_empty() {
+                    count.push_str(" · ");
+                }
+                count.push_str(&format!("eski programdan {} fatura", old.len()));
+            }
             view! {
                 <ul class=CARD_LIST aria-label="Satış faturaları">
                     {list.into_iter().map(|invoice| view! { <InvoiceCard invoice /> }).collect_view()}
+                    {old
+                        .into_iter()
+                        .map(|invoice| view! { <LegacyInvoiceCard invoice marked=true /> })
+                        .collect_view()}
                 </ul>
                 <p class="mt-2 text-xs text-slate-500">{count}</p>
             }

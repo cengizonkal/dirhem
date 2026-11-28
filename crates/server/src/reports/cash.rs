@@ -202,6 +202,7 @@ async fn rule_account(ctx: &Ctx<'_>, key: RuleKey) -> Result<(Uuid, String), Api
 fn source_label(source_type: &str) -> &'static str {
     match source_type {
         "sales_invoice" => "Satış faturası",
+        "legacy_invoice" => "Eski fatura",
         "purchase_invoice" => "Alış faturası",
         "payment" => "Ödeme",
         "payment_in" => "Tahsilat",
@@ -227,6 +228,7 @@ fn source_label(source_type: &str) -> &'static str {
 fn source_href(source_type: &str, id: Option<Uuid>) -> Option<String> {
     Some(match source_type {
         "sales_invoice" => format!("/satis/{}", id?),
+        "legacy_invoice" => format!("/eski-faturalar/{}", id?),
         "purchase_invoice" => format!("/alis/{}", id?),
         "payment" | "payment_allocation" => format!("/odeme/{}", id?),
         "import_cost" => format!("/ithalat/{}", id?),

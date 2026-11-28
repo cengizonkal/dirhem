@@ -293,6 +293,7 @@ fn entity_link(entity_type: &str, id: Option<Uuid>) -> Option<String> {
         "recurring_expense" => "/giderler?sekme=tekrarlayan".to_owned(),
         "employee" => format!("/personel/{id}"),
         "payroll_accrual" | "salary_payment" => "/personel".to_owned(),
+        "legacy_invoice" => format!("/eski-faturalar/{id}"),
         // Anlaşmalı fiyatın kaydı müşterinin kimliğidir.
         "customer_price" => format!("/cariler/{id}"),
         "user" => format!("/kullanicilar/{id}"),

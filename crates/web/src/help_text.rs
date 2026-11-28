@@ -1068,6 +1068,11 @@ static SALES: Topic = Topic {
              henüz tahsilat eşlenmedi.",
         ),
         ("Matbu", "Faturanın basıldığı matbu formun numarası."),
+        (
+            "eski program",
+            "Eski programdan aktarılan fatura. Kartına basınca faturanın \"Eski faturalar\" \
+             sayfası açılır. Bu faturayı değiştiremezsiniz.",
+        ),
     ],
     notes: &[
         "Taslaklar listenin başındadır. Taslağın kartında numara yerine \"Taslak fatura\" yazar.",
@@ -1075,7 +1080,8 @@ static SALES: Topic = Topic {
          carinin bakiyesinde görünür.",
         "Liste en çok 500 faturayı gösterir. Daha eski bir faturayı bulmak için kutuya numarasını \
          yazın ya da tarih aralığını daraltın.",
-        "Eski programdan aktarılan faturalar \"Eski faturalar\" sayfasındadır.",
+        "Eski programdan aktarılan faturalar listenin sonundadır. Kartlarında \"eski program\" \
+         yazar. Dirhem bu faturaları ciroya ve kâr/zarar raporuna katar.",
     ],
     related: &[
         ("Teklifler", "/teklifler"),
@@ -1674,8 +1680,9 @@ static PENDING_SALES: Topic = Topic {
 
 static LEGACY_INVOICES: Topic = Topic {
     title: "Eski faturalar",
-    about: "Eski programdan aktarılan faturaların arşivi. Bu sayfa yalnız bakmak içindir. Stoğu ve \
-            hesapları etkilemez.",
+    about: "Eski programdan aktarılan faturaların arşivi. Bu sayfa yalnız bakmak içindir. Aktarım \
+            bu faturaları eski tarihleriyle deftere yazar. Bu yüzden faturalar ciroya ve kâr/zarar \
+            raporuna girer. Stok ve cari bakiyeleri değişmez.",
     steps: &[
         "Bir faturayı bulmak için kutuya eski numarasını, matbu nosunu ya da müşterinin adını \
          yazın.",
@@ -3491,8 +3498,12 @@ static OLD_PROGRAM: Topic = Topic {
         "Sihirbaz açılınca yapılmamış ilk adıma gider.",
         "Eski program kasa bakiyesi tutmaz. Bu yüzden aktarım kasa hesabı açmaz. Kasa hesabını \
          \"Kasa ve banka\" sayfasında açın.",
-        "Maaşlar, sigorta ve ihtiyat sandığı primleri ve giderler eski tarihleriyle deftere girer. \
-         Karşı hesap 500 Sermaye hesabıdır. Kasa, banka, cari ve personel bakiyeleri değişmez.",
+        "Eski satışlar, maaşlar, sigorta ve ihtiyat sandığı primleri ve giderler eski tarihleriyle \
+         deftere girer. Karşı hesap 500 Sermaye hesabıdır. Kasa, banka, cari, stok ve personel \
+         bakiyeleri değişmez.",
+        "Eski satışlarda satılan malın maliyeti tahminidir. Dirhem maliyeti satışın bir yüzdesi \
+         olarak yazar. Yüzde \"Bilgi\" listesinde yazar. Hizmet satışının maliyeti yoktur.",
+        "Eski programda sonradan iptal edilen faturanın kaydını Dirhem yeni yedekle geri alır.",
         "Geçiş günü ve sonrasındaki maaş, prim ve giderler aktarılmaz. Bunları Dirhem'de girin. \
          Eski programda ödenmemiş maaş ve primler de aktarılmaz.",
         "Dirhem tahsilat ve ödeme geçmişini ve alış belgelerini aktarmaz. Ödenmemiş fatura ve \

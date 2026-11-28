@@ -124,6 +124,51 @@ impl Post for BeforeOpening {
     }
 }
 
+/// Geçiş öncesi satış (eski programın faturası): satış eski tarihiyle deftere girer. Satış KDV
+/// hariç tutarıyla 600 alacak, açılış hesabı (`opening.equity`) borç. Satılan malın tahmini
+/// maliyeti verilirse 621 borç, açılış hesabı alacak. Alacak (120), kasa, banka ve stok (153)
+/// açılış bakiyelerinin içindedir; değişmez. KDV o dönemde ödenmiştir, deftere girmez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaleBeforeOpening {
+    /// Faturanın tarihindeki kurlar.
+    pub rates: DocumentRates,
+    /// KDV hariç satış, faturanın para biriminde.
+    pub revenue: Money,
+    /// Satılan malın tahmini maliyeti, faturanın para biriminde; bilinmiyorsa yok.
+    pub cost: Option<Money>,
+}
+
+impl Post for SaleBeforeOpening {
+    fn post(&self) -> Result<JournalEntry, PostingError> {
+        let equity = AccountRef::Rule(RuleKey::OpeningEquity);
+        let revenue = self.rates.amounts(self.revenue)?;
+        let mut lines = Lines::default();
+        lines.push(
+            AccountRef::Rule(RuleKey::SalesRevenue),
+            Side::Credit,
+            revenue,
+            None,
+            None,
+        )?;
+        lines.push(equity, Side::Debit, revenue, None, None)?;
+        if let Some(cost) = self.cost {
+            let cost = self.rates.amounts(cost)?;
+            lines.push(
+                AccountRef::Rule(RuleKey::Cogs),
+                Side::Debit,
+                cost,
+                None,
+                None,
+            )?;
+            lines.push(equity, Side::Credit, cost, None, None)?;
+        }
+        if lines.0.is_empty() {
+            return Err(PostingError::NoLines);
+        }
+        lines.finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -325,6 +370,51 @@ mod tests {
         assert_eq!(line.side(), Side::Credit);
         assert_eq!(line.amounts().original, money(dec!(13), Currency::Usd));
         assert_eq!(line.amounts().try_amount, tl(dec!(552.50)));
+    }
+
+    #[test]
+    fn a_sale_before_the_opening_books_revenue_and_estimated_cost_against_equity() {
+        let entry = SaleBeforeOpening {
+            rates: DocumentRates::new(Currency::Eur, dec!(50), dec!(50)).unwrap(),
+            revenue: eur(dec!(1000)),
+            cost: Some(eur(dec!(533))),
+        }
+        .post()
+        .unwrap();
+        let equity = AccountRef::Rule(RuleKey::OpeningEquity);
+        assert_eq!(
+            summary(&entry),
+            [
+                (
+                    AccountRef::Rule(RuleKey::SalesRevenue),
+                    Side::Credit,
+                    dec!(50000.00),
+                    eur(dec!(1000))
+                ),
+                (equity, Side::Debit, dec!(50000.00), eur(dec!(1000))),
+                (
+                    AccountRef::Rule(RuleKey::Cogs),
+                    Side::Debit,
+                    dec!(26650.00),
+                    eur(dec!(533))
+                ),
+                (equity, Side::Credit, dec!(26650.00), eur(dec!(533))),
+            ]
+        );
+        assert_eq!(entry.total_debit(), entry.total_credit());
+    }
+
+    #[test]
+    fn a_sale_before_the_opening_without_a_known_cost_books_only_revenue() {
+        let entry = SaleBeforeOpening {
+            rates: DocumentRates::lira(dec!(50)).unwrap(),
+            revenue: tl(dec!(10000)),
+            cost: None,
+        }
+        .post()
+        .unwrap();
+        assert_eq!(entry.lines().len(), 2);
+        assert_eq!(entry.lines()[0].amounts().eur_amount, eur(dec!(200)));
     }
 
     proptest! {

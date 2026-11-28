@@ -447,19 +447,20 @@ fn reprice(
     }
 }
 
-fn stock(source: &Source, maps: &Maps, notes: &mut Vec<String>) -> Vec<ProposedStock> {
-    let typical = typical_prices(source);
-    let products: HashMap<i64, _> = source.products.iter().map(|p| (p.id, p)).collect();
+/// Partilerin maliyeti: lot → (EUR, tahmini mi, not, düzeltildi mi). Eski programın yerel alış
+/// hatası düzeltilir ([`reprice`]); maliyeti bilinmeyen parti listede yoktur.
+type LotCosts = HashMap<i64, (Decimal, bool, String, bool)>;
+
+fn lot_costs(source: &Source, typical: &HashMap<i64, Decimal>) -> LotCosts {
     let purchases: HashMap<i64, _> = source.purchases.iter().map(|p| (p.id, p)).collect();
     let purchase_lines: HashMap<i64, &PurchaseLine> = source
         .purchase_lines
         .iter()
         .map(|line| (line.lot_id, line))
         .collect();
-
     // Partinin maliyeti: (EUR, tahmini mi, not, düzeltildi mi). Eski programın yerel alış
     // hatası düzeltilir.
-    let mut costs: HashMap<i64, (Decimal, bool, String, bool)> = HashMap::new();
+    let mut costs: LotCosts = HashMap::new();
     for lot in &source.lots {
         let line = purchase_lines.get(&lot.id).copied();
         let purchase = line.and_then(|line| purchases.get(&line.purchase_id));
@@ -528,6 +529,82 @@ fn stock(source: &Source, maps: &Maps, notes: &mut Vec<String>) -> Vec<ProposedS
             costs.insert(lot.id, cost);
         }
     }
+
+    costs
+}
+
+/// Eski satışların tahmini maliyet oranı (brüt kâr yöntemi).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CostRatio {
+    /// Maliyet / satış (KDV hariç), 4 basamak.
+    pub ratio: Decimal,
+    /// Oranın hesaplandığı kalem sayısı.
+    pub lines: usize,
+    /// Birim maliyeti akla yatmadığı için sayılmayan kalem sayısı.
+    pub dropped: usize,
+}
+
+/// Eski programda maliyeti bilinen ürünlerin EUR satış kalemlerinde maliyetin satışa oranı.
+/// Ürünün maliyeti, partilerinin (açılış önerisindeki gibi düzeltilmiş) miktar ağırlıklı
+/// ortalamasıdır. Birim maliyeti satış fiyatının %10'undan az ya da 1,5 katından çok olan kalem
+/// sayılmaz: bu çoğunlukla birim (kutu/adet) ya da para birimi karışıklığıdır.
+pub fn cost_ratio(source: &Source) -> Option<CostRatio> {
+    let costs = lot_costs(source, &typical_prices(source));
+    let mut sums: HashMap<i64, (Decimal, Decimal)> = HashMap::new();
+    for lot in &source.lots {
+        let Some((cost, ..)) = costs.get(&lot.id) else {
+            continue;
+        };
+        if lot.quantity <= Decimal::ZERO {
+            continue;
+        }
+        let entry = sums.entry(lot.product_id).or_default();
+        entry.0 += lot.quantity * cost;
+        entry.1 += lot.quantity;
+    }
+    let unit_cost: HashMap<i64, Decimal> = sums
+        .into_iter()
+        .map(|(product, (total, quantity))| (product, total / quantity))
+        .collect();
+    let eur_sales: HashMap<i64, ()> = source
+        .sales
+        .iter()
+        .filter(|sale| !sale.cancelled && sale.currency == "EUR")
+        .map(|sale| (sale.id, ()))
+        .collect();
+    let (mut revenue, mut cost, mut lines, mut dropped) = (Decimal::ZERO, Decimal::ZERO, 0, 0);
+    for line in &source.sale_lines {
+        let (Some(product), Some(price)) = (line.product_id, line.unit_price) else {
+            continue;
+        };
+        let Some(unit) = unit_cost.get(&product) else {
+            continue;
+        };
+        if !eur_sales.contains_key(&line.sale_id)
+            || price <= Decimal::ZERO
+            || line.quantity <= Decimal::ZERO
+        {
+            continue;
+        }
+        if *unit * Decimal::TEN < price || *unit > price * Decimal::new(15, 1) {
+            dropped += 1;
+            continue;
+        }
+        revenue += line.quantity * price;
+        cost += line.quantity * unit;
+        lines += 1;
+    }
+    (revenue > Decimal::ZERO).then(|| CostRatio {
+        ratio: (cost / revenue).round_dp(4),
+        lines,
+        dropped,
+    })
+}
+
+fn stock(source: &Source, maps: &Maps, notes: &mut Vec<String>) -> Vec<ProposedStock> {
+    let typical = typical_prices(source);
+    let products: HashMap<i64, _> = source.products.iter().map(|p| (p.id, p)).collect();
+    let costs = lot_costs(source, &typical);
 
     // Maliyeti bilinen en son parti, ürün başına (tahmini maliyet için).
     let mut latest_cost: HashMap<i64, (&Lot, Decimal)> = HashMap::new();
