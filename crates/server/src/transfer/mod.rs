@@ -15,6 +15,7 @@
 pub mod apply;
 pub mod cells;
 pub mod model;
+pub mod opening;
 pub mod problems;
 pub mod read;
 pub mod sample;
@@ -29,6 +30,7 @@ use axum::{Extension, Json, Router};
 use dirhem_api_types::{CurrentUser, Permission, TransferReport, TransferSheetCount};
 use dirhem_domain::Currency;
 use rust_decimal::Decimal;
+use time::Date;
 
 use crate::error::ApiError;
 use crate::old_program::fold;
@@ -124,14 +126,21 @@ async fn run(
         .await?;
     let mut writer = apply::Apply::new(&state.db, user, &transfer, &mut problems);
     writer.cards(&mut tx).await?;
+    writer.openings(&mut tx).await?;
     writer.finish_changes();
     let result = Written {
         sections: std::mem::take(&mut writer.sections),
         changes: std::mem::take(&mut writer.changes),
         next_invoice_no: writer.next_invoice_no.take(),
         next_form_no: writer.next_form_no.take(),
+        controls: std::mem::take(&mut writer.controls),
     };
     drop(writer);
+    // Yazarken bulunan hata (ör. işlem görmüş açılış, geçiş günü kuru yok): hiçbir şey yazılmaz.
+    if problems.has_errors() {
+        tx.rollback().await?;
+        return Ok(report(&transfer, problems, Some(result)));
+    }
     let summary = result
         .sections
         .iter()
@@ -174,6 +183,7 @@ struct Written {
     changes: Vec<String>,
     next_invoice_no: Option<String>,
     next_form_no: Option<i32>,
+    controls: Vec<dirhem_api_types::TransferControl>,
 }
 
 fn report(transfer: &Transfer, problems: Problems, written: Option<Written>) -> TransferReport {
@@ -193,6 +203,7 @@ fn report(transfer: &Transfer, problems: Problems, written: Option<Written>) -> 
         changes: Vec::new(),
         next_invoice_no: None,
         next_form_no: None,
+        controls: Vec::new(),
     });
     TransferReport {
         applied: false,
@@ -207,6 +218,7 @@ fn report(transfer: &Transfer, problems: Problems, written: Option<Written>) -> 
         changes: written.changes,
         next_invoice_no: written.next_invoice_no,
         next_form_no: written.next_form_no,
+        controls: written.controls,
     }
 }
 
@@ -215,10 +227,18 @@ pub async fn known(db: &sqlx::PgPool) -> Result<Known, ApiError> {
     let company: Option<String> = sqlx::query_scalar("SELECT legal_name FROM company_settings")
         .fetch_optional(db)
         .await?;
-    let products: Vec<(String, bool, String, Option<Decimal>)> =
-        sqlx::query_as("SELECT code, expiry_tracked, kind, list_price FROM products")
-            .fetch_all(db)
-            .await?;
+    let products: Vec<(String, bool, String, Option<Decimal>)> = sqlx::query_as(
+        "SELECT code, expiry_tracked, kind,
+                CASE WHEN default_currency = 'EUR' THEN list_price END
+           FROM products",
+    )
+    .fetch_all(db)
+    .await?;
+    let period_lock: Option<Date> =
+        sqlx::query_scalar("SELECT period_lock_date FROM company_settings")
+            .fetch_optional(db)
+            .await?
+            .flatten();
     let parties: Vec<(String, bool, bool, bool)> =
         sqlx::query_as("SELECT name, is_customer, is_supplier, is_employee FROM parties")
             .fetch_all(db)
@@ -237,6 +257,7 @@ pub async fn known(db: &sqlx::PgPool) -> Result<Known, ApiError> {
             .await?;
     let mut known = Known {
         company: company.filter(|name| !name.trim().is_empty()),
+        period_lock,
         products: products
             .into_iter()
             .map(|(code, expiry_tracked, kind, list_price)| {
@@ -245,7 +266,7 @@ pub async fn known(db: &sqlx::PgPool) -> Result<Known, ApiError> {
                     KnownProduct {
                         expiry_tracked,
                         service: kind == "service",
-                        list_price,
+                        eur_list_price: list_price,
                     },
                 )
             })

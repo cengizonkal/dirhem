@@ -75,6 +75,7 @@ async fn status(
            JOIN users u ON u.id = e.created_by
           CROSS JOIN zone
           WHERE e.source_type = $1 AND e.reverses_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_id = e.id)
           GROUP BY e.id, zone.tz, u.display_name ORDER BY e.fiscal_year, e.entry_no",
     )
     .bind(SOURCE)
@@ -110,6 +111,7 @@ async fn status(
            LEFT JOIN money_accounts m
                   ON m.account_id = l.account_id AND l.party_id IS NULL AND l.lot_id IS NULL
           WHERE e.source_type = $1 AND e.reverses_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_id = e.id)
             AND (l.lot_id IS NOT NULL OR l.party_id IS NOT NULL OR m.id IS NOT NULL)
           GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 4",
     )
@@ -170,7 +172,7 @@ async fn already_done(connection: &mut PgConnection, id: Uuid) -> Result<bool, A
     .await?)
 }
 
-async fn write_opening(
+pub(crate) async fn write_opening(
     connection: &mut PgConnection,
     user: &CurrentUser,
     id: Uuid,
@@ -213,7 +215,7 @@ async fn write_opening(
 /// Satırların maliyetini hesaplar; ürün adını ve tipik fiyatını doldurur. Birim maliyeti
 /// girilen satır o maliyetle girer; girilmeyenler toplu alımın bedelini "miktar × tipik
 /// fiyat" oranında paylaşır. Sonuç girdinin satır sırasıyladır.
-async fn plan_stock(
+pub(crate) async fn plan_stock(
     connection: &mut PgConnection,
     input: &OpeningStockInput,
 ) -> Result<Vec<OpeningStockCost>, ApiError> {

@@ -3476,6 +3476,11 @@ static TRANSFER: Topic = Topic {
              sağındadır.",
         ),
         (
+            "Kontrol",
+            "Dosyanın Kontrol sayfasındaki toplamları Dirhem'in yazdığı toplamlarla karşılaştırır. \
+             Tutmayan satırın farkı \"Uyarılar\" listesindedir.",
+        ),
+        (
             "Uyarılar",
             "Uyarı aktarımı durdurmaz. Kaydın doğru olduğunu kontrol edin.",
         ),
@@ -3484,6 +3489,11 @@ static TRANSFER: Topic = Topic {
         "Aynı dosyayı yeniden seçerseniz kayıtlar ikinci kez eklenmez. Düzelttiğiniz dosya \
          yalnız farkı yazar.",
         "Dosyadaki boş hücre Dirhem'deki değeri silmez.",
+        "Açılış bakiyeleri, açık kalemler ve stok geçiş günü tarihli açılış kayıtlarıdır. Açılış \
+         sayfası bu kayıtları da gösterir.",
+        "Düzelttiğiniz dosya açık kalemleri ya da stoğu değiştirirse, Dirhem eski açılışı ters \
+         kayıtla geri alır ve yenisini yazar. Açık kaleme tahsilat girildiyse ya da partiden mal \
+         çıktıysa, o sayfanın açılışı değişmez.",
         "Başlığı * ile biten sütun zorunludur. Başlığın notu sütunu anlatır.",
         "Sayfa ve sütun adlarını değiştirmeyin. Sütunların sırası serbesttir.",
         "Sayfalar birbirine kodla bağlanır. Açık kalemler sayfası cariyi cari koduyla ya da \

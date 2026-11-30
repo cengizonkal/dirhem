@@ -197,6 +197,9 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
         ("Geçmiş faturalar", (4, 0, 0, 0)),
         // Dirhem'de bu günlerin kuru var: dosyadaki kurlar kullanılmaz.
         ("Kurlar", (0, 0, 8, 0)),
+        ("Açılış: kasa ve banka", (4, 0, 0, 0)),
+        ("Açılış: açık kalemler", (4, 0, 0, 0)),
+        ("Açılış: stok", (5, 0, 0, 0)),
     ]);
     assert_eq!(sections(&preview), expected);
     assert_eq!(preview.next_invoice_no.as_deref(), Some("KM-2026-00121"));
@@ -356,4 +359,154 @@ async fn rates_come_from_the_file_when_dirhem_has_none(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(manual, 8);
+}
+
+async fn opening_entries(db: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM journal_entries WHERE source_type = 'opening'")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn openings_are_written_from_the_file_and_compared_with_the_control_sheet(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    let bytes = template::workbook(&sample()).unwrap();
+    let report = import(&admin, bytes.clone()).await;
+    let found = sections(&report);
+    assert_eq!(found["Açılış: kasa ve banka"], (4, 0, 0, 0));
+    assert_eq!(found["Açılış: açık kalemler"], (4, 0, 0, 0));
+    assert_eq!(found["Açılış: stok"], (5, 0, 0, 0));
+    assert_eq!(opening_entries(&db).await, 3);
+    // Kontrol sayfasındaki toplamların hepsi tutar.
+    assert_eq!(report.controls.len(), 7);
+    assert!(
+        report.controls.iter().all(|c| c.ok),
+        "{:?}",
+        report.controls
+    );
+    // Açık kalemler tahsilatla kapanabilir: carinin açık kalemleri.
+    let items: Vec<(String, rust_decimal::Decimal, String)> = sqlx::query_as(
+        "SELECT p.name, o.amount, o.currency FROM opening_items o JOIN parties p ON p.id = o.party_id
+          WHERE o.source_id IS NOT NULL ORDER BY o.amount",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(items.len(), 4);
+    assert_eq!(
+        items[0],
+        ("Deniz Otel Ltd.".to_owned(), dec!(639.60), "EUR".to_owned())
+    );
+    // Stok: partiler SKT, lot no ve maliyetle; maliyeti boş satır toplu bedelden pay aldı.
+    let lots: Vec<(
+        String,
+        Option<String>,
+        i32,
+        rust_decimal::Decimal,
+        bool,
+        String,
+    )> = sqlx::query_as(
+        "SELECT p.code, l.lot_no, b.quantity, l.unit_cost_eur, l.cost_is_estimated, l.cost_currency
+           FROM lots l JOIN products p ON p.id = l.product_id JOIN lot_balances b ON b.lot_id = l.id
+          ORDER BY p.code, l.expiry_date",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(lots.len(), 5);
+    assert_eq!(
+        lots[0],
+        (
+            "A4-80".to_owned(),
+            None,
+            150,
+            dec!(2.2),
+            true,
+            "EUR".to_owned()
+        )
+    );
+    assert_eq!(lots[1].1.as_deref(), Some("L2405"));
+    // 28 USD × 35 / 40 = 24,50 EUR (testin sabit kurları).
+    assert_eq!(lots[4].0, "TN-12");
+    assert_eq!(
+        (lots[4].3, lots[4].4, lots[4].5.as_str()),
+        (dec!(24.5), true, "USD")
+    );
+    // Mizan dengede: karşı hesap açılış hesabı.
+    let unbalanced: rust_decimal::Decimal =
+        sqlx::query_scalar("SELECT coalesce(sum(debit_try - credit_try), 0) FROM journal_lines")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(unbalanced, dec!(0));
+
+    // Aynı dosya: açılışlar değişmez, yeni fiş yazılmaz.
+    let again = import(&admin, bytes).await;
+    assert_eq!(sections(&again)["Açılış: stok"], (0, 0, 5, 0));
+    assert_eq!(sections(&again)["Açılış: açık kalemler"], (0, 0, 4, 0));
+    assert_eq!(opening_entries(&db).await, 3);
+    assert!(again.controls.iter().all(|c| c.ok), "{:?}", again.controls);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_changed_opening_is_replaced_until_it_is_used(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    import(&admin, template::workbook(&sample()).unwrap()).await;
+
+    // Sayım düzeldi: KH-100 240 değil 250 adet. Açılış ters kayıtla kapanır, yenisi yazılır.
+    let mut corrected = sample();
+    corrected.stock[0].quantity = 250;
+    let report = import(&admin, template::workbook(&corrected).unwrap()).await;
+    assert_eq!(sections(&report)["Açılış: stok"], (0, 5, 0, 0));
+    assert_eq!(
+        opening_entries(&db).await,
+        5,
+        "3 + ters kayıt + yeni açılış"
+    );
+    let pieces: i64 = sqlx::query_scalar(
+        "SELECT sum(b.quantity) FROM lot_balances b JOIN lots l ON l.id = b.lot_id
+           JOIN products p ON p.id = l.product_id WHERE p.code = 'KH-100'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(pieces, 250);
+    let stock_value: rust_decimal::Decimal = sqlx::query_scalar(
+        "SELECT sum(l.debit_try - l.credit_try) FROM journal_lines l
+           JOIN accounts a ON a.id = l.account_id WHERE a.code = '153'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    // 250 × 1,40 + 60 × 2,10 + 40 × 2,25 + 330 + 8 × 24,50 = 1.092 EUR × 40.
+    assert_eq!(stock_value, dec!(43680));
+
+    // Partiden mal çıktı: açılış artık dosyayla değişmez, hiçbir şey yazılmaz.
+    sqlx::query(
+        "INSERT INTO stock_movements (id, lot_id, movement_type, quantity, unit_cost_try,
+                                      unit_cost_eur, source_type, source_id, moved_on, created_by)
+         SELECT gen_random_uuid(), l.id, 'giveaway', -1, l.unit_cost_try, l.unit_cost_eur,
+                'stock_issue', gen_random_uuid(), '2026-12-02', (SELECT id FROM users LIMIT 1)
+           FROM lots l JOIN lot_balances b ON b.lot_id = l.id
+           JOIN products p ON p.id = l.product_id
+          WHERE p.code = 'KH-100' AND b.quantity > 0",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    corrected.stock[0].quantity = 260;
+    let bytes = template::workbook(&corrected).unwrap();
+    let preview = check(&admin, bytes.clone()).await;
+    assert_eq!(preview.errors(), 1);
+    assert!(
+        preview.problems[0].message.contains("mal çıktı"),
+        "{:?}",
+        preview.problems
+    );
+    let reply = admin.post_bytes("/api/v1/transfer/import", bytes).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(opening_entries(&db).await, 5);
 }

@@ -34,9 +34,9 @@ const MAX_CHANGES: usize = 300;
 
 /// Aktarımın durumu: yazılanların sayıları ve dosyadaki kodların Dirhem'deki kimlikleri.
 pub struct Apply<'a> {
-    db: &'a sqlx::PgPool,
-    user: &'a CurrentUser,
-    file: &'a Transfer,
+    pub(super) db: &'a sqlx::PgPool,
+    pub(super) user: &'a CurrentUser,
+    pub(super) file: &'a Transfer,
     pub problems: &'a mut Problems,
     pub sections: Vec<TransferSection>,
     pub changes: Vec<String>,
@@ -53,11 +53,13 @@ pub struct Apply<'a> {
     pub money_accounts: HashMap<String, (Uuid, Currency)>,
     pub next_invoice_no: Option<String>,
     pub next_form_no: Option<i32>,
+    /// Kontrol sayfasındaki toplamların karşılaştırması (`opening`).
+    pub controls: Vec<dirhem_api_types::TransferControl>,
     /// Firma ayarlarındaki kur türü ve günü.
     rate_rule: (RateKind, RateDateRule),
 }
 
-fn section(title: &str) -> TransferSection {
+pub(super) fn section(title: &str) -> TransferSection {
     TransferSection {
         title: title.to_owned(),
         added: 0,
@@ -67,7 +69,7 @@ fn section(title: &str) -> TransferSection {
     }
 }
 
-fn number(value: Decimal) -> String {
+pub(super) fn number(value: Decimal) -> String {
     let value = value.normalize();
     format::decimal(value, value.scale())
 }
@@ -195,6 +197,7 @@ impl<'a> Apply<'a> {
             money_accounts: HashMap::new(),
             next_invoice_no: None,
             next_form_no: None,
+            controls: Vec::new(),
             rate_rule: (RateKind::Buying, RateDateRule::SameDay),
         }
     }

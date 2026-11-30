@@ -65,6 +65,11 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.getByRole('alertdialog', { name: 'Onay' }).getByRole('button', { name: 'Aktar', exact: true }).click();
     await page.getByRole('heading', { name: 'Yazılanlar' }).waitFor();
     await page.getByRole('status').getByText('Aktarıldı', { exact: false }).waitFor();
+    // Açılışlar yazıldı; Kontrol sayfasının toplamları tutuyor.
+    await page.getByRole('row', { name: /Açılış: stok/ }).waitFor();
+    const controls = page.getByRole('region', { name: 'Kontrol' });
+    if ((await controls.getByText('✓ tutuyor').count()) !== 7) throw new Error('kontrol toplamları tutmuyor');
+    await page.screenshot({ path: `${out}/transfer-imported.png`, fullPage: true });
     if (await page.getByRole('button', { name: 'Aktar…' }).count()) throw new Error('aktarımdan sonra Aktar düğmesi duruyor');
     const products = await page.evaluate(async () => (await (await fetch('/api/v1/products?q=KH-100')).json()));
     const list = Array.isArray(products) ? products : (products.items ?? products.products ?? []);
@@ -78,6 +83,8 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     const row = page.getByRole('row', { name: /Ürünler/ });
     const cells = await row.getByRole('cell').allTextContents();
     if (cells[1] !== '0' || cells[3] !== '5') throw new Error('ikinci yükleme: ' + cells.join(' | '));
+    const stock = await page.getByRole('row', { name: /Açılış: stok/ }).getByRole('cell').allTextContents();
+    if (stock[3] !== '5') throw new Error('stok açılışı yeniden yazılıyor: ' + stock.join(' | '));
   });
 
   await step('not-excel', async () => {

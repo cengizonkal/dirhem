@@ -237,6 +237,7 @@ fn Report(report: TransferReport) -> impl IntoView {
         changes,
         next_invoice_no,
         next_form_no,
+        controls,
     } = report;
     let (errors, warnings): (Vec<_>, Vec<_>) = problems
         .into_iter()
@@ -311,6 +312,39 @@ fn Report(report: TransferReport) -> impl IntoView {
                                         <td class=format!("{TD} text-right tabular-nums")>{s.updated}</td>
                                         <td class=format!("{TD} text-right tabular-nums")>{s.unchanged}</td>
                                         <td class=format!("{TD} text-right tabular-nums")>{s.skipped}</td>
+                                    </tr>
+                                })
+                                .collect_view()}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        })}
+        {(!controls.is_empty()).then(|| view! {
+            <section class=CARD aria-labelledby="kontrol-baslik">
+                <h2 id="kontrol-baslik" class="font-semibold">"Kontrol"</h2>
+                <p class="text-sm text-slate-600">
+                    "Kontrol sayfasındaki toplamlar eski programın raporlarındandır. Dirhem'in yazdığı toplam onlarla aynı olmalı."
+                </p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class=THEAD>
+                            <tr>
+                                <th class=TH>"Toplam"</th>
+                                <th class=format!("{TH} text-right")>"Eski program"</th>
+                                <th class=format!("{TH} text-right")>"Dirhem"</th>
+                                <th class=TH><span class="sr-only">"Durum"</span></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {controls
+                                .into_iter()
+                                .map(|c| view! {
+                                    <tr class=("bg-amber-50", !c.ok)>
+                                        <td class=TD>{format!("{} ({})", c.item, c.currency)}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{c.expected}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{c.found}</td>
+                                        <td class=TD>{if c.ok { "✓ tutuyor" } else { "tutmuyor" }}</td>
                                     </tr>
                                 })
                                 .collect_view()}

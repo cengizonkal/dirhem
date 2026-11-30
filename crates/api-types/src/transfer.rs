@@ -60,6 +60,19 @@ pub struct TransferSection {
     pub skipped: u32,
 }
 
+/// Kontrol sayfasındaki bir toplamın karşılaştırması.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferControl {
+    /// "Alacak toplamı" …
+    pub item: String,
+    pub currency: String,
+    /// Eski programın raporundaki toplam ("1.672,00").
+    pub expected: String,
+    /// Dirhem'in yazdığı toplam.
+    pub found: String,
+    pub ok: bool,
+}
+
 /// Dosyanın denetimi ve aktarımın (ön izlemede: yazılacakların) sonucu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferReport {
@@ -88,6 +101,9 @@ pub struct TransferReport {
     /// Faturada önerilecek ilk matbu no, devralındıysa.
     #[serde(default)]
     pub next_form_no: Option<i32>,
+    /// Kontrol sayfasındaki toplamların karşılaştırması.
+    #[serde(default)]
+    pub controls: Vec<TransferControl>,
 }
 
 impl TransferReport {

@@ -20,7 +20,8 @@ use crate::old_program::fold;
 pub struct KnownProduct {
     pub expiry_tracked: bool,
     pub service: bool,
-    pub list_price: Option<Decimal>,
+    /// Liste fiyatı, yalnız EUR ise (açılış stoğunda tipik satış fiyatı yerine geçer).
+    pub eur_list_price: Option<Decimal>,
 }
 
 /// Dirhem'deki cari.
@@ -43,6 +44,8 @@ pub struct KnownAccount {
 pub struct Known {
     /// Firma ayarlarındaki unvan.
     pub company: Option<String>,
+    /// Dönem kilidi: bu gün ve öncesine kayıt yazılamaz.
+    pub period_lock: Option<Date>,
     /// Stok koduyla.
     pub products: HashMap<String, KnownProduct>,
     /// `fold` edilmiş adla. Aynı adlı iki cari varsa ikisi de bir arada (ad belirsizdir).
@@ -166,19 +169,22 @@ impl<'a> Index<'a> {
                 .is_some_and(|found| found.iter().any(|party| party.employee))
     }
 
-    /// Ürünün SKT takibi ve tipik fiyatı (dosyadan ya da Dirhem'den). Ürün yoksa `None`.
+    /// Ürünün SKT takibi ve EUR liste fiyatı (dosyadan ya da Dirhem'den). Ürün yoksa `None`.
     fn product(&self, code: &str) -> Option<(bool, Option<Decimal>)> {
         if let Some(product) = self.products.get(code) {
             let service = product.kind == Some(ProductKind::Service);
             return Some((
                 product.expiry_tracked.unwrap_or(!service),
-                product.list_price.map(|price| price.0),
+                product
+                    .list_price
+                    .filter(|_| product.currency == Currency::Eur)
+                    .map(|price| price.0),
             ));
         }
         self.known
             .products
             .get(code)
-            .map(|product| (product.expiry_tracked, product.list_price))
+            .map(|product| (product.expiry_tracked, product.eur_list_price))
     }
 
     fn money_account(&self, name: &str) -> Option<Currency> {
@@ -270,6 +276,17 @@ fn info(transfer: &Transfer, known: &Known, problems: &mut Problems) {
         problems.error(
             At::sheet(Info::TITLE),
             "Geçiş günü yok. Bilgi sayfasında \"Geçiş günü\" satırına açılış gününü yazın.",
+        );
+    }
+    if let (Some(day), Some(lock)) = (transfer.info.transition_day, known.period_lock)
+        && day <= lock
+    {
+        problems.error(
+            At::sheet(Info::TITLE),
+            format!(
+                "Dönem {} gününe kadar kilitli. Geçiş günü kilitten sonra olmalı.",
+                dirhem_domain::format::date(lock)
+            ),
         );
     }
     if let (Some(company), Some(settings)) = (&transfer.info.company, &known.company)
@@ -457,7 +474,7 @@ fn stock(rows: &[StockLine], info: &Info, index: &Index, problems: &mut Problems
             if line.typical_price.is_none() && list_price.is_none() {
                 problems.error(
                     at("Birim maliyet"),
-                    "Birim maliyet de tipik satış fiyatı da yok. Toplu bedel ürünlere satış \
+                    "Birim maliyet de tipik satış fiyatı da yok. Toplu bedel ürünlere EUR satış \
                      fiyatıyla dağıtılır: birini yazın.",
                 );
             }
