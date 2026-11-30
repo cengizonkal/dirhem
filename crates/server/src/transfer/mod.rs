@@ -14,6 +14,7 @@
 
 pub mod apply;
 pub mod cells;
+pub mod export;
 pub mod history;
 pub mod marked;
 pub mod model;
@@ -50,6 +51,7 @@ pub fn protected_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/transfer/template", get(template_file))
         .route("/api/v1/transfer/sample", get(sample_file))
+        .route("/api/v1/transfer/export", get(export_file))
         .route(
             "/api/v1/transfer/check",
             post(check).layer(DefaultBodyLimit::max(MAX_BYTES)),
@@ -82,6 +84,39 @@ async fn template_file(Extension(user): Extension<CurrentUser>) -> Result<Respon
 async fn sample_file(Extension(user): Extension<CurrentUser>) -> Result<Response, ApiError> {
     authz::require(&user, Permission::SettingsEdit)?;
     xlsx(&sample::sample(), "dirhem-aktarim-ornegi.xlsx")
+}
+
+/// "Tüm verimi indir": Dirhem'in bugünkü durumu aktarım dosyası olarak.
+async fn export_file(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+) -> Result<Response, ApiError> {
+    authz::require(&user, Permission::SettingsEdit)?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let transfer = export::export(&mut tx, &user.display_name).await?;
+    tx.commit().await?;
+    let day = transfer
+        .info
+        .transition_day
+        .map(|day| day.to_string())
+        .unwrap_or_default();
+    let mut connection = state.db.acquire().await?;
+    audit::record(
+        &mut connection,
+        &user,
+        audit::Entry {
+            action: "export",
+            entity_type: "transfer",
+            entity_id: None,
+            summary: "Bütün veri aktarım dosyası olarak indirildi.".to_owned(),
+            changes: None,
+        },
+    )
+    .await?;
+    xlsx(&transfer, &format!("dirhem-tum-veri-{day}.xlsx"))
 }
 
 async fn check(
@@ -253,6 +288,9 @@ pub async fn known(db: &sqlx::PgPool) -> Result<Known, ApiError> {
     )
     .fetch_all(db)
     .await?;
+    let has_records: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM journal_entries)")
+        .fetch_one(db)
+        .await?;
     let period_lock: Option<Date> =
         sqlx::query_scalar("SELECT period_lock_date FROM company_settings")
             .fetch_optional(db)
@@ -277,6 +315,7 @@ pub async fn known(db: &sqlx::PgPool) -> Result<Known, ApiError> {
     let mut known = Known {
         company: company.filter(|name| !name.trim().is_empty()),
         period_lock,
+        has_records,
         products: products
             .into_iter()
             .map(|(code, expiry_tracked, kind, list_price)| {

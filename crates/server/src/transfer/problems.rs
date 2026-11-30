@@ -102,4 +102,8 @@ impl Problems {
     pub fn list(&self) -> &[TransferProblem] {
         &self.0
     }
+
+    pub fn list_is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }

@@ -3497,6 +3497,11 @@ static TRANSFER: Topic = Topic {
              yapılacağını söyler. İlk sayfa bütün sorunların listesidir.",
         ),
         (
+            "Tüm verimi indir",
+            "Dirhem'deki veriyi aktarım dosyasının biçiminde verir. Geçiş günü yarındır. Dosya \
+             yalnız boş bir Dirhem kurulumuna yüklenir.",
+        ),
+        (
             "Sonraki işler",
             "Aktarımdan sonra görünür. Açılış kayıtlarını kontrol edin, deneme baskısı alın ve ilk \
              faturayı kesin.",

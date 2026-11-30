@@ -46,6 +46,8 @@ pub struct Known {
     pub company: Option<String>,
     /// Dönem kilidi: bu gün ve öncesine kayıt yazılamaz.
     pub period_lock: Option<Date>,
+    /// Defterde kayıt var mı (Dirhem kullanılıyor mu).
+    pub has_records: bool,
     /// Stok koduyla.
     pub products: HashMap<String, KnownProduct>,
     /// `fold` edilmiş adla. Aynı adlı iki cari varsa ikisi de bir arada (ad belirsizdir).
@@ -68,6 +70,11 @@ const OWN_SHEET_ACCOUNTS: [(&str, &str); 8] = [
     ("320", "Açık kalemler"),
     ("400", "Krediler"),
 ];
+
+/// Hesabın açılışı kendi sayfasından mı yazılır (kasa, banka, çek, cari, stok, kredi).
+pub fn own_sheet_account(code: &str) -> bool {
+    own_sheet(code).is_some()
+}
 
 fn own_sheet(code: &str) -> Option<&'static str> {
     OWN_SHEET_ACCOUNTS
@@ -292,6 +299,13 @@ fn info(transfer: &Transfer, known: &Known, problems: &mut Problems) {
             "Geçiş günü yok. Bilgi sayfasında \"Geçiş günü\" satırına açılış gününü yazın.",
         );
     }
+    if transfer.info.source.as_deref() == Some(super::export::SOURCE) && known.has_records {
+        problems.error(
+            At::sheet(Info::TITLE),
+            "Bu dosya Dirhem'in dışa aktarımıdır ve yalnız boş bir kuruluma yüklenir. Bu kurulumda \
+             kayıt var: bakiyeler iki kez yazılırdı.",
+        );
+    }
     if let (Some(day), Some(lock)) = (transfer.info.transition_day, known.period_lock)
         && day <= lock
     {
@@ -351,13 +365,26 @@ fn parties(rows: &[Party], problems: &mut Problems) {
         "kod",
         problems,
     );
+    // Kodu olmayan cari unvanıyla bulunur: unvan tekrar edemez. Kodlu cariler koduyla bulunur;
+    // aynı unvan uyarıdır.
     unique(
-        rows,
+        rows.iter().filter(|row| row.code.is_none()),
         "Unvan",
         |row| Some(fold(&row.name)),
         "unvan",
         problems,
     );
+    let mut names: HashMap<String, u32> = HashMap::new();
+    for party in rows.iter().filter(|row| row.code.is_some()) {
+        if let Some(first) = names.insert(fold(&party.name), party.row) {
+            problems.warning(
+                At::cell(Party::TITLE, party.row, "Unvan").with_value(&party.name),
+                format!(
+                    "Bu unvan {first}. satırda da var. Öteki sayfalarda bu cariyi koduyla yazın."
+                ),
+            );
+        }
+    }
     for party in rows {
         if !party.customer.unwrap_or(false) && !party.supplier.unwrap_or(false) {
             problems.error(

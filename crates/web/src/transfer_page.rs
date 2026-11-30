@@ -23,6 +23,7 @@ const SAMPLE: &str = "/api/v1/transfer/sample";
 const CHECK: &str = "/api/v1/transfer/check";
 const IMPORT: &str = "/api/v1/transfer/import";
 const MARKED: &str = "/api/v1/transfer/marked";
+const EXPORT: &str = "/api/v1/transfer/export";
 
 async fn send(url: &str, file: web_sys::File) -> Result<TransferReport, ApiError> {
     let request = Request::post(url)
@@ -302,6 +303,13 @@ pub fn TransferPage() -> impl IntoView {
                 </button>
             </section>
         </Show>
+        <section class=CARD aria-labelledby="disa-baslik">
+            <h2 id="disa-baslik" class="font-semibold">"Dışa aktarım"</h2>
+            <p class="text-sm text-slate-600">
+                "Dirhem'deki bütün veriyi aynı biçimde indirin: kartlar, bugünkü bakiyeler, açık kalemler, stok, çekler, krediler ve arşiv. Dosya yeni bir Dirhem kurulumuna yüklenir. Gelir ve gider hesapları dosyada yoktur."
+            </p>
+            <a class=SECONDARY_BUTTON href=EXPORT download="" rel="external">"Tüm verimi indir"</a>
+        </section>
         <Show when=move || asking.get()>
             <Confirm
                 question=Signal::derive(move || report.with(|r| r.as_ref().map(question).unwrap_or_default()))

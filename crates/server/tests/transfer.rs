@@ -746,3 +746,85 @@ async fn the_statement_shows_the_history_before_the_transition(db: PgPool) {
     );
     assert_eq!(count(&db, "legacy_payments").await, 2);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_export_is_the_same_file_and_loads_only_into_an_empty_install(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    import(&admin, template::workbook(&sample()).unwrap()).await;
+    let reply = admin.get("/api/v1/transfer/export").await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let (exported, problems) = dirhem_server::transfer::read::read(&reply.body).unwrap();
+    assert!(problems.list_is_empty(), "okunamayan hücre yok");
+    assert_eq!(exported.products.len(), 5);
+    assert_eq!(exported.parties.len(), 4);
+    assert_eq!(exported.employees.len(), 2);
+    assert_eq!(exported.open_items.len(), 4);
+    assert_eq!(exported.stock.len(), 5);
+    assert_eq!(exported.cheques.len(), 1);
+    assert_eq!(exported.loans.len(), 1);
+    assert_eq!(exported.installments.len(), 3);
+    assert_eq!(exported.fixed_assets.len(), 2);
+    assert_eq!(exported.customer_prices.len(), 2);
+    assert_eq!(exported.past_invoices.len(), 4);
+    assert_eq!(exported.past_payments.len(), 2);
+    // Kasa ve banka bugünkü bakiyesiyle; öteki bilanço hesapları müşavirin bakiyeleriyle.
+    let balances: Vec<(String, Option<rust_decimal::Decimal>)> = exported
+        .money_accounts
+        .iter()
+        .map(|a| (a.name.clone(), a.opening_balance.map(|m| m.0)))
+        .collect();
+    assert!(balances.contains(&("Örnek Bank TL".to_owned(), Some(dec!(-1250)))));
+    let other: Vec<(
+        String,
+        Option<rust_decimal::Decimal>,
+        Option<rust_decimal::Decimal>,
+    )> = exported
+        .other_balances
+        .iter()
+        .map(|b| {
+            (
+                b.account.clone(),
+                b.debit.map(|m| m.0),
+                b.credit.map(|m| m.0),
+            )
+        })
+        .collect();
+    assert_eq!(
+        other,
+        vec![
+            ("191".to_owned(), Some(dec!(3250)), None),
+            ("360".to_owned(), None, Some(dec!(4100))),
+        ]
+    );
+    // Kontrol sayfası dosyanın kendi toplamlarıdır.
+    let control = |item: &str, currency: &str| {
+        exported
+            .controls
+            .iter()
+            .find(|c| c.item.label() == item && c.currency.code() == currency)
+            .map(|c| c.amount.0)
+    };
+    assert_eq!(control("Alacak toplamı", "EUR"), Some(dec!(1672)));
+    assert_eq!(control("Kredi kalan anaparası", "EUR"), Some(dec!(12000)));
+
+    // Boş bir kurulumda (kart ve kayıt yok) dosya hatasızdır.
+    let mut empty = dirhem_server::transfer::known(&db).await.unwrap();
+    empty.products.clear();
+    empty.parties.clear();
+    empty.money_accounts.clear();
+    empty.has_records = false;
+    let mut found = dirhem_server::transfer::problems::Problems::default();
+    dirhem_server::transfer::validate::validate(&exported, &empty, &mut found);
+    let errors: Vec<_> = found
+        .sorted(&[])
+        .into_iter()
+        .filter(|p| p.level == TransferProblemLevel::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    // Kayıtları olan kurulum dışa aktarımı yüklemez: bakiyeler iki kez yazılırdı.
+    let reply = admin
+        .post_bytes("/api/v1/transfer/import", reply.body.clone())
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+}

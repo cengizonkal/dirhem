@@ -104,6 +104,14 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     if (stock[3] !== '5') throw new Error('stok açılışı yeniden yazılıyor: ' + stock.join(' | '));
   });
 
+  await step('export', async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('link', { name: 'Tüm verimi indir' }).click(),
+    ]);
+    if (!/^dirhem-tum-veri-\d{4}-\d{2}-\d{2}\.xlsx$/.test(download.suggestedFilename())) throw new Error(download.suggestedFilename());
+  });
+
   await step('marked', async () => {
     // Dönem kilidi geçiş gününden sonra: dosya hata verir; hatalar dosyada işaretlenir.
     const lock = date => page.evaluate(async d => (await fetch('/api/v1/settings/period-lock', {
