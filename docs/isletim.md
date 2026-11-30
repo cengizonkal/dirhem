@@ -16,6 +16,23 @@ deploy/deploy.sh         # derler ve ağdaki Pi'ye doğrudan kurar
 - Derleme için `clang` kurulu olmalıdır (ayarı `.cargo/config.toml` içinde). Bir kez: `rustup target add aarch64-unknown-linux-musl`.
 - Kurulumu Pi'deki güncelleyici (`dirhem-guncelle`) yapar: göçten önce yedek, göçler, sürüm değişimi, servisin yeniden başlaması, sağlık denetimi. Bozulursa eski sürüme döner.
 
+### Sürümler
+
+Sürümler [semver](https://semver.org/lang/tr/) biçimindedir: `1.4.2`, etiketi `v1.4.2`. Sürümün tek kaynağı `Cargo.toml`'daki çalışma alanı sürümüdür.
+
+```sh
+deploy/surum.sh            # sürümü yazar
+deploy/surum.sh patch      # 1.4.2 → 1.4.3: hata düzeltmesi, küçük değişiklik
+deploy/surum.sh minor      # 1.4.2 → 1.5.0: yeni özellik
+deploy/surum.sh major      # 1.4.2 → 2.0.0: geriye uyumsuz değişiklik
+```
+
+Yayımlamak için: sürümü artırın, commit edip gönderin, sonra `deploy/release.sh`. Aynı sürüm iki kez yayımlanmaz. Pi, kurulu olandan yeni olmayan sürümü kurmaz.
+
+30.11.2026'dan önceki sürümlerin adı paketlendiği andır (`20261130-150747`). Güncelleyici iki biçimi de tanır. Her semver sürümü bu eski sürümlerden yenidir.
+
+Geçiş iki adımdır. Pi'deki eski güncelleyici yalnız tarih biçimini tanır. Semver'i `v20261130-164903` sürümüyle öğrenir (köprü sürümü). `release.sh`, Pi köprü sürümünü indirmeden ilk semver sürümünü yayımlamaz. Pi takılırsa ("Son sürümün etiketi tanınmadı"), köprü sürümünü yeniden "Latest" yapın: `gh release edit v20261130-164903 --latest`. Pi onu kurduktan sonra semver sürümünü yeniden "Latest" yapın.
+
 ## Pi'deki düzen
 
 Pi'de tek ortam vardır; test ortamı 25.11.2026'da kaldırıldı (`setup.sh` eski kurulumda kalanını siler).

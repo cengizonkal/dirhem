@@ -10,6 +10,8 @@
 # Pi'deki güncelleyici imzayı deploy/pi/guncelleme-imzacilar'daki anahtarla doğrular; gizli
 # anahtar bu makinededir (DIRHEM_IMZA_ANAHTARI, varsayılan ~/.config/dirhem/paket-imza-anahtari).
 #
+# Sürüm: Cargo.toml'daki çalışma alanı sürümü (deploy/surum.sh).
+#
 # İlerleme standart hataya, paketin yolu standart çıktıya (tek satır) yazılır.
 set -euo pipefail
 exec 3>&1 1>&2
@@ -38,7 +40,9 @@ if [[ "${DIRHEM_SKIP_CHECKS:-}" != 1 ]]; then
     scripts/check.sh
 fi
 
-surum="$(date +%Y%m%d-%H%M%S)"
+# Sürüm Cargo.toml'dan okunur (semver); artırmak için deploy/surum.sh. Pi kurulu olandan yeni
+# olmayan sürümü kurmaz: aynı sürümle ikinci paket kurulmaz.
+surum="$(deploy/surum.sh)"
 
 echo "== Derleme ($target, statik)"
 # Statik musl ikilisi: Pi'deki glibc sürümünden bağımsız, tek dosya.
