@@ -303,19 +303,25 @@ async fn a_corrected_file_changes_only_what_differs(db: PgPool) {
     corrected.parties[0].name = "Deniz Otel Turizm Ltd.".to_owned();
     corrected.past_invoices[1].net = Money(dec!(900));
     corrected.past_invoices[1].gross = Some(Money(dec!(1042.40)));
+    // KDV düzeltmesi: toplam aynı, KDV hariç ve KDV değişir.
+    corrected.past_invoices[0].net = Money(dec!(99.43));
+    corrected.past_invoices[0].vat = Money(dec!(4.97));
     let report = import(&admin, template::workbook(&corrected).unwrap()).await;
     let found = sections(&report);
     assert_eq!(found["Ürünler"], (0, 1, 4, 0));
     assert_eq!(found["Cariler"], (0, 1, 3, 0));
-    assert_eq!(found["Geçmiş faturalar"], (0, 1, 3, 0));
-    assert!(
-        report
-            .changes
-            .iter()
-            .any(|c| c == "Ürün KH-100: liste fiyatı 2,5 → 2,75"),
-        "{:?}",
-        report.changes
-    );
+    assert_eq!(found["Geçmiş faturalar"], (0, 2, 2, 0));
+    for expected in [
+        "Ürün KH-100: liste fiyatı 2,5 → 2,75",
+        "Geçmiş fatura INV-2026-0090: KDV hariç 90 → 99,43 EUR",
+        "Geçmiş fatura INV-2026-0098: KDV hariç 890 → 900 EUR, toplam 1.032,4 → 1.042,4 EUR",
+    ] {
+        assert!(
+            report.changes.iter().any(|c| c == expected),
+            "{expected}: {:?}",
+            report.changes
+        );
+    }
     // Cari koduyla bulundu: unvanı değişti, yeni cari açılmadı.
     assert_eq!(count(&db, "parties").await, 6);
     let phone: Option<String> =

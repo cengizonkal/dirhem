@@ -1548,9 +1548,18 @@ impl<'a> Apply<'a> {
                         .execute(&mut *tx)
                         .await?;
                         let mut diff = Diff::default();
-                        if old_gross != gross || old_net != Some(invoice.net.0) {
+                        // KDV düzeltmesinde toplam aynı kalır; değişen KDV hariç tutardır.
+                        if old_net != Some(invoice.net.0) {
                             diff.0.push(format!(
-                                "tutar {} → {} {}",
+                                "KDV hariç {} → {} {}",
+                                old_net.map_or_else(|| "boş".to_owned(), number),
+                                number(invoice.net.0),
+                                invoice.currency.code()
+                            ));
+                        }
+                        if old_gross != gross {
+                            diff.0.push(format!(
+                                "toplam {} → {} {}",
                                 number(old_gross),
                                 number(gross),
                                 invoice.currency.code()
