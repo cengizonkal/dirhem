@@ -957,12 +957,13 @@ impl<'a> Import<'a> {
             String,
             Option<i32>,
             Option<Uuid>,
-            Decimal,
+            (Option<Decimal>, Option<Decimal>, Decimal),
             bool,
             Option<String>,
             i64,
         )> = sqlx::query_as(
-            "SELECT i.id, i.legacy_no, i.form_no, i.customer_id, i.gross_amount, i.is_cancelled,
+            "SELECT i.id, i.legacy_no, i.form_no, i.customer_id,
+                    (i.net_amount, i.vat_amount, i.gross_amount), i.is_cancelled,
                     i.cancel_reason,
                     (SELECT count(*) FROM legacy_invoice_lines l
                       WHERE l.invoice_id = i.id AND l.unit_price IS NOT NULL)
@@ -1069,14 +1070,18 @@ impl<'a> Import<'a> {
                     _,
                     old_form,
                     old_customer,
-                    old_gross,
+                    (old_net, old_vat, old_gross),
                     old_cancelled,
                     old_reason,
                     priced,
                 )) => {
+                    // KDV hariç tutar da karşılaştırılır: eski programda KDV dahil yazılmış
+                    // faturanın düzeltilmiş yedeği satışın defterdeki tutarını düzeltir.
                     let header_changed = *old_form != form_no
                         || (old_customer.is_none() && customer_id.is_some())
                         || *old_gross != gross
+                        || *old_net != Some(net)
+                        || *old_vat != Some(vat)
                         || *old_cancelled != sale.cancelled
                         || *old_reason != sale.cancel_reason;
                     let replace_lines = *priced == 0 && !lines.is_empty();

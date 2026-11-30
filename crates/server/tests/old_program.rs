@@ -1145,3 +1145,32 @@ async fn old_sales_go_to_the_ledger_with_an_estimated_cost(db: PgPool) {
     assert_eq!(sections(&third).get("Eski satışlar"), Some(&(0, 0, 5, 1)));
     assert_eq!(count(&db, "journal_entries").await, entries);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_corrected_backup_fixes_the_net_amount_of_an_old_invoice(db: PgPool) {
+    let admin = admin(&db).await;
+    admin
+        .post_bytes("/api/v1/old-program/import", DUMP.to_vec())
+        .await;
+    // Fatura Dirhem'de KDV dahil kalmış: KDV hariç tutar brütle aynı, KDV sıfır.
+    sqlx::query(
+        "UPDATE legacy_invoices SET net_amount = gross_amount, vat_amount = 0
+          WHERE legacy_no = 'KM-2026-00004'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let again: OldProgramReport = admin
+        .post_bytes("/api/v1/old-program/import", DUMP.to_vec())
+        .await
+        .json();
+    // Yedekteki KDV hariç tutar ve KDV geri gelir.
+    assert_eq!(sections(&again).get("Eski faturalar"), Some(&(0, 1, 5, 0)));
+    let amounts: (Decimal, Decimal) = sqlx::query_as(
+        "SELECT net_amount, vat_amount FROM legacy_invoices WHERE legacy_no = 'KM-2026-00004'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(amounts, (dec!(400.00), dec!(20.00)));
+}
