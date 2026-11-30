@@ -15,7 +15,7 @@ Komutlar geliştirme bilgisayarında, depo kökünde çalıştırılır. Pi'ye `
 
 ## 2. Prova (test ortamı)
 
-> **25.11.2026:** Pi'deki test ortamı kaldırıldı. Bu bölüm o düzene göre yazıldı; prova artık geliştirme bilgisayarındaki veritabanında yapılır (`cargo run -p dirhem-migrate-legacy -- import documents --as ali --apply`, bkz. README). `deploy/deploy.sh` artık değer almaz, `dirhem-yonetici-ekle --test` ve `legacy-import.sh test` yoktur.
+> **25.11.2026:** Pi'deki test ortamı kaldırıldı. Bu bölüm o düzene göre yazıldı; prova artık geliştirme bilgisayarındaki veritabanında yapılır (`cargo run -p dirhem-migrate-legacy -- import documents --as ali --apply`, bkz. [isletim.md](isletim.md)). `deploy/deploy.sh` artık değer almaz, `dirhem-yonetici-ekle --test` ve `legacy-import.sh test` yoktur.
 
 1. Sürümü kur: `deploy/deploy.sh test`.
 2. Tarayıcıda `https://dirhem.local:8443` (sarı "TEST ORTAMI" şeridi görünür). Yönetici yoksa: `ssh dirhem.local sudo dirhem-yonetici-ekle --test ali "Ali …"`.
