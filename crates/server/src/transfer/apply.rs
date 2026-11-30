@@ -57,6 +57,8 @@ pub struct Apply<'a> {
     pub controls: Vec<dirhem_api_types::TransferControl>,
     /// Firma ayarlarındaki kur türü ve günü.
     rate_rule: (RateKind, RateDateRule),
+    /// Dönem kilidi: bu gün ve öncesine kayıt yazılmaz.
+    pub(super) period_lock: Option<Date>,
 }
 
 pub(super) fn section(title: &str) -> TransferSection {
@@ -199,12 +201,15 @@ impl<'a> Apply<'a> {
             next_form_no: None,
             controls: Vec::new(),
             rate_rule: (RateKind::Buying, RateDateRule::SameDay),
+            period_lock: None,
         }
     }
 
     /// Kartlar, geçmiş faturalar ve numara devri.
     pub async fn cards(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
-        let fields = settings::load(self.db).await?.fields;
+        let loaded = settings::load(self.db).await?;
+        self.period_lock = loaded.period_lock_date;
+        let fields = loaded.fields;
         self.rate_rule = (fields.rate_kind, fields.rate_date_rule);
         self.rates(tx).await?;
         self.products(tx).await?;

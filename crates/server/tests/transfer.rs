@@ -203,6 +203,9 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
         ("Açılış: çekler", (1, 0, 0, 0)),
         ("Açılış: krediler", (1, 0, 0, 0)),
         ("Açılış: diğer bakiyeler", (2, 0, 0, 0)),
+        // Dördüncü fatura iptal: deftere girmez.
+        ("Geçmiş satışlar", (3, 0, 0, 0)),
+        ("Geçmiş giderler", (4, 0, 0, 0)),
     ]);
     assert_eq!(sections(&preview), expected);
     assert_eq!(preview.next_invoice_no.as_deref(), Some("KM-2026-00121"));
@@ -258,7 +261,10 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
     .unwrap();
     assert_eq!(cost, Some(dec!(1.4)));
     let codes: i64 = count(&db, "import_links").await;
-    assert_eq!(codes, 9, "4 cari, 2 personel, 2 demirbaş, 1 kredi");
+    assert_eq!(
+        codes, 13,
+        "4 cari, 2 personel, 2 demirbaş, 1 kredi, 4 geçmiş gider"
+    );
 
     // Aynı dosya ikinci kez: hiçbir şey değişmez.
     let again = import(&admin, bytes).await;
@@ -613,4 +619,70 @@ async fn cheques_loans_and_other_balances_open_and_keep_working(db: PgPool) {
     assert_eq!(principal, Some(dec!(-480000)));
     // Tahsil edilen çek: çek sayfası aynı kaldığı için açılış değişmez, hata yok.
     assert_eq!(sections(&report)["Açılış: çekler"], (0, 0, 1, 0));
+}
+
+async fn account_balance(db: &PgPool, code: &str) -> rust_decimal::Decimal {
+    let found: Option<rust_decimal::Decimal> = sqlx::query_scalar(
+        "SELECT sum(l.debit_try - l.credit_try) FROM journal_lines l
+           JOIN accounts a ON a.id = l.account_id WHERE a.code = $1",
+    )
+    .bind(code)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    found.unwrap_or_default()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn past_sales_and_expenses_go_into_the_books_with_their_dates(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    let report = import(&admin, template::workbook(&sample()).unwrap()).await;
+    assert_eq!(sections(&report)["Geçmiş satışlar"], (3, 0, 0, 0));
+    assert_eq!(sections(&report)["Geçmiş giderler"], (4, 0, 0, 0));
+    // Satış KDV hariç: (890 + 810) EUR × 40 + 15.000 TL.
+    assert_eq!(account_balance(&db, "600").await, dec!(-83000));
+    // Maliyet kalemin birim maliyetinden: (200 × 1,40 + 100 × 2,20 + 150 × 2,10) EUR × 40;
+    // hizmetin maliyeti yok.
+    assert_eq!(account_balance(&db, "621").await, dec!(32600));
+    let (expenses, salaries): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM expenses WHERE before_opening AND status = 'posted'),
+                (SELECT count(*) FROM payroll_accruals WHERE before_opening AND status = 'posted')",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((expenses, salaries), (3, 1));
+    // Mizan dengede.
+    let total: rust_decimal::Decimal =
+        sqlx::query_scalar("SELECT coalesce(sum(debit_try - credit_try), 0) FROM journal_lines")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(total, dec!(0));
+
+    // Aynı dosya: hiçbir şey eklenmez.
+    let again = import(&admin, template::workbook(&sample()).unwrap()).await;
+    assert_eq!(sections(&again)["Geçmiş satışlar"], (0, 0, 3, 0));
+    assert_eq!(sections(&again)["Geçmiş giderler"], (0, 0, 4, 0));
+
+    // Kira değişti, elektrik silindi: eskileri iptal edilir, yeni kira yazılır. Geçmiş
+    // satışlar artık deftere yazılmasın: yazılmış fişler geri alınır.
+    let mut corrected = sample();
+    corrected.past_expenses[0].amount = Money(dec!(26000));
+    corrected.past_expenses.remove(1);
+    corrected.info.post_past_sales = Some(false);
+    let report = import(&admin, template::workbook(&corrected).unwrap()).await;
+    assert_eq!(sections(&report)["Geçmiş giderler"], (1, 2, 2, 0));
+    assert_eq!(sections(&report)["Geçmiş satışlar"], (0, 3, 0, 0));
+    assert_eq!(account_balance(&db, "600").await, dec!(0));
+    assert_eq!(account_balance(&db, "621").await, dec!(0));
+    let rent: Vec<rust_decimal::Decimal> = sqlx::query_scalar(
+        "SELECT net_amount FROM expenses WHERE before_opening AND status = 'posted'
+          ORDER BY net_amount",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(rent, vec![dec!(9800), dec!(26000)]);
 }

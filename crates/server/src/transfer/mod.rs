@@ -14,6 +14,7 @@
 
 pub mod apply;
 pub mod cells;
+pub mod history;
 pub mod model;
 pub mod opening;
 pub mod problems;
@@ -127,6 +128,7 @@ async fn run(
     let mut writer = apply::Apply::new(&state.db, user, &transfer, &mut problems);
     writer.cards(&mut tx).await?;
     writer.openings(&mut tx).await?;
+    writer.history(&mut tx).await?;
     writer.finish_changes();
     let result = Written {
         sections: std::mem::take(&mut writer.sections),

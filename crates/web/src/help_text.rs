@@ -3489,6 +3489,10 @@ static TRANSFER: Topic = Topic {
         "Aynı dosyayı yeniden seçerseniz kayıtlar ikinci kez eklenmez. Düzelttiğiniz dosya \
          yalnız farkı yazar.",
         "Dosyadaki boş hücre Dirhem'deki değeri silmez.",
+        "Geçmiş satışlar ve geçmiş giderler kendi tarihleriyle kâr ve zarar raporuna girer. \
+         Kasa, banka, cari ve stok bakiyeleri bunlarla değişmez.",
+        "Geçmiş satışlar yalnız Bilgi sayfasında \"Geçmiş satışlar deftere\" satırına \"evet\" \
+         yazılırsa deftere girer.",
         "Bakiyeler, açık kalemler, stok, çekler, krediler ve diğer bakiyeler geçiş günü tarihli \
          açılış kayıtlarıdır. Çekler Çekler sayfasında, krediler Krediler sayfasında görünür.",
         "Düzelttiğiniz dosya bir açılışı değiştirirse, Dirhem eski açılışı ters kayıtla geri alır \
