@@ -36,7 +36,9 @@ else
 fi
 
 echo "== GitHub: v$surum"
-gh release create "v$surum" "$paket" --target "$commit" --title "$surum" --notes "${notlar:-Değişiklik yok.}"
+# Pi "son sürüm" olarak GitHub'ın "Latest" işaretli sürümünü alır; işaret açıkça verilir.
+gh release create "v$surum" "$paket" --target "$commit" --title "$surum" --latest \
+    --notes "${notlar:-Değişiklik yok.}"
 git fetch --quiet --tags origin
 echo "yayımlandı: v$surum"
 echo "dosyadan kurmak için paket: $paket"

@@ -75,8 +75,23 @@ fn release_of(executable: &Path) -> Option<String> {
     is_release(name).then(|| name.to_owned())
 }
 
-/// Sürüm adı paketlendiği andır: `YYYYAAGG-SSDDss`.
+/// Sürüm adı semver (`1.4.2`) ya da, önceki sürümlerde, paketlendiği andır (`YYYYAAGG-SSDDss`).
+/// Güncelleyicideki `surum_gecerli` ile aynı kural (deploy/pi/ortak.sh).
 fn is_release(name: &str) -> bool {
+    is_semver(name) || is_timestamp(name)
+}
+
+fn is_semver(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            (1..=9).contains(&part.len())
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (*part == "0" || !part.starts_with('0'))
+        })
+}
+
+fn is_timestamp(name: &str) -> bool {
     name.len() == 15
         && name.bytes().enumerate().all(|(index, byte)| {
             if index == 8 {
@@ -367,11 +382,35 @@ mod tests {
             release("/opt/dirhem/releases/20261125-121500/dirhem-server"),
             Some("20261125-121500".to_owned())
         );
+        assert_eq!(
+            release("/opt/dirhem/releases/1.10.0/dirhem-server"),
+            Some("1.10.0".to_owned())
+        );
+        assert_eq!(
+            release("/opt/dirhem/releases/0.0.0/dirhem-server"),
+            Some("0.0.0".to_owned())
+        );
         assert_eq!(release("/home/x/dirhem/target/debug/dirhem-server"), None);
         assert_eq!(
             release("/opt/dirhem/releases/2026112-5121500/dirhem-server"),
             None
         );
+        for wrong in [
+            "1.0",
+            "1.0.0.0",
+            "01.0.0",
+            "1..0",
+            "1.0.0-rc.1",
+            "v1.0.0",
+            "1.0.a",
+            "1234567890.0.0",
+        ] {
+            assert_eq!(
+                release(&format!("/opt/dirhem/releases/{wrong}/dirhem-server")),
+                None,
+                "{wrong}"
+            );
+        }
         assert_eq!(release("dirhem-server"), None);
     }
 

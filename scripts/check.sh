@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 
 docker compose up -d --wait > /dev/null    # testler yerel PostgreSQL ister
 
+echo "== Sürüm kuralları (Pi güncelleyicisi)"
+scripts/surum-testi.sh
 echo "== Biçim"
 cargo fmt --all --check
 echo "== Clippy"

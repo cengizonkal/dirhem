@@ -36,6 +36,38 @@ ortam_adi() {
     esac
 }
 
+# Sürüm adı iki biçimde olur:
+#   - semver: 1.4.2 (30.11.2026'dan sonra)
+#   - paketlendiği an: 20261130-150747 (önceki sürümler)
+# Ön sürüm (1.0.0-rc.1) ya da başka biçim tanınmaz.
+surum_gecerli() {    # sürüm
+    [[ "$1" =~ ^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ \
+        || "$1" =~ ^[0-9]{8}-[0-9]{6}$ ]]
+}
+
+# Birinci sürüm ikinciden yeniyse 0 döner. Her semver sürümü, tarih biçimindeki bütün
+# sürümlerden yenidir; semver sürümleri sayı sayı karşılaştırılır (1.10.0 > 1.9.0).
+surum_yeni() {    # sürüm, sürüm
+    local -a a b
+    local i
+    if [[ "$1" == *.* && "$2" == *.* ]]; then
+        IFS=. read -ra a <<< "$1"
+        IFS=. read -ra b <<< "$2"
+        for i in 0 1 2; do
+            if (( a[i] != b[i] )); then
+                (( a[i] > b[i] ))
+                return
+            fi
+        done
+        return 1
+    fi
+    if [[ "$1" == *.* || "$2" == *.* ]]; then
+        [[ "$1" == *.* ]]
+        return
+    fi
+    [[ "$1" > "$2" ]]
+}
+
 # Ortamda kurulu sürüm (sürüm dizininin adı); kurulu değilse boş.
 kurulu_surum() {
     local hedef
@@ -242,7 +274,7 @@ kurtar() {    # [servis: 1|0]
     step "Yarıda kalan güncelleme geri alınıyor: $ad ($surum)" >&2
     geri_al "$ad" "$onceki" "$kopya" "$servis" >&2 || return 1
     rm -f "$yarim"
-    if [[ "$surum" =~ ^[0-9]{8}-[0-9]{6}$ && "/opt/$ad/releases/$surum" != "$onceki" ]]; then
+    if surum_gecerli "$surum" && [[ "/opt/$ad/releases/$surum" != "$onceki" ]]; then
         rm -rf -- "/opt/$ad/releases/$surum"
     fi
     echo "$surum"

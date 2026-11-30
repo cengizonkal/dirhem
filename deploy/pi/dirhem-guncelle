@@ -146,7 +146,7 @@ paketi_kur() {    # paket dosyası
     case "$hedef" in
         canli | hepsi) adaylar=(dirhem) ;;
     esac
-    if [[ ! "$surum" =~ ^[0-9]{8}-[0-9]{6}$ || ${#adaylar[@]} -eq 0 \
+    if ! surum_gecerli "$surum" || [[ ${#adaylar[@]} -eq 0 \
         || ! -f "$is/paket/pi/kur.sh" || ! -f "$is/paket/dirhem-server" || ! -d "$is/paket/web" ]]; then
         bitir 1 kurulamadi "" "Paketin içeriği eksik; kurulmadı."
     fi
@@ -156,7 +156,7 @@ paketi_kur() {    # paket dosyası
     # yeniden yüklenerek sistem geriye çekilemez.
     for ortam in "${adaylar[@]}"; do
         kurulu="$(kurulu_surum "$ortam")"
-        if [[ -n "$kurulu" && ! "$surum" > "$kurulu" ]]; then
+        if [[ -n "$kurulu" ]] && ! surum_yeni "$surum" "$kurulu"; then
             echo "$ortam: kurulu sürüm $kurulu; atlandı"
         else
             ortamlar+=("$ortam")
@@ -233,7 +233,7 @@ son_surum() {    # bilgi dosyası (JSON)
             ;;
     esac
     etiket="$(jq -r '.tag_name // empty' "$1" 2> /dev/null || true)"
-    if [[ ! "${etiket#v}" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+    if ! surum_gecerli "${etiket#v}"; then
         echo "Son sürümün etiketi tanınmadı: ${etiket:-yok}."
         return 1
     fi
@@ -253,7 +253,7 @@ github_denetle() {    # zorla (1|0)
     denetim_yaz
     kurulu="$(kurulu_surum dirhem)"
     echo "yayımlanan son sürüm: $surum · kurulu: ${kurulu:-yok}"
-    if [[ -n "$kurulu" && ! "$surum" > "$kurulu" ]]; then
+    if [[ -n "$kurulu" ]] && ! surum_yeni "$surum" "$kurulu"; then
         bitir 0 guncel "$kurulu" "Kurulu sürüm güncel."
     fi
     if [[ "$zorla" != 1 && "$(head -n 1 "$durum_dizini/kurulamayan" 2> /dev/null || true)" == "$surum" ]]; then
