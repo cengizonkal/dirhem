@@ -535,7 +535,7 @@ impl<'a> Apply<'a> {
         Ok(())
     }
 
-    async fn link_of(
+    pub(super) async fn link_of(
         &self,
         tx: &mut PgConnection,
         kind: &str,

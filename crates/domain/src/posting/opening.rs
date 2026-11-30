@@ -16,6 +16,17 @@ pub struct OpeningBalance {
     pub amounts: Amounts,
 }
 
+/// Hesap planındaki bir hesabın açılış bakiyesi (müşavirin mizanından; aktarım dosyasının
+/// "Diğer bakiyeler" sayfası).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpeningAccount {
+    /// `accounts.id`.
+    pub account_id: Uuid,
+    /// Bakiyenin tarafı.
+    pub side: Side,
+    pub amounts: Amounts,
+}
+
 /// Geçiş günü bakiyeleri. Cari bakiyeler para birimi bazında, her açık kalem ayrı da
 /// verilebilir (`opening_items`): kalem sonradan tahsilatla bu değerle kapanır.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,6 +43,11 @@ pub struct OpeningBalances {
     pub cheques: Vec<OpeningBalance>,
     /// Açılış partileri, 153 (borç): `miktar × birim maliyet` (tahmini maliyet dahil).
     pub stock: Vec<OpeningBalance>,
+    /// Devam eden banka kredilerinin kalan anaparası, `loan.principal` (alacak). `id` kredinin
+    /// kimliğidir; satıra yazılmaz.
+    pub loans: Vec<OpeningBalance>,
+    /// Öteki bilanço hesapları.
+    pub accounts: Vec<OpeningAccount>,
 }
 
 /// Satırlar: her bakiye kendi hesabına; borç ve alacak farkı karşı hesaba (`opening.equity`,
@@ -81,6 +97,24 @@ impl Post for OpeningBalances {
                 balance.amounts,
                 None,
                 Some(balance.id),
+            )?;
+        }
+        for balance in &self.loans {
+            lines.push_signed(
+                AccountRef::Rule(RuleKey::LoanPrincipal),
+                Side::Credit,
+                balance.amounts,
+                None,
+                None,
+            )?;
+        }
+        for account in &self.accounts {
+            lines.push_signed(
+                AccountRef::Account(account.account_id),
+                account.side,
+                account.amounts,
+                None,
+                None,
             )?;
         }
         if lines.0.is_empty() {
@@ -210,6 +244,8 @@ mod tests {
             employees: Vec::new(),
             cheques: Vec::new(),
             stock: vec![balance(5, eur(dec!(588)))],
+            loans: Vec::new(),
+            accounts: Vec::new(),
         };
         let entry = opening.post().unwrap();
         assert_eq!(
@@ -257,6 +293,45 @@ mod tests {
         assert_eq!(entry.lines()[2].party_id(), Some(id(3)));
         assert_eq!(entry.lines()[3].party_id(), Some(id(4)));
         assert_eq!(entry.lines()[4].lot_id(), Some(id(5)));
+    }
+
+    #[test]
+    fn loans_and_other_accounts_take_their_sides() {
+        let vat = Uuid::from_u128(191);
+        let opening = OpeningBalances {
+            money: vec![balance(1, tl(dec!(1000)))],
+            cheques: vec![balance(6, tl(dec!(500)))],
+            loans: vec![balance(7, tl(dec!(800)))],
+            accounts: vec![OpeningAccount {
+                account_id: vat,
+                side: Side::Credit,
+                amounts: at50(tl(dec!(300))),
+            }],
+            ..OpeningBalances::default()
+        };
+        let entry = opening.post().unwrap();
+        let side_of = |account: AccountRef| {
+            entry
+                .lines()
+                .iter()
+                .find(|line| line.account() == account)
+                .map(|line| (line.debit_try().amount(), line.credit_try().amount()))
+                .unwrap()
+        };
+        assert_eq!(
+            side_of(AccountRef::Rule(RuleKey::ChequesReceived)),
+            (dec!(500), dec!(0))
+        );
+        assert_eq!(
+            side_of(AccountRef::Rule(RuleKey::LoanPrincipal)),
+            (dec!(0), dec!(800))
+        );
+        assert_eq!(side_of(AccountRef::Account(vat)), (dec!(0), dec!(300)));
+        // 1.000 + 500 borç; 800 + 300 alacak: açılış hesabı 400 alacak.
+        assert_eq!(
+            side_of(AccountRef::Rule(RuleKey::OpeningEquity)),
+            (dec!(0), dec!(400))
+        );
     }
 
     #[test]

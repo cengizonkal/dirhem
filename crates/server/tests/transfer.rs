@@ -200,6 +200,9 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
         ("Açılış: kasa ve banka", (4, 0, 0, 0)),
         ("Açılış: açık kalemler", (4, 0, 0, 0)),
         ("Açılış: stok", (5, 0, 0, 0)),
+        ("Açılış: çekler", (1, 0, 0, 0)),
+        ("Açılış: krediler", (1, 0, 0, 0)),
+        ("Açılış: diğer bakiyeler", (2, 0, 0, 0)),
     ]);
     assert_eq!(sections(&preview), expected);
     assert_eq!(preview.next_invoice_no.as_deref(), Some("KM-2026-00121"));
@@ -255,7 +258,7 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
     .unwrap();
     assert_eq!(cost, Some(dec!(1.4)));
     let codes: i64 = count(&db, "import_links").await;
-    assert_eq!(codes, 8, "4 cari, 2 personel, 2 demirbaş kodu");
+    assert_eq!(codes, 9, "4 cari, 2 personel, 2 demirbaş, 1 kredi");
 
     // Aynı dosya ikinci kez: hiçbir şey değişmez.
     let again = import(&admin, bytes).await;
@@ -378,7 +381,10 @@ async fn openings_are_written_from_the_file_and_compared_with_the_control_sheet(
     assert_eq!(found["Açılış: kasa ve banka"], (4, 0, 0, 0));
     assert_eq!(found["Açılış: açık kalemler"], (4, 0, 0, 0));
     assert_eq!(found["Açılış: stok"], (5, 0, 0, 0));
-    assert_eq!(opening_entries(&db).await, 3);
+    assert_eq!(found["Açılış: çekler"], (1, 0, 0, 0));
+    assert_eq!(found["Açılış: krediler"], (1, 0, 0, 0));
+    assert_eq!(found["Açılış: diğer bakiyeler"], (2, 0, 0, 0));
+    assert_eq!(opening_entries(&db).await, 5);
     // Kontrol sayfasındaki toplamların hepsi tutar.
     assert_eq!(report.controls.len(), 7);
     assert!(
@@ -446,7 +452,8 @@ async fn openings_are_written_from_the_file_and_compared_with_the_control_sheet(
     let again = import(&admin, bytes).await;
     assert_eq!(sections(&again)["Açılış: stok"], (0, 0, 5, 0));
     assert_eq!(sections(&again)["Açılış: açık kalemler"], (0, 0, 4, 0));
-    assert_eq!(opening_entries(&db).await, 3);
+    assert_eq!(sections(&again)["Açılış: krediler"], (0, 0, 1, 0));
+    assert_eq!(opening_entries(&db).await, 5);
     assert!(again.controls.iter().all(|c| c.ok), "{:?}", again.controls);
 }
 
@@ -463,8 +470,8 @@ async fn a_changed_opening_is_replaced_until_it_is_used(db: PgPool) {
     assert_eq!(sections(&report)["Açılış: stok"], (0, 5, 0, 0));
     assert_eq!(
         opening_entries(&db).await,
-        5,
-        "3 + ters kayıt + yeni açılış"
+        7,
+        "5 + ters kayıt + yeni açılış"
     );
     let pieces: i64 = sqlx::query_scalar(
         "SELECT sum(b.quantity) FROM lot_balances b JOIN lots l ON l.id = b.lot_id
@@ -508,5 +515,102 @@ async fn a_changed_opening_is_replaced_until_it_is_used(db: PgPool) {
     );
     let reply = admin.post_bytes("/api/v1/transfer/import", bytes).await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
-    assert_eq!(opening_entries(&db).await, 5);
+    assert_eq!(opening_entries(&db).await, 7);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cheques_loans_and_other_balances_open_and_keep_working(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    import(&admin, template::workbook(&sample()).unwrap()).await;
+
+    // Hesap bakiyeleri (TL): çek 101, kredi anaparası, 191 ve 360.
+    let balance = |code: &'static str| {
+        let db = db.clone();
+        async move {
+            let found: Option<rust_decimal::Decimal> = sqlx::query_scalar(
+                "SELECT sum(l.debit_try - l.credit_try) FROM journal_lines l
+                   JOIN accounts a ON a.id = l.account_id WHERE a.code = $1",
+            )
+            .bind(code)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            found.unwrap_or_default()
+        }
+    };
+    assert_eq!(balance("101").await, dec!(10000));
+    assert_eq!(balance("191").await, dec!(3250));
+    assert_eq!(balance("360").await, dec!(-4100));
+    let loan_account: String = sqlx::query_scalar(
+        "SELECT a.code FROM posting_rules r JOIN accounts a ON a.id = r.account_id
+          WHERE r.rule_key = 'loan.principal'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let principal: Option<rust_decimal::Decimal> = sqlx::query_scalar(
+        "SELECT sum(l.debit_try - l.credit_try) FROM journal_lines l
+           JOIN accounts a ON a.id = l.account_id WHERE a.code = $1",
+    )
+    .bind(&loan_account)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(principal, Some(dec!(-480000)), "12.000 EUR × 40");
+
+    // Kredi ekranı krediyi kalan anapara ve üç taksitle gösterir.
+    let loan_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM loans")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let loan: dirhem_api_types::Loan = admin.get(&format!("/api/v1/loans/{loan_id}")).await.json();
+    assert!(loan.disbursement.is_some());
+    assert_eq!(loan.installments.len(), 3);
+    assert_eq!(loan.remaining_principal, dec!(12000));
+
+    // Portföydeki çek bankada tahsil edilir.
+    let (cheque_id, bank_id): (uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "SELECT c.id, m.id FROM cheques c, money_accounts m WHERE m.name = 'Örnek Bank TL'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let reply = admin
+        .post(
+            &format!("/api/v1/cheques/{cheque_id}/collect"),
+            &serde_json::json!({ "date": "2027-01-15", "money_account_id": bank_id }),
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    assert_eq!(balance("101").await, dec!(0));
+
+    // Kredi değişti (ödeme yok): eski kullandırım iptal edilir, kredi kartı aynı kalır.
+    let mut corrected = sample();
+    corrected.loans[0].interest_rate = Some(dirhem_server::transfer::cells::Percent(dec!(7)));
+    let report = import(&admin, template::workbook(&corrected).unwrap()).await;
+    assert_eq!(sections(&report)["Açılış: krediler"], (0, 1, 0, 0));
+    assert_eq!(count(&db, "loans").await, 1);
+    let posted: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM loan_disbursements WHERE status = 'posted'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(posted, 1);
+    let principal: Option<rust_decimal::Decimal> = sqlx::query_scalar(
+        "SELECT sum(l.debit_try - l.credit_try) FROM journal_lines l
+           JOIN accounts a ON a.id = l.account_id WHERE a.code = $1",
+    )
+    .bind(&loan_account)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(principal, Some(dec!(-480000)));
+    // Tahsil edilen çek: çek sayfası aynı kaldığı için açılış değişmez, hata yok.
+    assert_eq!(sections(&report)["Açılış: çekler"], (0, 0, 1, 0));
 }

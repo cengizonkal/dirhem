@@ -68,10 +68,13 @@ async fn status(
          SELECT e.source_id, e.entry_date, e.description, sum(l.debit_try),
                 CASE WHEN bool_or(l.lot_id IS NOT NULL) THEN 'stock'
                      WHEN bool_or(l.party_id IS NOT NULL) THEN 'items'
-                     ELSE 'money' END,
+                     WHEN bool_or(m.is_money) THEN 'money'
+                     ELSE 'other' END,
                 (e.created_at AT TIME ZONE zone.tz)::date, u.display_name
            FROM journal_entries e
            JOIN journal_lines l ON l.entry_id = e.id
+           LEFT JOIN LATERAL (SELECT true AS is_money FROM money_accounts
+                               WHERE account_id = l.account_id LIMIT 1) m ON true
            JOIN users u ON u.id = e.created_by
           CROSS JOIN zone
           WHERE e.source_type = $1 AND e.reverses_id IS NULL
@@ -142,7 +145,8 @@ async fn status(
                         kind: match kind.as_str() {
                             "stock" => OpeningKind::Stock,
                             "items" => OpeningKind::Items,
-                            _ => OpeningKind::Money,
+                            "money" => OpeningKind::Money,
+                            _ => OpeningKind::Other,
                         },
                         date,
                         description,

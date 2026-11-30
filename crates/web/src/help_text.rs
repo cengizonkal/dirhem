@@ -3489,11 +3489,12 @@ static TRANSFER: Topic = Topic {
         "Aynı dosyayı yeniden seçerseniz kayıtlar ikinci kez eklenmez. Düzelttiğiniz dosya \
          yalnız farkı yazar.",
         "Dosyadaki boş hücre Dirhem'deki değeri silmez.",
-        "Açılış bakiyeleri, açık kalemler ve stok geçiş günü tarihli açılış kayıtlarıdır. Açılış \
-         sayfası bu kayıtları da gösterir.",
-        "Düzelttiğiniz dosya açık kalemleri ya da stoğu değiştirirse, Dirhem eski açılışı ters \
-         kayıtla geri alır ve yenisini yazar. Açık kaleme tahsilat girildiyse ya da partiden mal \
-         çıktıysa, o sayfanın açılışı değişmez.",
+        "Bakiyeler, açık kalemler, stok, çekler, krediler ve diğer bakiyeler geçiş günü tarihli \
+         açılış kayıtlarıdır. Çekler Çekler sayfasında, krediler Krediler sayfasında görünür.",
+        "Düzelttiğiniz dosya bir açılışı değiştirirse, Dirhem eski açılışı ters kayıtla geri alır \
+         ve yenisini yazar.",
+        "Açık kaleme tahsilat girildiyse, partiden mal çıktıysa, çek tahsil edildiyse ya da \
+         krediye ödeme girildiyse, o sayfanın açılışı değişmez. Düzeltmeyi Dirhem'de yapın.",
         "Başlığı * ile biten sütun zorunludur. Başlığın notu sütunu anlatır.",
         "Sayfa ve sütun adlarını değiştirmeyin. Sütunların sırası serbesttir.",
         "Sayfalar birbirine kodla bağlanır. Açık kalemler sayfası cariyi cari koduyla ya da \

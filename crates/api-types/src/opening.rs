@@ -122,6 +122,8 @@ pub enum OpeningKind {
     Items,
     /// Kasa ve banka bakiyeleri.
     Money,
+    /// Aktarım dosyasından: portföydeki çekler ya da öteki bilanço hesapları.
+    Other,
 }
 
 /// Yapılmış bir açılış: `GET /api/v1/opening`.

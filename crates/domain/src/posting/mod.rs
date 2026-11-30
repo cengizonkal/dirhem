@@ -39,7 +39,9 @@ pub use expense::{Expense, PayrollAccrual};
 pub use import::{ImportCost, ImportReceipt, LotShare};
 pub use inventory::{CountDifference, StockWriteOff};
 pub use loan::{LoanDisbursement, LoanRepayment};
-pub use opening::{BeforeOpening, OpeningBalance, OpeningBalances, SaleBeforeOpening};
+pub use opening::{
+    BeforeOpening, OpeningAccount, OpeningBalance, OpeningBalances, SaleBeforeOpening,
+};
 pub use period_end::{
     ClosingEntries, CostTransfer, ForeignBalance, FxRevaluation, ResultBalance, Revalued,
     YearEndClosing,

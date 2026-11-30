@@ -1,18 +1,21 @@
-//! Dosyanın açılışları: kasa ve banka bakiyeleri, açık kalemler ve stok. Her sayfanın açılışı
-//! geçiş günü tarihli tek bir fiştir; karşı hesap açılış hesabıdır (`opening.equity`).
+//! Dosyanın açılışları: kasa ve banka bakiyeleri, açık kalemler, stok, portföydeki çekler,
+//! devam eden krediler ve öteki bilanço hesapları. Her sayfanın açılışı geçiş günü tarihli tek
+//! bir fiştir (kredide kredi başına bir fiş); karşı hesap açılış hesabıdır (`opening.equity`).
 //!
 //! Yeniden yükleme: sayfanın satırlarının özeti (`fingerprint`) `transfer_openings`ta durur.
 //! Satırlar aynıysa hiçbir şey yazılmaz. Değiştiyse ve açılış Dirhem'de işlem görmediyse eski
-//! fiş ters kayıtla kapanır, eski açık kalemler silinir, eski partilerin stoğu sıfırlanır ve
-//! yenisi yazılır. İşlem görmüşse (açık kaleme tahsilat ya da ödeme eşlenmiş, partiden mal
-//! çıkmış) açılış değişmez: düzeltme Dirhem'de yapılır. Kasa ve banka bakiyesi her zaman
-//! değişebilir; sonraki hareketler yerinde kalır. Boş sayfa açılışa dokunmaz.
+//! fiş ters kayıtla kapanır, eski açık kalemler ve çekler silinir, eski partilerin stoğu
+//! sıfırlanır, eski kredi kullandırımı iptal edilir ve yenisi yazılır. İşlem görmüşse (açık
+//! kaleme tahsilat ya da ödeme eşlenmiş, partiden mal çıkmış, çek tahsil ya da ciro edilmiş,
+//! krediye ödeme girilmiş) açılış değişmez: düzeltme Dirhem'de yapılır. Kasa, banka ve öteki
+//! hesapların bakiyesi her zaman değişebilir; sonraki hareketler yerinde kalır. Boş sayfa
+//! açılışa dokunmaz.
 
 use std::collections::BTreeMap;
 
 use dirhem_api_types::{OpeningStockInput, OpeningStockLine, TransferControl};
 use dirhem_domain::amounts::{Amounts, DocumentRates};
-use dirhem_domain::posting::{OpeningBalance, OpeningBalances};
+use dirhem_domain::posting::{OpeningAccount, OpeningBalance, OpeningBalances, Post, Side};
 use dirhem_domain::{Currency, Money, format};
 use rust_decimal::{Decimal, RoundingStrategy};
 use sha2::{Digest, Sha256};
@@ -21,7 +24,9 @@ use time::Date;
 use uuid::Uuid;
 
 use super::apply::{Apply, section};
-use super::model::{ControlItem, Direction, Info, OpenItem, SheetRow, StockLine};
+use super::model::{
+    Cheque, ControlItem, Direction, Info, Loan, OpenItem, OtherBalance, SheetRow, StockLine,
+};
 use super::problems::At;
 use crate::error::ApiError;
 use crate::ledger;
@@ -29,6 +34,8 @@ use crate::old_program::fold;
 
 /// Fişlerin kaynağı: açılış sayfasındaki açılışlarla aynı.
 const SOURCE: &str = "opening";
+/// Kredinin açılış fişi kullandırımın kaynağıyla yazılır (`loans`).
+const DISBURSEMENT: &str = "loan_disbursement";
 
 /// Yazılan açılışların toplamları: Kontrol sayfasıyla karşılaştırılır.
 #[derive(Debug, Default)]
@@ -93,6 +100,9 @@ impl Apply<'_> {
         self.money_opening(tx, day, &mut totals).await?;
         self.items_opening(tx, day, &mut totals).await?;
         self.stock_opening(tx, day, &mut totals).await?;
+        self.cheques_opening(tx, day).await?;
+        self.loans_opening(tx, day).await?;
+        self.other_opening(tx, day).await?;
         let file = self.file;
         for cheque in &file.cheques {
             add(&mut totals.cheques, cheque.currency, cheque.amount.0);
@@ -660,6 +670,481 @@ impl Apply<'_> {
         )
         .await?;
         self.remember(tx, "stock", id, &print).await?;
+        self.sections.push(section);
+        Ok(())
+    }
+
+    // -------------------------------------------------------------------------
+    // Portföydeki çekler
+    // -------------------------------------------------------------------------
+
+    async fn cheques_opening(&mut self, tx: &mut PgConnection, day: Date) -> Result<(), ApiError> {
+        let file = self.file;
+        let rows = &file.cheques;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let print = fingerprint(
+            day,
+            rows.iter().map(|cheque| {
+                format!(
+                    "{}|{}|{}|{}|{}|{}|{}",
+                    fold(&cheque.party),
+                    fold(&cheque.bank),
+                    cheque.cheque_no.trim(),
+                    cheque.drawer.as_deref().unwrap_or_default(),
+                    cheque.due_date,
+                    cheque.currency.code(),
+                    cheque.amount.0.normalize()
+                )
+            }),
+        );
+        let mut section = section("Açılış: çekler");
+        let old = match self.plan(tx, "cheques", &print).await? {
+            Plan::Same => {
+                section.unchanged = rows.len() as u32;
+                self.sections.push(section);
+                return Ok(());
+            }
+            Plan::Write { old } => old,
+        };
+        if let Some(old) = old {
+            let touched: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM cheques c WHERE c.opening_id = $1
+                                   AND (c.status <> 'portfolio'
+                                        OR EXISTS (SELECT 1 FROM payments p WHERE p.cheque_id = c.id)))",
+            )
+            .bind(old)
+            .fetch_one(&mut *tx)
+            .await?;
+            if touched {
+                self.problems.error(
+                    At::sheet(Cheque::TITLE),
+                    "Çekler değişti, ama aktarılan çeklerden en az biri Dirhem'de tahsil ya da \
+                     ciro edildi. Çekler dosyayla değişmez. Düzeltmeyi Dirhem'de yapın ve bu \
+                     sayfayı eski haline getirin.",
+                );
+                return Ok(());
+            }
+        }
+        let Some(eur) = self.day_rate(tx, day, Currency::Eur, Cheque::TITLE).await? else {
+            return Ok(());
+        };
+        if let Some(old) = old {
+            self.reverse(tx, old, "çekler").await?;
+            sqlx::query("DELETE FROM cheques WHERE opening_id = $1")
+                .bind(old)
+                .execute(&mut *tx)
+                .await?;
+            section.updated = rows.len() as u32;
+        } else {
+            section.added = rows.len() as u32;
+        }
+        let id = Uuid::now_v7();
+        let mut balances = OpeningBalances::default();
+        for cheque in rows {
+            let Some(party) = self.party(&cheque.party) else {
+                continue;
+            };
+            self.ensure_role(tx, party, true).await?;
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM cheques WHERE bank_name = $1 AND cheque_no = $2)",
+            )
+            .bind(cheque.bank.trim())
+            .bind(cheque.cheque_no.trim())
+            .fetch_one(&mut *tx)
+            .await?;
+            if exists {
+                self.problems.error(
+                    At::cell(Cheque::TITLE, cheque.row, "Çek no").with_value(&cheque.cheque_no),
+                    "Bu bankanın bu numaralı çeki Dirhem'de var. Satırı silin.",
+                );
+                continue;
+            }
+            let Some(rate) = self
+                .day_rate(tx, day, cheque.currency, Cheque::TITLE)
+                .await?
+            else {
+                return Ok(());
+            };
+            let value = amounts(cheque.currency, cheque.amount.0, rate, eur)?;
+            let cheque_id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO cheques (id, party_id, cheque_no, bank_name, drawer, due_date, currency,
+                                      amount, status, status_date, notes, created_by, value_try,
+                                      value_eur, opening_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'portfolio', $9, $10, $11, $12, $13, $14)",
+            )
+            .bind(cheque_id)
+            .bind(party)
+            .bind(cheque.cheque_no.trim())
+            .bind(cheque.bank.trim())
+            .bind(crate::input::optional(cheque.drawer.clone()))
+            .bind(cheque.due_date)
+            .bind(cheque.currency.code())
+            .bind(cheque.amount.0)
+            .bind(day)
+            .bind("Aktarım dosyasından: geçiş günü portföyde.")
+            .bind(self.user.id)
+            .bind(value.try_amount.amount())
+            .bind(value.eur_amount.amount())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            balances.cheques.push(OpeningBalance {
+                id: cheque_id,
+                amounts: value,
+            });
+        }
+        if balances.cheques.is_empty() {
+            return Ok(());
+        }
+        let description = format!(
+            "Aktarım dosyası: portföydeki {} çek ({})",
+            balances.cheques.len(),
+            format::date(day)
+        );
+        crate::opening::write_opening(tx, self.user, id, day, &description, &balances).await?;
+        self.remember(tx, "cheques", id, &print).await?;
+        self.sections.push(section);
+        Ok(())
+    }
+
+    // -------------------------------------------------------------------------
+    // Krediler
+    // -------------------------------------------------------------------------
+
+    /// Devam eden kredi: kredi kartı kalan anaparayla ve kalan taksitlerle açılır, kullandırımı
+    /// geçiş günü tarihlidir; fişi kredinin anapara hesabı alacak, açılış hesabı borçtur (para
+    /// kasa ve banka açılış bakiyesindedir). Fiş kullandırımın kaynağıyla yazılır: kredi
+    /// ekranındaki iptal ve ödemeler bugünkü gibi çalışır.
+    async fn loans_opening(&mut self, tx: &mut PgConnection, day: Date) -> Result<(), ApiError> {
+        let file = self.file;
+        let rows = &file.loans;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let print = fingerprint(
+            day,
+            rows.iter()
+                .map(|loan| {
+                    format!(
+                        "{}|{}|{}|{}|{}|{}|{}|{:?}|{}",
+                        fold(&loan.name),
+                        fold(&loan.lender),
+                        loan.reference.as_deref().unwrap_or_default(),
+                        fold(&loan.account),
+                        loan.currency.code(),
+                        loan.principal.0.normalize(),
+                        loan.remaining.0.normalize(),
+                        loan.interest_rate.map(|r| r.0.normalize()),
+                        loan.disbursed_on
+                    )
+                })
+                .chain(file.installments.iter().map(|installment| {
+                    format!(
+                        "{}|{}|{}|{}|{:?}",
+                        fold(&installment.loan),
+                        installment.due_date,
+                        installment.principal.0.normalize(),
+                        installment.interest.0.normalize(),
+                        installment.charges.map(|c| c.0.normalize())
+                    )
+                })),
+        );
+        let mut section = section("Açılış: krediler");
+        let old = match self.plan(tx, "loans", &print).await? {
+            Plan::Same => {
+                section.unchanged = rows.len() as u32;
+                self.sections.push(section);
+                return Ok(());
+            }
+            Plan::Write { old } => old,
+        };
+        if let Some(old) = old {
+            let touched: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM loan_payments p
+                                  JOIN loan_disbursements d ON d.loan_id = p.loan_id
+                                 WHERE d.opening_id = $1 AND p.status = 'posted')",
+            )
+            .bind(old)
+            .fetch_one(&mut *tx)
+            .await?;
+            if touched {
+                self.problems.error(
+                    At::sheet(Loan::TITLE),
+                    "Krediler değişti, ama aktarılan kredilerden en az birine Dirhem'de ödeme \
+                     girildi. Krediler dosyayla değişmez. Düzeltmeyi Dirhem'in Krediler \
+                     ekranında yapın ve bu sayfayı eski haline getirin.",
+                );
+                return Ok(());
+            }
+        }
+        let Some(eur) = self.day_rate(tx, day, Currency::Eur, Loan::TITLE).await? else {
+            return Ok(());
+        };
+        if let Some(old) = old {
+            let disbursements: Vec<(Uuid, Uuid)> = sqlx::query_as(
+                "SELECT id, loan_id FROM loan_disbursements
+                  WHERE opening_id = $1 AND status = 'posted'",
+            )
+            .bind(old)
+            .fetch_all(&mut *tx)
+            .await?;
+            for (disbursement, _) in &disbursements {
+                ledger::reverse_source(
+                    tx,
+                    self.user,
+                    DISBURSEMENT,
+                    *disbursement,
+                    "Aktarım dosyası: krediler değişti, eski açılış geri alındı",
+                )
+                .await?;
+                sqlx::query(
+                    "UPDATE loan_disbursements
+                        SET status = 'cancelled', cancelled_at = now(), cancelled_by = $2,
+                            cancel_reason = 'Aktarım dosyası değişti.'
+                      WHERE id = $1",
+                )
+                .bind(disbursement)
+                .bind(self.user.id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            section.updated = rows.len() as u32;
+        } else {
+            section.added = rows.len() as u32;
+        }
+        let batch = Uuid::now_v7();
+        for loan in rows {
+            let Some(&(account_id, _)) = self.money_accounts.get(&fold(&loan.account)) else {
+                continue;
+            };
+            let Some(rate) = self.day_rate(tx, day, loan.currency, Loan::TITLE).await? else {
+                return Ok(());
+            };
+            let key = fold(&loan.name);
+            let mut loan_id = None;
+            if let Some(found) = self.link_of(tx, "loan", &key).await? {
+                let exists: bool =
+                    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loans WHERE id = $1)")
+                        .bind(found)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if exists {
+                    loan_id = Some(found);
+                }
+            }
+            let notes = format!(
+                "Aktarım dosyasından: ilk anapara {} {}, geçiş günü ({}) kalan anapara {} {}.",
+                format::decimal(loan.principal.0, 2),
+                loan.currency.code(),
+                format::date(day),
+                format::decimal(loan.remaining.0, 2),
+                loan.currency.code()
+            );
+            let id = match loan_id {
+                Some(id) => {
+                    sqlx::query(
+                        "UPDATE loans SET name = $2, reference = $3, lender_name = $4,
+                                money_account_id = $5, currency = $6, principal = $7,
+                                disbursement_fee = 0, interest_rate = $8, disbursed_on = $9,
+                                notes = $10
+                          WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(loan.name.trim())
+                    .bind(crate::input::optional(loan.reference.clone()))
+                    .bind(loan.lender.trim())
+                    .bind(account_id)
+                    .bind(loan.currency.code())
+                    .bind(loan.remaining.0)
+                    .bind(loan.interest_rate.map(|r| r.0))
+                    .bind(loan.disbursed_on)
+                    .bind(&notes)
+                    .execute(&mut *tx)
+                    .await?;
+                    sqlx::query("DELETE FROM loan_installments WHERE loan_id = $1")
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
+                    id
+                }
+                None => {
+                    let id = Uuid::now_v7();
+                    sqlx::query(
+                        "INSERT INTO loans (id, name, reference, lender_name, money_account_id,
+                                            currency, principal, disbursement_fee, interest_rate,
+                                            disbursed_on, notes, created_by)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11)",
+                    )
+                    .bind(id)
+                    .bind(loan.name.trim())
+                    .bind(crate::input::optional(loan.reference.clone()))
+                    .bind(loan.lender.trim())
+                    .bind(account_id)
+                    .bind(loan.currency.code())
+                    .bind(loan.remaining.0)
+                    .bind(loan.interest_rate.map(|r| r.0))
+                    .bind(loan.disbursed_on)
+                    .bind(&notes)
+                    .bind(self.user.id)
+                    .execute(&mut *tx)
+                    .await?;
+                    Self::link(tx, "loan", &key, id).await?;
+                    id
+                }
+            };
+            let mut plan: Vec<_> = file
+                .installments
+                .iter()
+                .filter(|installment| fold(&installment.loan) == key)
+                .collect();
+            plan.sort_by_key(|installment| installment.due_date);
+            for (index, installment) in plan.iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO loan_installments (id, loan_id, seq, due_date, principal, interest,
+                                                    charges)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(id)
+                .bind(i32::try_from(index + 1).unwrap_or(i32::MAX))
+                .bind(installment.due_date)
+                .bind(installment.principal.0)
+                .bind(installment.interest.0)
+                .bind(installment.charges.map_or(Decimal::ZERO, |c| c.0))
+                .execute(&mut *tx)
+                .await?;
+            }
+            let value = amounts(loan.currency, loan.remaining.0, rate, eur)?;
+            let disbursement = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO loan_disbursements (id, loan_id, disbursed_on, money_account_id,
+                                                 currency, principal, fee, rate_try, eur_rate_try,
+                                                 principal_try, principal_eur, created_by,
+                                                 opening_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(disbursement)
+            .bind(id)
+            .bind(day)
+            .bind(account_id)
+            .bind(loan.currency.code())
+            .bind(loan.remaining.0)
+            .bind(rate)
+            .bind(eur)
+            .bind(value.try_amount.amount())
+            .bind(value.eur_amount.amount())
+            .bind(self.user.id)
+            .bind(batch)
+            .execute(&mut *tx)
+            .await?;
+            let entry = OpeningBalances {
+                loans: vec![OpeningBalance { id, amounts: value }],
+                ..OpeningBalances::default()
+            }
+            .post()
+            .map_err(internal)?;
+            let description = format!(
+                "Aktarım dosyası: kredi açılışı {} · kalan anapara {} {}",
+                loan.name,
+                format::decimal(loan.remaining.0, 2),
+                loan.currency.code()
+            );
+            ledger::write(
+                tx,
+                self.user,
+                ledger::Header {
+                    date: day,
+                    description: &description,
+                    source_type: DISBURSEMENT,
+                    source_id: disbursement,
+                },
+                &entry,
+            )
+            .await?;
+        }
+        self.remember(tx, "loans", batch, &print).await?;
+        self.sections.push(section);
+        Ok(())
+    }
+
+    // -------------------------------------------------------------------------
+    // Diğer bakiyeler
+    // -------------------------------------------------------------------------
+
+    async fn other_opening(&mut self, tx: &mut PgConnection, day: Date) -> Result<(), ApiError> {
+        let file = self.file;
+        let rows = &file.other_balances;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let print = fingerprint(
+            day,
+            rows.iter().map(|balance| {
+                format!(
+                    "{}|{:?}|{:?}|{}",
+                    balance.account.trim(),
+                    balance.debit.map(|a| a.0.normalize()),
+                    balance.credit.map(|a| a.0.normalize()),
+                    balance.currency.unwrap_or(Currency::Try).code()
+                )
+            }),
+        );
+        let mut section = section("Açılış: diğer bakiyeler");
+        let old = match self.plan(tx, "other", &print).await? {
+            Plan::Same => {
+                section.unchanged = rows.len() as u32;
+                self.sections.push(section);
+                return Ok(());
+            }
+            Plan::Write { old } => old,
+        };
+        let Some(eur) = self
+            .day_rate(tx, day, Currency::Eur, OtherBalance::TITLE)
+            .await?
+        else {
+            return Ok(());
+        };
+        let mut balances = OpeningBalances::default();
+        for balance in rows {
+            let account_id: Option<Uuid> =
+                sqlx::query_scalar("SELECT id FROM accounts WHERE code = $1")
+                    .bind(balance.account.trim())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            let Some(account_id) = account_id else {
+                continue;
+            };
+            let currency = balance.currency.unwrap_or(Currency::Try);
+            let Some(rate) = self
+                .day_rate(tx, day, currency, OtherBalance::TITLE)
+                .await?
+            else {
+                return Ok(());
+            };
+            let (side, amount) = match (balance.debit, balance.credit) {
+                (Some(debit), _) if !debit.0.is_zero() => (Side::Debit, debit.0),
+                (_, Some(credit)) => (Side::Credit, credit.0),
+                _ => continue,
+            };
+            balances.accounts.push(OpeningAccount {
+                account_id,
+                side,
+                amounts: amounts(currency, amount, rate, eur)?,
+            });
+        }
+        if let Some(old) = old {
+            self.reverse(tx, old, "diğer bakiyeler").await?;
+            section.updated = rows.len() as u32;
+        } else {
+            section.added = rows.len() as u32;
+        }
+        let id = Uuid::now_v7();
+        let description = format!("Aktarım dosyası: diğer bakiyeler ({})", format::date(day));
+        crate::opening::write_opening(tx, self.user, id, day, &description, &balances).await?;
+        self.remember(tx, "other", id, &print).await?;
         self.sections.push(section);
         Ok(())
     }

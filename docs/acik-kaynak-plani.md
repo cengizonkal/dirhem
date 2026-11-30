@@ -150,7 +150,7 @@ Ayrıntılı plan: [aktarim-dosyasi.md](aktarim-dosyasi.md) (30.11.2026). Tek Ex
 - [x] 7.1 Şablon, örnek dosya ve okuyucu: dosya yüklenir, satır hataları gösterilir (yazma yok). (30.11.2026, `/aktarim`)
 - [x] 7.2 Kartlar, geçmiş faturalar, numara devri, Kurlar sayfası (30.11.2026). Eski program yedeği kendi sayfasında kaldı (bkz. aktarim-dosyasi.md, Durum).
 - [x] 7.3 Açılış: kasa/banka bakiyesi, açık kalemler, stok; yeniden yüklemede değiştirme; Kontrol sayfası. (30.11.2026)
-- [ ] 7.4 Yeni açılışlar: çek, kredi, diğer bakiyeler.
+- [x] 7.4 Yeni açılışlar: çek, kredi, diğer bakiyeler. (30.11.2026)
 - [ ] 7.5 Geçmiş satışlar ve giderler.
 - [ ] 7.6 Sihirbaz `/aktarim`, hataları işaretli dosya, yardım, e2e.
 - [ ] 7.7 "Tüm verimi indir" aynı biçimde (10.4 ile ortak).

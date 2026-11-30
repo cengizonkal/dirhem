@@ -13,3 +13,7 @@ CREATE TABLE transfer_openings (
 -- Açık kalemin yazıldığı açılış (aktarım dosyasından gelenlerde dolu).
 ALTER TABLE opening_items ADD COLUMN source_id uuid;
 CREATE INDEX opening_items_source_idx ON opening_items (source_id) WHERE source_id IS NOT NULL;
+
+-- Aktarım dosyasından açılan portföy çeki ve kredi kullandırımı: hangi açılışla yazıldı.
+ALTER TABLE cheques ADD COLUMN opening_id uuid;
+ALTER TABLE loan_disbursements ADD COLUMN opening_id uuid;
