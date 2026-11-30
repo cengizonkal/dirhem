@@ -11,6 +11,7 @@ pub mod cheques;
 pub mod config;
 pub mod dashboard;
 pub mod delivery;
+pub mod erase;
 pub mod error;
 pub mod expenses;
 pub mod fixed_assets;
@@ -167,6 +168,7 @@ pub fn app(state: AppState) -> Router {
         .merge(recurring_expenses::protected_routes())
         .merge(update::protected_routes())
         .merge(backup::protected_routes())
+        .merge(erase::protected_routes())
         .merge(old_program::protected_routes())
         .merge(transfer::protected_routes())
         .route_layer(middleware::from_fn_with_state(

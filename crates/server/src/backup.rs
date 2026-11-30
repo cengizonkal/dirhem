@@ -98,7 +98,7 @@ async fn download(
 
 /// `pg_dump --format=custom` çıktısı. Bağlantı adresi `--dbname` ile verilir (libpq adresi
 /// okur); parola sorulmaz.
-async fn dump(url: &str) -> Result<Vec<u8>, ApiError> {
+pub(crate) async fn dump(url: &str) -> Result<Vec<u8>, ApiError> {
     let run = Command::new("pg_dump")
         .arg("--format=custom")
         .arg("--no-password")

@@ -137,6 +137,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["acilis"] => &OPENING,
         ["guncelleme"] => &UPDATE,
         ["yedek"] => &BACKUP,
+        ["verileri-sil"] => &ERASE,
         ["baski-denemesi"] => &PRINT_TRIAL,
         _ => return None,
     })
@@ -3874,6 +3875,51 @@ static BACKUP: Topic = Topic {
     ],
     related: &[
         ("Güncelleme", "/guncelleme"),
+        ("Değişiklik geçmişi", "/gecmis"),
+    ],
+};
+
+static ERASE: Topic = Topic {
+    title: "Verileri sil",
+    about: "Bu sayfa Dirhem'deki bütün kayıtları siler. Kullanıcılar ve firma ayarları kalır. \
+            Dirhem silmeden hemen önce yedek alır. Sonra aktarım dosyasıyla baştan başlayabilirsiniz.",
+    steps: &[
+        "\"Silinecek kayıtlar\" listesine bakın.",
+        "\"Yedeği indir\"e basın. Tarayıcı dosyayı kaydeder.",
+        "Dosyayı USB belleğe kopyalayın.",
+        "Kutuya \"sil\" yazın.",
+        "Parolanızı yazın.",
+        "\"Bütün verileri sil\"e basın. Dirhem yedek alır ve kayıtları siler.",
+        "Kayıtları yeniden yüklemek için, \"Aktarıma git\"e basın.",
+    ],
+    terms: &[
+        (
+            "Silinecek kayıtlar",
+            "Cariler, ürünler, faturalar, tahsilat ve ödemeler, stok, krediler ve demirbaşlar. \
+             Açılış, belge ekleri ve değişiklik geçmişi de silinir. Fatura numaraları baştan başlar.",
+        ),
+        (
+            "Kalanlar",
+            "Kullanıcılar ve roller, firma ayarları ve logo, baskı hizası, gider kategorileri ve \
+             kurlar.",
+        ),
+        (
+            "Silmeden önceki yedek",
+            "Dirhem silmeden hemen önce bütün kayıtların yedeğini alır. Yedeğin adı \
+             \"dirhem-silmeden-once-\" ile başlar. Dirhem son 10 yedeği cihazda saklar.",
+        ),
+    ],
+    notes: &[
+        "Dikkat: Silmeden önce yedeği indirin. Bu sayfa silinen kayıtları geri getirmez.",
+        "Yedeğe geri dönmek için, destek veren kişiye haber verin.",
+        "Dirhem yedek alamazsa, hiçbir kaydı silmez.",
+        "Değişiklik geçmişinde yalnız silme kaydı kalır. Bu kayıt silen kişiyi ve yedeğin adını \
+         gösterir.",
+        "Bu sayfayı \"Firma ayarları\" ve \"Kullanıcı ve rol yönetimi\" izni olanlar kullanır.",
+    ],
+    related: &[
+        ("Yedek", "/yedek"),
+        ("Aktarım", "/aktarim"),
         ("Değişiklik geçmişi", "/gecmis"),
     ],
 };

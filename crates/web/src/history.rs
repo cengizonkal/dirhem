@@ -75,6 +75,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("revalue", "Kur değerlemesi"),
     ("disburse", "Kredi kullandırımı"),
     ("repay", "Kredi ödemesi"),
+    ("erase", "Bütün verileri silme"),
 ];
 
 /// API alan adlarının Türkçe etiketleri, kayıt türüne göre.

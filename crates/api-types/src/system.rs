@@ -60,3 +60,61 @@ pub enum UpdateSource {
     /// Pi'de komutla ya da geliştirme makinesinden.
     Manual,
 }
+
+/// `GET /api/v1/system/erase`: "Verileri sil" sayfasında silinecek kayıtların sayıları.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EraseSummary {
+    /// Kayıt türü ve sayısı ("Cariler", 25); yalnızca kaydı olan türler.
+    pub counts: Vec<EraseCount>,
+    /// Bu kurulumda silmeden önce yedek alınabiliyor mu. Alınamıyorsa silme reddedilir.
+    pub can_back_up: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EraseCount {
+    pub label: String,
+    pub count: i64,
+}
+
+/// `POST /api/v1/system/erase` isteği. `confirm` onay sözcüğüdür (`sil`, bkz.
+/// [`is_erase_confirmation`]); `password` isteği gönderen kullanıcının parolası.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EraseInput {
+    pub confirm: String,
+    pub password: String,
+}
+
+/// `POST /api/v1/system/erase` cevabı.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EraseResult {
+    /// Silmeden hemen önce alınan yedeğin dosya adı (`dirhem-silmeden-once-….dump`).
+    pub backup_file: String,
+}
+
+/// Silme onayı: "sil", büyük/küçük harf ve Türkçe i/ı/İ/I farkı gözetilmeden.
+pub fn is_erase_confirmation(text: &str) -> bool {
+    let folded: String = text
+        .trim()
+        .chars()
+        .flat_map(char::to_lowercase)
+        // "İ" küçülünce "i" ve üstteki nokta olur.
+        .filter(|c| *c != '\u{307}')
+        .map(|c| if c == 'ı' { 'i' } else { c })
+        .collect();
+    folded == "sil"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_erase_confirmation;
+
+    #[test]
+    fn the_erase_confirmation_is_sil_in_any_case() {
+        for text in ["sil", "SİL", "SIL", "Sil", "sıl", " sil "] {
+            assert!(is_erase_confirmation(text), "{text}");
+        }
+        for text in ["", "si", "sill", "evet", "s i l"] {
+            assert!(!is_erase_confirmation(text), "{text}");
+        }
+    }
+}

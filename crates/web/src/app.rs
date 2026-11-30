@@ -11,6 +11,7 @@ use crate::cash_page::AccountMovementsPage;
 use crate::cheques_page::ChequesPage;
 use crate::delivery_pages::{DeliveriesPage, PickingPage};
 use crate::dues_page::DuesPage;
+use crate::erase_page::ErasePage;
 use crate::expenses_page::{ExpensePage, ExpensesPage};
 use crate::fixed_assets_page::{FixedAssetPage, FixedAssetsPage};
 use crate::history::AuditFeed;
@@ -226,6 +227,7 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("acilis") view=|| view! { <Guard permission=Permission::SettingsEdit><OpeningPage /></Guard> } />
                                     <Route path=path!("guncelleme") view=|| view! { <Guard permission=Permission::SettingsEdit><UpdatePage /></Guard> } />
                                     <Route path=path!("yedek") view=|| view! { <Guard permission=Permission::SettingsEdit><BackupPage /></Guard> } />
+                                    <Route path=path!("verileri-sil") view=|| view! { <Guard permission=Permission::SettingsEdit><ErasePage /></Guard> } />
                                     <Route path=path!("baski-denemesi") view=PrintTrial />
                                     <Route path=path!("*any") view=NotFound />
                                 </ParentRoute>

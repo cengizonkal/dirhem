@@ -39,7 +39,7 @@ Komutlar geliştirme bilgisayarında, depo kökünde çalıştırılır. Pi'ye `
    - tahsilat gir; alış ve ithalat dosyası aç;
    - bir faturayı iptal edip yeniden kes;
    - ay sonu KDV dökümüne bak.
-10. **Sıfırla ve tekrarla** (ikinci prova):
+10. **Sıfırla ve tekrarla** (ikinci prova). 30.11.2026'dan beri arayüzden: "Ayarlar → Verileri sil" bütün kayıtları siler; kullanıcılar, firma ayarları, baskı hizası, gider kategorileri ve kurlar kalır. Dirhem silmeden önce yedek alır (`/var/lib/dirhem/files/silme-oncesi/dirhem-silmeden-once-….dump`, son 10 tanesi saklanır; gece yedeğinin `files.tar.gz`'sine de girer). Geri dönmek için bu dosya `pg_restore` ile yüklenir. Eski yol:
     ```sh
     ssh dirhem.local 'sudo systemctl stop dirhem-test && sudo -u postgres dropdb dirhem_test'
     deploy/setup-pi.sh            # boş test veritabanını yeniden açar

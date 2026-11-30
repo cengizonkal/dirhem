@@ -154,6 +154,7 @@ const GROUPS: &[Group] = &[
             guarded("Açılış (geçiş günü)", "/acilis", Permission::SettingsEdit),
             guarded("Güncelleme", "/guncelleme", Permission::SettingsEdit),
             guarded("Yedek", "/yedek", Permission::SettingsEdit),
+            guarded("Verileri sil", "/verileri-sil", Permission::SettingsEdit),
             link("Baskı denemesi", "/baski-denemesi"),
         ],
     },
