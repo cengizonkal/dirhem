@@ -132,6 +132,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["kullanicilar", _] => &USER_FORM,
         ["roller"] => &ROLES,
         ["gecmis"] => &AUDIT,
+        ["aktarim"] => &TRANSFER,
         ["eski-program"] => &OLD_PROGRAM,
         ["acilis"] => &OPENING,
         ["guncelleme"] => &UPDATE,
@@ -3426,6 +3427,58 @@ static AUDIT: Topic = Topic {
         "Bu sayfayı yalnız \"Değişiklik geçmişini görme\" izni olanlar görür.",
     ],
     related: &[("Kullanıcılar", "/kullanicilar")],
+};
+
+static TRANSFER: Topic = Topic {
+    title: "Aktarım",
+    about: "Bu sayfa eski programdaki veriyi tek bir Excel dosyasıyla Dirhem'e taşır. Dosyada \
+            kartlar, açılış bakiyeleri, açık kalemler, stok ve geçmiş belgeler vardır. Dirhem \
+            dosyayı denetler ve hataları sayfa, satır ve sütunla gösterir.",
+    steps: &[
+        "\"Boş şablonu indir\"e basın. Tarayıcı Excel dosyasını kaydeder.",
+        "Dosyayı Excel'de açın. Önce \"Açıklama\" sayfasını okuyun.",
+        "Bilgi sayfasına geçiş gününü yazın.",
+        "Eski programdaki veriyi sayfalara yazın. Boş bıraktığınız sayfa atlanır.",
+        "\"Dosya seç\"e basın. Sonra doldurduğunuz dosyayı seçin.",
+        "\"Hatalar\" listesindeki her hatayı dosyada düzeltin. Sonra dosyayı yeniden seçin.",
+        "\"Uyarılar\" listesindeki kayıtları kontrol edin.",
+    ],
+    terms: &[
+        (
+            "Boş şablonu indir",
+            "Dirhem'in aktarım dosyasını boş olarak verir. Her sayfa bir kayıt türüdür.",
+        ),
+        (
+            "Örnek dosyayı indir",
+            "Sahte bir firmanın verisiyle dolu dosyayı verir. Bir sayfanın nasıl doldurulduğunu \
+             görmek için açın.",
+        ),
+        (
+            "Dosya seç",
+            "Dirhem dosyayı okur ve denetler. Dosya seçmek hiçbir şey yazmaz.",
+        ),
+        (
+            "Hatalar",
+            "Bu satırlar aktarılamaz. Her hatanın yeri sayfa, satır ve sütundur. Altındaki cümle \
+             ne yapılacağını söyler.",
+        ),
+        (
+            "Uyarılar",
+            "Uyarı aktarımı durdurmaz. Kaydın doğru olduğunu kontrol edin.",
+        ),
+    ],
+    notes: &[
+        "Başlığı * ile biten sütun zorunludur. Başlığın notu sütunu anlatır.",
+        "Sayfa ve sütun adlarını değiştirmeyin. Sütunların sırası serbesttir.",
+        "Sayfalar birbirine kodla bağlanır. Açık kalemler sayfası cariyi cari koduyla ya da \
+         unvanıyla söyler. Stok sayfası ürünü ürün koduyla söyler.",
+        "Tarihi gg.aa.yyyy biçiminde yazın. Ondalık için virgül kullanın. Örnek: 1.250,50.",
+        "Bu sayfayı yalnız \"Firma ayarları\" izni olanlar kullanabilir.",
+    ],
+    related: &[
+        ("Açılış (geçiş günü)", "/acilis"),
+        ("Eski programdan aktarım", "/eski-program"),
+    ],
 };
 
 static OLD_PROGRAM: Topic = Topic {

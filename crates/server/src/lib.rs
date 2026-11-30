@@ -46,6 +46,7 @@ pub mod settings;
 pub mod setup;
 pub mod stock;
 pub mod stock_ops;
+pub mod transfer;
 pub mod update;
 pub mod users;
 pub mod weekly;
@@ -167,6 +168,7 @@ pub fn app(state: AppState) -> Router {
         .merge(update::protected_routes())
         .merge(backup::protected_routes())
         .merge(old_program::protected_routes())
+        .merge(transfer::protected_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,

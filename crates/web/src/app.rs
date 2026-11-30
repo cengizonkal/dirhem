@@ -45,6 +45,7 @@ use crate::stock_ops_pages::{
     PendingSales, StockCountPage, StockCounts, StockIssueNew, StockIssues,
 };
 use crate::stock_page::StockPage;
+use crate::transfer_page::TransferPage;
 use crate::ui::{Guard, ToastView, Toasts, Unsaved};
 use crate::update_page::UpdatePage;
 use crate::users::{Roles, UserPage, Users};
@@ -220,6 +221,7 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("matbu") view=FormsPage />
                                     <Route path=path!("musavir-paketi") view=|| view! { <Guard permission=Permission::CostView><AccountantPackagePage /></Guard> } />
                                     <Route path=path!("donem-sonu") view=PeriodEndPage />
+                                    <Route path=path!("aktarim") view=|| view! { <Guard permission=Permission::SettingsEdit><TransferPage /></Guard> } />
                                     <Route path=path!("eski-program") view=|| view! { <Guard permission=Permission::SettingsEdit><OldProgramPage /></Guard> } />
                                     <Route path=path!("acilis") view=|| view! { <Guard permission=Permission::SettingsEdit><OpeningPage /></Guard> } />
                                     <Route path=path!("guncelleme") view=|| view! { <Guard permission=Permission::SettingsEdit><UpdatePage /></Guard> } />

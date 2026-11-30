@@ -329,6 +329,7 @@ mod tests {
         "/matbu",
         "/musavir-paketi",
         "/donem-sonu",
+        "/aktarim",
         "/eski-program",
         "/acilis",
         "/guncelleme",

@@ -54,6 +54,7 @@ mod shell;
 mod stock_entry_page;
 mod stock_ops_pages;
 mod stock_page;
+mod transfer_page;
 mod ui;
 mod update_page;
 mod users;

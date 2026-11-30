@@ -145,6 +145,7 @@ const GROUPS: &[Group] = &[
             guarded("Kullanıcılar", "/kullanicilar", Permission::UserManage),
             guarded("Roller ve izinler", "/roller", Permission::UserManage),
             guarded("Değişiklik geçmişi", "/gecmis", Permission::AuditView),
+            guarded("Aktarım", "/aktarim", Permission::SettingsEdit),
             guarded(
                 "Eski programdan aktarım",
                 "/eski-program",

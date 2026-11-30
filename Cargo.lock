@@ -1027,6 +1027,7 @@ dependencies = [
  "argon2",
  "axum",
  "axum-extra",
+ "calamine",
  "dirhem-api-types",
  "dirhem-domain",
  "dirhem-print",

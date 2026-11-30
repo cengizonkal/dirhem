@@ -1,0 +1,70 @@
+// Aktarım dosyası (`/aktarim`): şablonun ve örnek dosyanın indirilmesi, dosyanın denetlenmesi.
+// Örnek dosya sahte bir firmanın verisidir (server/src/transfer/sample.rs). Veri: e2e/seed.sql.
+const { chromium, exe, BASE, out } = require('./lib.cjs');
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: exe });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: 'tr-TR' });
+  const problems = [];
+  page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/status of 4/.test(m.text())) problems.push(m.text().slice(0, 200)); });
+  let failed = 0;
+  const step = async (name, fn) => {
+    try { await fn(); console.log('OK  ', name); }
+    catch (e) { failed++; console.log('FAIL', name, e.message.split('\n')[0]); await page.screenshot({ path: `${out}/fail-transfer-${name}.png`, fullPage: true }); }
+  };
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  await page.goto(BASE + '/');
+  await page.fill('input[name=username]', 'ali');
+  await page.fill('input[name=password]', 'deneme-parola-1');
+  await page.click('button[type=submit]');
+  await page.getByRole('button', { name: 'Çıkış' }).waitFor();
+
+  let sample;
+  await step('downloads', async () => {
+    await page.getByRole('link', { name: 'Aktarım', exact: true }).click();
+    await page.waitForURL('**/aktarim');
+    await page.getByRole('heading', { name: '1. Şablon' }).waitFor();
+    for (const [name, file] of [['Boş şablonu indir', 'dirhem-aktarim-sablonu.xlsx'], ['Örnek dosyayı indir', 'dirhem-aktarim-ornegi.xlsx']]) {
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name }).click()]);
+      if (download.suggestedFilename() !== file) throw new Error(`${name}: ${download.suggestedFilename()}`);
+    }
+    // Oturum çerezi tarayıcıda: dosya sayfanın içinden indirilir.
+    const base64 = await page.evaluate(async () => {
+      const reply = await fetch('/api/v1/transfer/sample');
+      if (!reply.ok) throw new Error('örnek indirilemedi: ' + reply.status);
+      const bytes = new Uint8Array(await reply.arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      return btoa(text);
+    });
+    sample = Buffer.from(base64, 'base64');
+  });
+
+  await step('check-sample', async () => {
+    await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'ornek.xlsx', mimeType: XLSX, buffer: sample });
+    await page.getByRole('heading', { name: 'Denetim' }).waitFor();
+    await page.getByRole('status').getByText('Dosyada hata yok', { exact: false }).waitFor();
+    await page.getByText('01.12.2026').waitFor();
+    const sheets = page.getByRole('list', { name: 'Okunan sayfalar' });
+    await sheets.getByText('Ürünler').waitFor();
+    await sheets.getByText('5 satır').first().waitFor();
+    // Denetim hiçbir şey yazmaz.
+    const products = await page.evaluate(async () => (await (await fetch('/api/v1/products?q=KH-100')).json()));
+    const list = Array.isArray(products) ? products : (products.items ?? products.products ?? []);
+    if (list.some(p => p.code === 'KH-100')) throw new Error('denetim ürün yazdı');
+  });
+
+  await step('not-excel', async () => {
+    await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'yedek.dump', mimeType: 'application/octet-stream', buffer: Buffer.from('PGDMP') });
+    await page.getByText('Dosya açılamadı', { exact: false }).waitFor();
+    if (await page.getByRole('heading', { name: 'Denetim' }).count()) throw new Error('eski rapor duruyor');
+    await page.screenshot({ path: `${out}/transfer.png`, fullPage: true });
+  });
+
+  if (problems.length) { failed++; console.log('FAIL console', problems.join(' | ')); }
+  await browser.close();
+  console.log(failed ? `${failed} adım başarısız` : 'aktarım: hepsi geçti');
+  process.exit(failed ? 1 : 0);
+})();

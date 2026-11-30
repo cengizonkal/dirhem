@@ -145,10 +145,16 @@ Faz 7 (güvenlik temeli)
 
 ### 10.2 Dirhem aktarım dosyası
 
-- [ ] Standart Excel şablonu: hesap planı, cari kartlar, ürünler, kasa ve banka, açılış bakiyeleri, açık faturalar, stok (SKT ve maliyetle), geçmiş belgeler (salt okunur arşiv).
-- [ ] Şablon arayüzden indirilir. Her sayfada örnek satır ve sütun açıklaması vardır.
-- [ ] Sihirbazda önce kaynak seçilir: Dirhem şablonu, Logo Tiger/Go, Netsis, eski program. Bakiyeler, açık kalemler ve stok adımları bugünkü sihirbazdan gelir.
-- [ ] Hata listesi: hangi satırda ne eksik. Satır düzeltilir, dosya yeniden yüklenir. İkinci yükleme kayıt çoğaltmaz.
+Ayrıntılı plan: [aktarim-dosyasi.md](aktarim-dosyasi.md) (30.11.2026). Tek Excel dosyası, tek onay; açılış dosyadan yazılır. Çeviriciler (10.3) bu dosyayı üretir.
+
+- [x] 7.1 Şablon, örnek dosya ve okuyucu: dosya yüklenir, satır hataları gösterilir (yazma yok). (30.11.2026, `/aktarim`)
+- [ ] 7.2 Kartlar, geçmiş faturalar, numara devri; eski program yedeği aynı yoldan.
+- [ ] 7.3 Açılış: kasa/banka bakiyesi, açık kalemler, stok; yeniden yüklemede değiştirme; Kontrol sayfası.
+- [ ] 7.4 Yeni açılışlar: çek, kredi, diğer bakiyeler.
+- [ ] 7.5 Geçmiş satışlar ve giderler.
+- [ ] 7.6 Sihirbaz `/aktarim`, hataları işaretli dosya, yardım, e2e.
+- [ ] 7.7 "Tüm verimi indir" aynı biçimde (10.4 ile ortak).
+- [ ] 7.8 Cari geçmişi: ekstrede ve cari sayfasında geçiş öncesi faturalar ve tahsilatlar.
 
 ### 10.3 Logo çeviricileri
 
