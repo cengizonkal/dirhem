@@ -172,12 +172,20 @@ pub struct Quote {
     pub decided_at: Option<String>,
     pub decided_by: Option<String>,
     pub reject_reason: Option<String>,
+    /// Bu teklif hangi teklifin yeni sürümü (numarası); taslak gönderilince o teklif kapanır.
+    #[serde(default)]
+    pub revises_no: Option<String>,
     /// Tekliften açılan faturalar, eskiden yeniye. İptal edilmiş fatura da listelenir.
     pub invoices: Vec<QuoteInvoice>,
     pub lines: Vec<QuoteLine>,
 }
 
 impl Quote {
+    /// "Düzenle" ile yeni sürümü açılabilir mi: gönderilmiş ya da kabul edilmiş, faturası yok.
+    pub fn can_revise(&self) -> bool {
+        matches!(self.status, QuoteStatus::Sent | QuoteStatus::Accepted)
+    }
+
     /// Faturaya dönüştürülebilir mi: gönderilmiş ya da kabul edilmiş; faturalandıysa
     /// faturası silinmiş ya da iptal edilmiş.
     pub fn can_invoice(&self) -> bool {
@@ -237,4 +245,8 @@ pub struct ConvertQuote {
 pub struct CopyQuote {
     /// Açılacak taslağın kimliği (arayüz üretir).
     pub id: Uuid,
+    /// Yeni sürüm ("Düzenle"): taslak gönderilince bu teklif kapanır. Yalnız gönderilmiş ya da
+    /// kabul edilmiş teklifte.
+    #[serde(default)]
+    pub revise: bool,
 }

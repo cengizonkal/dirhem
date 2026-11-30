@@ -645,7 +645,10 @@ async fn a_sent_quote_is_corrected_through_a_copy(db: PgPool) {
         .admin
         .post(
             &format!("{}/copy", url(quote.id)),
-            &CopyQuote { id: copy_id },
+            &CopyQuote {
+                id: copy_id,
+                revise: false,
+            },
         )
         .await;
     assert_eq!(reply.status, StatusCode::CREATED);
@@ -665,7 +668,10 @@ async fn a_sent_quote_is_corrected_through_a_copy(db: PgPool) {
         .admin
         .post(
             &format!("{}/copy", url(quote.id)),
-            &CopyQuote { id: copy_id },
+            &CopyQuote {
+                id: copy_id,
+                revise: false,
+            },
         )
         .await;
     assert_eq!(again.status, StatusCode::OK);
@@ -682,6 +688,80 @@ async fn a_sent_quote_is_corrected_through_a_copy(db: PgPool) {
         )
         .await;
     assert_eq!(reply.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn editing_a_sent_quote_opens_a_new_version_that_replaces_it(db: PgPool) {
+    let world = world(&db).await;
+    let quote = sent(
+        &world.admin,
+        &draft(
+            &world,
+            QuoteKind::Quote,
+            vec![
+                line(world.dish, 2, dec!(10), dec!(0)),
+                line(world.pipette, 1, dec!(5), dec!(0)),
+            ],
+        ),
+    )
+    .await;
+    let old_no = quote.quote_no.clone().unwrap();
+    // "Düzenle": yeni sürüm taslak olarak açılır; eski teklif gönderilmiş kalır.
+    let revise = |id: Uuid| CopyQuote { id, revise: true };
+    let version_id = Uuid::now_v7();
+    let reply = world
+        .admin
+        .post(&format!("{}/copy", url(quote.id)), &revise(version_id))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let version: Quote = reply.json();
+    assert_eq!(version.status, QuoteStatus::Draft);
+    assert_eq!(version.revises_no.as_deref(), Some(old_no.as_str()));
+    // İkinci kez "Düzenle": aynı taslak açılır.
+    let again: Quote = world
+        .admin
+        .post(&format!("{}/copy", url(quote.id)), &revise(Uuid::now_v7()))
+        .await
+        .json();
+    assert_eq!(again.id, version_id);
+    // Müşteri iskonto istedi, bir kalem çıktı.
+    let reply = world
+        .admin
+        .put(
+            &url(version_id),
+            &draft(
+                &world,
+                QuoteKind::Quote,
+                vec![line(world.dish, 2, dec!(10), dec!(10))],
+            ),
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let reply = world
+        .admin
+        .post(&format!("{}/send", url(version_id)), &serde_json::json!({}))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let new: Quote = reply.json();
+    assert_ne!(new.quote_no.as_deref(), Some(old_no.as_str()));
+    // Eski teklif kapandı: yerine yeni sürüm gönderildi.
+    let old: Quote = world.admin.get(&url(quote.id)).await.json();
+    assert_eq!(old.status, QuoteStatus::Rejected);
+    assert_eq!(
+        old.reject_reason,
+        Some(format!("Yerine {} gönderildi.", new.quote_no.unwrap()))
+    );
+    // Kapanan teklif yeniden düzenlenmez.
+    let reply = world
+        .admin
+        .post(&format!("{}/copy", url(quote.id)), &revise(Uuid::now_v7()))
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

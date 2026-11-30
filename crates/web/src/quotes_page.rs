@@ -317,6 +317,7 @@ fn Editor(
     let can_cards = can(Permission::CardWrite);
 
     let id = initial.as_ref().map_or_else(Uuid::now_v7, |q| q.id);
+    let revises_no = initial.as_ref().and_then(|q| q.revises_no.clone());
     let saved_once = RwSignal::new(initial.is_some());
     let kind = RwSignal::new(initial.as_ref().map_or(QuoteKind::Quote, |q| q.kind));
     let customer = RwSignal::new(initial.as_ref().map(|q| CustomerChoice {
@@ -670,6 +671,13 @@ fn Editor(
             </h1>
             <A href="/teklifler" attr:class="text-sm text-sky-800 hover:underline">"← Teklifler"</A>
         </div>
+        {revises_no.clone().map(|no| view! {
+            <p class=format!("{NOTE_BOX} mt-3 max-w-3xl")>
+                {format!(
+                    "Bu taslak {no} teklifinin yeni sürümüdür. Kalemleri, fiyatları ve iskontoyu değiştirin. Gönderince yeni numara alır ve {no} kapanır."
+                )}
+            </p>
+        })}
 
         <section class="mt-4 grid gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
             <div class="sm:col-span-2">
@@ -815,7 +823,7 @@ fn Editor(
                     <div class="space-y-4 px-5 py-4 text-sm">
                         <p>
                             {move || format!(
-                                "{} numara alacak ve bundan sonra değiştirilemeyecek; bu geri alınamaz. Değişiklik gerekirse \"Kopyala\" ile yeni taslak açarsınız.",
+                                "{} numara alacak ve bundan sonra değiştirilemeyecek; bu geri alınamaz. Değişiklik gerekirse \"Düzenle\" ile yeni sürümünü açarsınız.",
                                 kind.get().label()
                             )}
                         </p>
@@ -927,9 +935,32 @@ fn QuoteView(quote: Quote, on_changed: Callback<Quote>) -> impl IntoView {
             let new_id = Uuid::now_v7();
             let navigate = navigate.clone();
             spawn_local(async move {
-                match api_quotes::copy_quote(id, new_id).await {
+                match api_quotes::copy_quote(id, new_id, false).await {
                     Ok(draft) => {
                         toasts.show("Kopya taslak olarak açıldı.");
+                        navigate(&format!("/teklifler/{}", draft.id), Default::default());
+                    }
+                    Err(error) => problem.set(Some(error.message())),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    // "Düzenle": gönderilmiş teklif değişmez; yeni sürümü taslak olarak açılır.
+    let can_revise = quote.can_revise();
+    let revise = {
+        let navigate = navigate.clone();
+        move |_| {
+            if busy.get_untracked() {
+                return;
+            }
+            busy.set(true);
+            let new_id = Uuid::now_v7();
+            let navigate = navigate.clone();
+            spawn_local(async move {
+                match api_quotes::copy_quote(id, new_id, true).await {
+                    Ok(draft) => {
+                        toasts.show("Yeni sürüm taslak olarak açıldı.");
                         navigate(&format!("/teklifler/{}", draft.id), Default::default());
                     }
                     Err(error) => problem.set(Some(error.message())),
@@ -977,6 +1008,11 @@ fn QuoteView(quote: Quote, on_changed: Callback<Quote>) -> impl IntoView {
                     }
                 >
                     "Faturaya dönüştür"
+                </button>
+            </Show>
+            <Show when=move || can_revise>
+                <button type="button" class=SECONDARY_BUTTON disabled=move || busy.get() on:click=revise.clone()>
+                    "Düzenle"
                 </button>
             </Show>
             <Show when=move || can_accept>

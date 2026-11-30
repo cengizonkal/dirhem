@@ -95,6 +95,7 @@ struct HeaderRow {
     decided_at: Option<String>,
     decided_by: Option<String>,
     reject_reason: Option<String>,
+    revises_no: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -143,7 +144,8 @@ pub(crate) async fn load(
                 su.display_name AS sent_by,
                 to_char(q.decided_at AT TIME ZONE zone.tz, 'DD.MM.YYYY HH24:MI') AS decided_at,
                 du.display_name AS decided_by,
-                q.reject_reason
+                q.reject_reason,
+                (SELECT o.quote_no FROM quotes o WHERE o.id = q.revises_id) AS revises_no
            FROM quotes q CROSS JOIN zone
            JOIN parties p ON p.id = q.customer_id
            LEFT JOIN users su ON su.id = q.sent_by
@@ -193,6 +195,7 @@ pub(crate) async fn load(
         decided_at: header.decided_at,
         decided_by: header.decided_by,
         reject_reason: header.reject_reason,
+        revises_no: header.revises_no,
         invoices: invoices
             .into_iter()
             .map(|(id, invoice_no, status)| {
@@ -724,6 +727,34 @@ async fn send(
         },
     )
     .await?;
+    // Yeni sürüm gönderildi: eski teklif (karar bekliyor ya da kabul edilmişse) kapanır.
+    let revised: Option<(Uuid, String)> = sqlx::query_as(
+        "UPDATE quotes o
+            SET status = 'rejected', decided_at = now(), decided_by = $2,
+                reject_reason = 'Yerine ' || $3 || ' gönderildi.'
+          FROM quotes q
+         WHERE q.id = $1 AND o.id = q.revises_id AND o.status IN ('sent', 'accepted')
+         RETURNING o.id, o.quote_no",
+    )
+    .bind(id)
+    .bind(user.id)
+    .bind(&quote_no)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((old_id, old_no)) = revised {
+        audit::record(
+            &mut tx,
+            &user,
+            audit::Entry {
+                action: "reject",
+                entity_type: ENTITY,
+                entity_id: Some(old_id),
+                summary: format!("{old_no} kapandı: yerine {quote_no} gönderildi"),
+                changes: None,
+            },
+        )
+        .await?;
+    }
     let sent = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
     Ok(Json(sent))
@@ -993,7 +1024,8 @@ async fn convert(
 }
 
 /// Teklifin kopyası yeni taslak olarak açılır: bugünün tarihiyle, aynı geçerlilik süresiyle.
-/// Gönderilmiş teklifi düzeltmenin yolu budur.
+/// Gönderilmiş teklifi düzeltmenin yolu budur. Yeni sürümde (`revise`, "Düzenle") taslak
+/// gönderilince eski teklif "reddedildi" olur: müşteride tek geçerli teklif kalır.
 async fn copy(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -1011,14 +1043,33 @@ async fn copy(
             "Bu kimlik başka bir teklifte.".to_owned(),
         ));
     }
+    if request.revise {
+        if !original.can_revise() {
+            return Err(ApiError::Conflict(
+                "Yalnız gönderilmiş ya da kabul edilmiş teklif düzenlenir.".to_owned(),
+            ));
+        }
+        // Açık bir yeni sürüm varsa o açılır: aynı teklifin iki taslağı olmaz.
+        let open: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM quotes WHERE revises_id = $1 AND status = 'draft'
+              ORDER BY created_at LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(open) = open {
+            let draft = load(&mut tx, open).await?.ok_or(ApiError::NotFound)?;
+            return Ok((StatusCode::OK, Json(draft)));
+        }
+    }
     let today = payments::today(&mut tx).await?;
     let valid_until = original
         .valid_until
         .map(|until| today + (until - original.quote_date));
     sqlx::query(
         "INSERT INTO quotes (id, kind, customer_id, quote_date, valid_until, currency, net_amount,
-                             vat_amount, gross_amount, notes, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                             vat_amount, gross_amount, notes, created_by, revises_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(request.id)
     .bind(original.kind.as_str())
@@ -1031,6 +1082,7 @@ async fn copy(
     .bind(original.gross_amount)
     .bind(&original.notes)
     .bind(user.id)
+    .bind(request.revise.then_some(id))
     .execute(&mut *tx)
     .await?;
     for (index, line) in original.lines.iter().enumerate() {
@@ -1061,7 +1113,11 @@ async fn copy(
             action: "create",
             entity_type: ENTITY,
             entity_id: Some(request.id),
-            summary: format!("Taslak açıldı: {} kopyası", title(&original)),
+            summary: if request.revise {
+                format!("Taslak açıldı: {} yeni sürümü", title(&original))
+            } else {
+                format!("Taslak açıldı: {} kopyası", title(&original))
+            },
             changes: None,
         },
     )

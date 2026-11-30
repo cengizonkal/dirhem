@@ -1292,9 +1292,15 @@ static QUOTE: Topic = Topic {
              menüsüne verir.",
         ),
         (
+            "Düzenle",
+            "Gönderilen teklifin yeni sürümünü taslak olarak açar. Kalemi çıkarın, fiyatı ya da \
+             iskontoyu değiştirin. Yeni sürümü gönderince eski teklif kapanır ve \"reddedildi\" \
+             olur.",
+        ),
+        (
             "Kopyala",
-            "Aynı kalemlerle yeni bir taslak açar. Gönderilen bir teklifte değişiklik için bu \
-             düğmeye basın.",
+            "Aynı kalemlerle yeni bir taslak açar. Eski teklif değişmez. Başka bir müşteriye \
+             benzer teklif için kullanın.",
         ),
         (
             "Proforma",
@@ -1303,9 +1309,9 @@ static QUOTE: Topic = Topic {
         ),
     ],
     notes: &[
-        "Dikkat: Teklifi gönderildi olarak işaretlemeden önce kontrol edin. Gönderilen teklifi \
-         değiştiremez ve silemezsiniz. Değişiklik için \"Kopyala\" düğmesine basın. Dirhem aynı \
-         kalemlerle yeni bir taslak açar.",
+        "Dikkat: Teklifi gönderildi olarak işaretlemeden önce kontrol edin. Gönderilen teklif \
+         numarasıyla değişmez. Değişiklik için \"Düzenle\" düğmesine basın. Dirhem yeni bir \
+         sürüm açar.",
         "Teklif stoğu değiştirmez ve muhasebe kaydı yazmaz. Mal, fatura kesilince stoktan düşer.",
         "Kalemde miktar kutusunun altında stoktaki adet yazar. Miktar stoktan fazlaysa, yazı \
          turuncu olur.",

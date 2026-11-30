@@ -75,11 +75,12 @@ pub async fn convert_quote(
     .await
 }
 
-/// Teklifin kopyasını `new_id` kimliğiyle taslak olarak açar.
-pub async fn copy_quote(id: Uuid, new_id: Uuid) -> Result<Quote, ApiError> {
+/// Teklifin kopyasını `new_id` kimliğiyle taslak olarak açar. `revise`: yeni sürüm
+/// ("Düzenle"); taslak gönderilince eski teklif kapanır.
+pub async fn copy_quote(id: Uuid, new_id: Uuid, revise: bool) -> Result<Quote, ApiError> {
     post(
         &format!("/api/v1/quotes/{id}/copy"),
-        &CopyQuote { id: new_id },
+        &CopyQuote { id: new_id, revise },
     )
     .await
 }

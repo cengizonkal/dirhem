@@ -219,6 +219,16 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.getByRole('button', { name: 'Gönderildi olarak işaretle…' }).click();
     await page.getByRole('region', { name: 'Proforma gönderildi olarak işaretlensin mi?' }).getByRole('button', { name: 'Gönderildi olarak işaretle' }).click();
     await page.getByText('Gönderildi olarak işaretlendi: PF-2026-0001').waitFor();
+    // "Düzenle": gönderilen teklifin yeni sürümü taslak olarak açılır; silinen taslak teklifi
+    // değiştirmez.
+    await page.getByRole('button', { name: 'Düzenle' }).click();
+    await page.getByText('Yeni sürüm taslak olarak açıldı.').waitFor();
+    await page.getByText('Bu taslak PF-2026-0001 teklifinin yeni sürümüdür', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Taslağı sil' }).click();
+    await page.getByRole('alertdialog', { name: 'Onay' }).getByRole('button', { name: 'Sil', exact: true }).click();
+    await page.waitForURL('**/teklifler');
+    await page.goto(copyUrl);
+    await page.getByText('gönderildi', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Reddedildi' }).click();
     // Neden bölümü düğmelerin altında açılır; "Vazgeç" hiçbir şeyi değiştirmez.
     const dlg = page.getByRole('region', { name: 'Reddedildi olarak işaretle' });
