@@ -11,6 +11,8 @@ use gloo_net::http::Request;
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
+use wasm_bindgen::JsCast;
 
 use crate::api::{self, ApiError};
 use crate::ui::{Confirm, ErrorAlert, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, TD, TH, THEAD};
@@ -20,12 +22,49 @@ const TEMPLATE: &str = "/api/v1/transfer/template";
 const SAMPLE: &str = "/api/v1/transfer/sample";
 const CHECK: &str = "/api/v1/transfer/check";
 const IMPORT: &str = "/api/v1/transfer/import";
+const MARKED: &str = "/api/v1/transfer/marked";
 
 async fn send(url: &str, file: web_sys::File) -> Result<TransferReport, ApiError> {
     let request = Request::post(url)
         .header("Content-Type", "application/octet-stream")
         .body(file)?;
     api::read(request.send().await?).await
+}
+
+/// Hataları işaretli dosyayı ister ve tarayıcıya kaydettirir.
+async fn download_marked(file: web_sys::File, name: String) -> Result<(), String> {
+    let request = Request::post(MARKED)
+        .header("Content-Type", "application/octet-stream")
+        .body(file)
+        .map_err(|error| error.to_string())?;
+    let response = request.send().await.map_err(|error| error.to_string())?;
+    if !response.ok() {
+        return Err("İşaretli dosya hazırlanamadı.".to_owned());
+    }
+    let bytes = response.binary().await.map_err(|error| error.to_string())?;
+    let array = js_sys::Uint8Array::from(bytes.as_slice());
+    let parts = js_sys::Array::of1(&array);
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
+        .map_err(|_| "Dosya hazırlanamadı.".to_owned())?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)
+        .map_err(|_| "Dosya hazırlanamadı.".to_owned())?;
+    let link: web_sys::HtmlAnchorElement = document()
+        .create_element("a")
+        .map_err(|_| "Dosya hazırlanamadı.".to_owned())?
+        .unchecked_into();
+    link.set_href(&url);
+    link.set_download(&name);
+    link.click();
+    let _ = web_sys::Url::revoke_object_url(&url);
+    Ok(())
+}
+
+/// "ornek.xlsx" → "ornek-hatalar.xlsx".
+fn marked_name(name: &str) -> String {
+    let stem = name.strip_suffix(".xlsx").unwrap_or(name);
+    format!("{stem}-hatalar.xlsx")
 }
 
 fn error_text(error: &ApiError) -> String {
@@ -145,6 +184,22 @@ pub fn TransferPage() -> impl IntoView {
         asking.set(false);
         run(IMPORT);
     });
+    let marking = RwSignal::new(false);
+    let mark = move |_| {
+        let Some(file) = chosen.get_untracked() else {
+            return;
+        };
+        marking.set(true);
+        let name = marked_name(&file.name());
+        spawn_local(async move {
+            if let Err(message) = download_marked(file, name).await {
+                error.set(Some(message));
+            }
+            marking.set(false);
+        });
+    };
+    let has_problems = move || report.with(|r| r.as_ref().is_some_and(|r| !r.problems.is_empty()));
+    let applied = move || report.with(|r| r.as_ref().is_some_and(|r| r.applied));
     let can_import = move || {
         report.with(|r| {
             r.as_ref()
@@ -196,6 +251,41 @@ pub fn TransferPage() -> impl IntoView {
             <ErrorAlert message=error />
         </section>
         {move || report.get().map(|report| view! { <Report report /> })}
+        <Show when=has_problems>
+            <section class=CARD aria-labelledby="isaret-baslik">
+                <h2 id="isaret-baslik" class="font-semibold">"Hataları dosyada görün"</h2>
+                <p class="text-sm text-slate-600">
+                    "Dirhem dosyanızı geri verir: hatalı hücre kırmızı, uyarı sarıdır. Hücrenin notu ne yapılacağını söyler. İlk sayfa bütün sorunların listesidir."
+                </p>
+                <button
+                    type="button"
+                    class=SECONDARY_BUTTON
+                    disabled=move || marking.get()
+                    on:click=mark
+                >
+                    {move || if marking.get() { "Hazırlanıyor…" } else { "Hataları dosyada işaretle" }}
+                </button>
+            </section>
+        </Show>
+        <Show when=applied>
+            <section class=CARD aria-labelledby="sonra-baslik">
+                <h2 id="sonra-baslik" class="font-semibold">"Sonraki işler"</h2>
+                <ul class="list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    <li>
+                        "Açılış kayıtlarını kontrol edin: "
+                        <A href="/acilis" attr:class="font-medium underline">"Açılış (geçiş günü)"</A>
+                    </li>
+                    <li>
+                        "Matbu forma bir deneme baskısı alın: "
+                        <A href="/baski-denemesi" attr:class="font-medium underline">"Baskı denemesi"</A>
+                    </li>
+                    <li>
+                        "İlk faturayı Dirhem'den kesin: "
+                        <A href="/satis/yeni" attr:class="font-medium underline">"Yeni fatura"</A>
+                    </li>
+                </ul>
+            </section>
+        </Show>
         <Show when=can_import>
             <section class=CARD aria-labelledby="aktar-baslik">
                 <h2 id="aktar-baslik" class="font-semibold">"3. Aktar"</h2>

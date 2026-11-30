@@ -152,7 +152,7 @@ Ayrıntılı plan: [aktarim-dosyasi.md](aktarim-dosyasi.md) (30.11.2026). Tek Ex
 - [x] 7.3 Açılış: kasa/banka bakiyesi, açık kalemler, stok; yeniden yüklemede değiştirme; Kontrol sayfası. (30.11.2026)
 - [x] 7.4 Yeni açılışlar: çek, kredi, diğer bakiyeler. (30.11.2026)
 - [x] 7.5 Geçmiş satışlar ve giderler. (30.11.2026)
-- [ ] 7.6 Sihirbaz `/aktarim`, hataları işaretli dosya, yardım, e2e.
+- [x] 7.6 Sihirbaz `/aktarim`, hataları işaretli dosya, yardım, e2e. (30.11.2026)
 - [ ] 7.7 "Tüm verimi indir" aynı biçimde (10.4 ile ortak).
 - [ ] 7.8 Cari geçmişi: ekstrede ve cari sayfasında geçiş öncesi faturalar ve tahsilatlar.
 

@@ -71,6 +71,7 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     if ((await controls.getByText('✓ tutuyor').count()) !== 7) throw new Error('kontrol toplamları tutmuyor');
     await page.screenshot({ path: `${out}/transfer-imported.png`, fullPage: true });
     if (await page.getByRole('button', { name: 'Aktar…' }).count()) throw new Error('aktarımdan sonra Aktar düğmesi duruyor');
+    await page.getByRole('heading', { name: 'Sonraki işler' }).waitFor();
     const products = await page.evaluate(async () => (await (await fetch('/api/v1/products?q=KH-100')).json()));
     const list = Array.isArray(products) ? products : (products.items ?? products.products ?? []);
     if (!list.some(p => p.code === 'KH-100')) throw new Error('ürün yazılmadı');
@@ -85,6 +86,32 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     if (cells[1] !== '0' || cells[3] !== '5') throw new Error('ikinci yükleme: ' + cells.join(' | '));
     const stock = await page.getByRole('row', { name: /Açılış: stok/ }).getByRole('cell').allTextContents();
     if (stock[3] !== '5') throw new Error('stok açılışı yeniden yazılıyor: ' + stock.join(' | '));
+  });
+
+  await step('marked', async () => {
+    // Dönem kilidi geçiş gününden sonra: dosya hata verir; hatalar dosyada işaretlenir.
+    const lock = date => page.evaluate(async d => (await fetch('/api/v1/settings/period-lock', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lock_date: d }),
+    })).status, date);
+    // Kilit için firma ayarları kayıtlı olmalı.
+    const saved = await page.evaluate(async () => {
+      const settings = await (await fetch('/api/v1/settings')).json();
+      if (!settings.legal_name) settings.legal_name = 'Deneme Ltd.';
+      return (await fetch('/api/v1/settings', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings),
+      })).status;
+    });
+    if (saved >= 300) throw new Error('ayarlar kaydedilmedi: ' + saved);
+    const status = await lock('2026-12-05');
+    if (status >= 300) throw new Error('kilit konmadı: ' + status);
+    await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'ornek.xlsx', mimeType: XLSX, buffer: sample });
+    await page.getByRole('heading', { name: /^Hatalar \(/ }).waitFor();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Hataları dosyada işaretle' }).click(),
+    ]);
+    if (download.suggestedFilename() !== 'ornek-hatalar.xlsx') throw new Error(download.suggestedFilename());
+    await lock(null);
   });
 
   await step('not-excel', async () => {

@@ -70,6 +70,7 @@ pub fn read(bytes: &[u8]) -> Result<(Transfer, Problems), String> {
         sheets.insert(fold(&name), range);
         if !known_sheet(&name)
             && fold(&name) != fold(ABOUT_SHEET)
+            && fold(&name) != fold(super::marked::LIST)
             && !range_is_empty(&name, &sheets)
         {
             problems.warning(

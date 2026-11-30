@@ -3440,6 +3440,8 @@ static TRANSFER: Topic = Topic {
         "Bilgi sayfasına geçiş gününü yazın.",
         "Eski programdaki veriyi sayfalara yazın. Boş bıraktığınız sayfa atlanır.",
         "\"Dosya seç\"e basın. Sonra doldurduğunuz dosyayı seçin.",
+        "Hata çoksa, \"Hataları dosyada işaretle\"ye basın. Tarayıcı hataları işaretli dosyayı \
+         kaydeder.",
         "\"Hatalar\" listesindeki her hatayı dosyada düzeltin. Sonra dosyayı yeniden seçin.",
         "\"Yazılacaklar\" tablosunu ve \"Uyarılar\" listesini kontrol edin.",
         "\"Aktar…\"a basın. Sonra onay penceresinde \"Aktar\"a basın.",
@@ -3484,8 +3486,20 @@ static TRANSFER: Topic = Topic {
             "Uyarılar",
             "Uyarı aktarımı durdurmaz. Kaydın doğru olduğunu kontrol edin.",
         ),
+        (
+            "Hataları dosyada işaretle",
+            "Seçtiğiniz dosyayı geri verir. Hatalı hücre kırmızı, uyarı sarıdır. Hücrenin notu ne \
+             yapılacağını söyler. İlk sayfa bütün sorunların listesidir.",
+        ),
+        (
+            "Sonraki işler",
+            "Aktarımdan sonra görünür. Açılış kayıtlarını kontrol edin, deneme baskısı alın ve ilk \
+             faturayı kesin.",
+        ),
     ],
     notes: &[
+        "Dikkat: İşaretli dosyada renkler, formüller ve açılır listeler kaybolur. Asıl dosyanızı \
+         saklayın.",
         "Aynı dosyayı yeniden seçerseniz kayıtlar ikinci kez eklenmez. Düzelttiğiniz dosya \
          yalnız farkı yazar.",
         "Dosyadaki boş hücre Dirhem'deki değeri silmez.",

@@ -15,6 +15,7 @@
 pub mod apply;
 pub mod cells;
 pub mod history;
+pub mod marked;
 pub mod model;
 pub mod opening;
 pub mod problems;
@@ -56,6 +57,10 @@ pub fn protected_routes() -> Router<AppState> {
         .route(
             "/api/v1/transfer/import",
             post(import).layer(DefaultBodyLimit::max(MAX_BYTES)),
+        )
+        .route(
+            "/api/v1/transfer/marked",
+            post(marked_file).layer(DefaultBodyLimit::max(MAX_BYTES)),
         )
 }
 
@@ -102,6 +107,18 @@ async fn import(
         )));
     }
     Ok(Json(report))
+}
+
+/// Hataları işaretli dosya: denetimin (ve ön izlemenin) bulduğu sorunlar hücrelerinde.
+async fn marked_file(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    authz::require(&user, Permission::SettingsEdit)?;
+    let report = run(&state, &user, &body, false).await?;
+    let bytes = marked::workbook(&body, &report.problems).map_err(file_error)?;
+    Ok(excel::response(bytes, "dirhem-aktarim-hatalar.xlsx"))
 }
 
 /// Dosyayı okur ve denetler. Hata yoksa aktarımı yapar: `apply` ise yazar, değilse geri alır.
