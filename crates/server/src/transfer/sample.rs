@@ -6,12 +6,12 @@ use rust_decimal::Decimal;
 use rust_decimal::dec;
 use time::{Date, Month};
 
-use super::cells::{Money, Percent, Period, Price};
+use super::cells::{Money, Percent, Period, Price, Rate};
 use super::model::{
     Cheque, Control, ControlItem, CustomerPrice, Direction, Employee, ExpenseKind, FixedAsset,
     Info, Loan, LoanInstallment, MoneyAccount, MoneyKind, OpenItem, OtherBalance, Party,
     PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PaymentDirection, Product, ProductKind,
-    StockLine, SupplierOrigin, Transfer, numbered,
+    RateRow, StockLine, SupplierOrigin, Transfer, numbered,
 };
 
 fn day(year: i32, month: u8, day: u8) -> Date {
@@ -569,6 +569,23 @@ pub fn sample() -> Transfer {
         control(ControlItem::Loans, eur, dec!(12000)),
     ];
 
+    let rate = |date, currency, value| RateRow {
+        row: 0,
+        date,
+        currency,
+        rate: Rate(value),
+    };
+    let rates = vec![
+        rate(day(2025, 2, 1), eur, dec!(36.5)),
+        rate(day(2025, 6, 10), eur, dec!(39.1)),
+        rate(day(2026, 9, 1), eur, dec!(47.05)),
+        rate(day(2026, 10, 15), eur, dec!(48.2)),
+        rate(day(2026, 11, 1), eur, dec!(48.9)),
+        rate(day(2026, 11, 20), eur, dec!(49.3)),
+        rate(day(2026, 12, 1), eur, dec!(49.6)),
+        rate(day(2026, 12, 1), usd, dec!(42.4)),
+    ];
+
     Transfer {
         info: Info {
             transition_day: Some(day(2026, 12, 1)),
@@ -599,6 +616,7 @@ pub fn sample() -> Transfer {
         past_expenses: numbered(past_expenses),
         past_payments: numbered(past_payments),
         controls: numbered(controls),
+        rates: numbered(rates),
     }
 }
 

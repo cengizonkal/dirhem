@@ -148,7 +148,7 @@ Faz 7 (güvenlik temeli)
 Ayrıntılı plan: [aktarim-dosyasi.md](aktarim-dosyasi.md) (30.11.2026). Tek Excel dosyası, tek onay; açılış dosyadan yazılır. Çeviriciler (10.3) bu dosyayı üretir.
 
 - [x] 7.1 Şablon, örnek dosya ve okuyucu: dosya yüklenir, satır hataları gösterilir (yazma yok). (30.11.2026, `/aktarim`)
-- [ ] 7.2 Kartlar, geçmiş faturalar, numara devri; eski program yedeği aynı yoldan.
+- [x] 7.2 Kartlar, geçmiş faturalar, numara devri, Kurlar sayfası (30.11.2026). Eski program yedeği kendi sayfasında kaldı (bkz. aktarim-dosyasi.md, Durum).
 - [ ] 7.3 Açılış: kasa/banka bakiyesi, açık kalemler, stok; yeniden yüklemede değiştirme; Kontrol sayfası.
 - [ ] 7.4 Yeni açılışlar: çek, kredi, diğer bakiyeler.
 - [ ] 7.5 Geçmiş satışlar ve giderler.

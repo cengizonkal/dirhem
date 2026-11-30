@@ -2,8 +2,11 @@
 //!
 //! Firma eski programından tek bir Excel dosyasıyla geçer. `GET /api/v1/transfer/template` boş
 //! şablonu, `GET /api/v1/transfer/sample` sahte verili örneği indirir.
-//! `POST /api/v1/transfer/check` yüklenen dosyayı denetler ve hiçbir şey yazmaz; gövde dosyanın
+//! `POST /api/v1/transfer/check` yüklenen dosyayı denetler; hata yoksa aktarımı dener ve geri
+//! alır (ön izleme). `POST /api/v1/transfer/import` aynı dosyayı yazar. Gövde dosyanın
 //! kendisidir (`application/octet-stream`).
+//!
+//! Yeniden yüklemek güvenlidir: aynı dosya ikinci kez hiçbir şeyi değiştirmez.
 
 use serde::{Deserialize, Serialize};
 
@@ -42,9 +45,27 @@ pub struct TransferSheetCount {
     pub rows: u32,
 }
 
-/// Dosyanın denetimi.
+/// Bir kayıt türünün sayıları.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TransferCheck {
+pub struct TransferSection {
+    /// "Ürünler", "Cariler" …
+    pub title: String,
+    /// Yeni eklenen.
+    pub added: u32,
+    /// Var olan; dosyadaki değerle değişen.
+    pub updated: u32,
+    /// Var olan, değişmeyen.
+    pub unchanged: u32,
+    /// Yazılmayan (nedeni uyarılarda).
+    pub skipped: u32,
+}
+
+/// Dosyanın denetimi ve aktarımın (ön izlemede: yazılacakların) sonucu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferReport {
+    /// Yazıldı mı (ön izlemede `false`).
+    #[serde(default)]
+    pub applied: bool,
     /// Bilgi sayfasındaki geçiş günü, okunduysa ("01.12.2026").
     #[serde(default)]
     pub transition_day: Option<String>,
@@ -55,9 +76,21 @@ pub struct TransferCheck {
     pub sheets: Vec<TransferSheetCount>,
     /// Önce hatalar, sonra uyarılar; her grupta sayfa ve satır sırasıyla.
     pub problems: Vec<TransferProblem>,
+    /// Kayıt türü başına sayılar. Dosyada hata varsa boş (aktarım denenmez).
+    #[serde(default)]
+    pub sections: Vec<TransferSection>,
+    /// Var olan kayıtlarda değişecek alanlar: "Ürün KH-100: liste fiyatı 2,50 → 2,30".
+    #[serde(default)]
+    pub changes: Vec<String>,
+    /// Sıradaki program fatura numarası ("KM-2026-00121"), devralındıysa.
+    #[serde(default)]
+    pub next_invoice_no: Option<String>,
+    /// Faturada önerilecek ilk matbu no, devralındıysa.
+    #[serde(default)]
+    pub next_form_no: Option<i32>,
 }
 
-impl TransferCheck {
+impl TransferReport {
     pub fn errors(&self) -> usize {
         self.problems
             .iter()

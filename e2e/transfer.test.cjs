@@ -51,9 +51,33 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await sheets.getByText('Ürünler').waitFor();
     await sheets.getByText('5 satır').first().waitFor();
     // Denetim hiçbir şey yazmaz.
+    await page.screenshot({ path: `${out}/transfer-check.png`, fullPage: true });
     const products = await page.evaluate(async () => (await (await fetch('/api/v1/products?q=KH-100')).json()));
     const list = Array.isArray(products) ? products : (products.items ?? products.products ?? []);
     if (list.some(p => p.code === 'KH-100')) throw new Error('denetim ürün yazdı');
+  });
+
+  await step('import', async () => {
+    await page.getByRole('heading', { name: 'Yazılacaklar' }).waitFor();
+    await page.getByRole('row', { name: /Ürünler/ }).getByRole('cell', { name: '5', exact: true }).first().waitFor();
+    await page.getByText('KM-2026-00121', { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Aktar…' }).click();
+    await page.getByRole('alertdialog', { name: 'Onay' }).getByRole('button', { name: 'Aktar', exact: true }).click();
+    await page.getByRole('heading', { name: 'Yazılanlar' }).waitFor();
+    await page.getByRole('status').getByText('Aktarıldı', { exact: false }).waitFor();
+    if (await page.getByRole('button', { name: 'Aktar…' }).count()) throw new Error('aktarımdan sonra Aktar düğmesi duruyor');
+    const products = await page.evaluate(async () => (await (await fetch('/api/v1/products?q=KH-100')).json()));
+    const list = Array.isArray(products) ? products : (products.items ?? products.products ?? []);
+    if (!list.some(p => p.code === 'KH-100')) throw new Error('ürün yazılmadı');
+  });
+
+  await step('again', async () => {
+    // Aynı dosya ikinci kez: hiçbir şey eklenmez.
+    await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'ornek.xlsx', mimeType: XLSX, buffer: sample });
+    await page.getByRole('heading', { name: 'Yazılacaklar' }).waitFor();
+    const row = page.getByRole('row', { name: /Ürünler/ });
+    const cells = await row.getByRole('cell').allTextContents();
+    if (cells[1] !== '0' || cells[3] !== '5') throw new Error('ikinci yükleme: ' + cells.join(' | '));
   });
 
   await step('not-excel', async () => {

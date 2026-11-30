@@ -80,6 +80,7 @@ Sıra, bağımlılık sırasıdır.
 | 16 | Geçmiş giderler | Geçiş öncesi gider, maaş, prim | gider ↔ 500 |
 | 17 | Kontrol | Eski programın rapor toplamları | — |
 | 18 | Geçmiş tahsilat ve ödemeler | Salt okunur cari geçmişi (ekstre için) | — |
+| 19 | Kurlar | Geçmiş tarihlerin döviz kurları (Dirhem'de yoksa) | — |
 
 Şablonda ayrıca "Açıklama" sayfası vardır (okunmaz): sayfaların anlatımı, örnekler, sık hatalar.
 
@@ -132,6 +133,8 @@ Sıra, bağımlılık sırasıdır.
 **17. Kontrol** (Alan, Para birimi, Tutar): Alacak toplamı, Borç toplamı, Kasa ve banka toplamı, Stok bedeli, Portföydeki çekler, Kredi kalan anaparası. Değerler eski programın geçiş günündeki raporlarından yazılır. Boş alan karşılaştırılmaz.
 
 **18. Geçmiş tahsilat ve ödemeler:** Cari*, Tarih*, Yön (tahsilat/ödeme)*, Para birimi*, Tutar*, Belge no, Açıklama. Yalnız geçiş gününden önceki satırlar. Muhasebe kaydı yazılmaz. Denetim: bir müşterinin geçmiş faturaları eksi geçmiş tahsilatları, Açık kalemler sayfasındaki alacağıyla karşılaştırılır; fark uyarı olarak gösterilir.
+
+**19. Kurlar:** Tarih*, Para birimi* (EUR ya da USD), Kur*. Yeni kurulumda eski tarihlerin kuru yoktur; geçmiş belgelerin ve demirbaşların TL ve EUR karşılığı bu kurlarla hesaplanır. Dirhem'de o günün kuru varsa dosyadaki kur kullanılmaz. Belgenin günü için kur, o gün ya da önceki en yakın gündeki kurdur (firma ayarlarındaki kur türü ve günüyle).
 
 ## 4. Sihirbaz
 
@@ -202,7 +205,9 @@ crates/server/src/transfer/        (aktarım)
 
 Her adım bitince commit, sürüm ve Pi'ye kurulum.
 
-**Durum:** 7.1 bitti (30.11.2026): `server/src/transfer` (`cells`, `model`, `read`, `validate`, `template`, `sample`), sayfa `/aktarim` (şablon, örnek dosya, denetim). İlk müşterinin `/eski-program` sayfası 7.2'ye kadar bugünkü gibi çalışır.
+**Durum:**
+- 7.1 bitti (30.11.2026): `server/src/transfer` (`cells`, `model`, `read`, `validate`, `template`, `sample`), sayfa `/aktarim` (şablon, örnek dosya, denetim).
+- 7.2 bitti (30.11.2026): `apply` (kartlar, kurlar, müşteri fiyatları, geçmiş faturalar ve kalemleri, numara devri), göç 0030 (`import_links`, `legacy_invoice_lines.unit_cost`), "Aktar…". Karar: eski programın yedeği bu yola taşınmadı. Kullanıcı 27.11.2026'da "Bu import sürekli olmayacak. Üzerinde çok emek harcama." dedi; ilk müşterinin geçişi o sayfayla bitti. `/eski-program` olduğu gibi kalır; yeni firmalar `/aktarim` kullanır. Yedeği Excel'e çeviren araç gerekirse çeviricilerle (6.3) yazılır. İlk müşterinin `/eski-program` sayfası 7.2'ye kadar bugünkü gibi çalışır.
 
 | Adım | İş | Boy |
 |---|---|---|

@@ -10,7 +10,7 @@ use time::Date;
 use super::model::{
     Cheque, Control, CustomerPrice, Direction, Employee, ExpenseKind, FixedAsset, Info, Loan,
     LoanInstallment, MoneyAccount, OpenItem, OtherBalance, Party, PastExpense, PastInvoice,
-    PastInvoiceLine, PastPayment, Product, ProductKind, SheetRow, StockLine, Transfer,
+    PastInvoiceLine, PastPayment, Product, ProductKind, RateRow, SheetRow, StockLine, Transfer,
 };
 use super::problems::{At, Problems};
 use crate::old_program::fold;
@@ -218,6 +218,7 @@ pub fn validate(transfer: &Transfer, known: &Known, problems: &mut Problems) {
     past_expenses(&transfer.past_expenses, &index, day, problems);
     past_payments(&transfer.past_payments, &index, day, problems);
     controls(&transfer.controls, problems);
+    rates(&transfer.rates, problems);
 }
 
 /// Aynı anahtar ikinci kez geçiyorsa hata: "Bu kod 5. satırda da var."
@@ -820,6 +821,24 @@ fn controls(rows: &[Control], problems: &mut Problems) {
         "alan ve para birimi",
         problems,
     );
+}
+
+fn rates(rows: &[RateRow], problems: &mut Problems) {
+    unique(
+        rows,
+        "Tarih",
+        |row| Some(format!("{}\u{1f}{}", row.date, row.currency.code())),
+        "tarih ve para birimi",
+        problems,
+    );
+    for rate in rows {
+        if rate.currency == Currency::Try {
+            problems.error(
+                At::cell(RateRow::TITLE, rate.row, "Para birimi"),
+                "TL'nin kuru yazılmaz. EUR ya da USD yazın.",
+            );
+        }
+    }
 }
 
 #[cfg(test)]

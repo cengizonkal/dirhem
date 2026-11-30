@@ -103,6 +103,7 @@ pub fn read(bytes: &[u8]) -> Result<(Transfer, Problems), String> {
     transfer.past_expenses = rows(&sheets, &mut problems);
     transfer.past_payments = rows(&sheets, &mut problems);
     transfer.controls = rows(&sheets, &mut problems);
+    transfer.rates = rows(&sheets, &mut problems);
     Ok((transfer, problems))
 }
 

@@ -1,25 +1,27 @@
 //! Aktarım (`/aktarim`, `settings.edit`): eski programdan tek bir Excel dosyasıyla geçiş
 //! (`server/src/transfer`, docs/aktarim-dosyasi.md).
 //!
-//! Sayfa boş şablonu ve örnek dosyayı indirir. Seçilen dosyayı sunucu denetler ve hiçbir şey
-//! yazmaz; hatalar sayfa, satır ve sütunla listelenir. Ofis hatayı dosyada düzeltir ve dosyayı
-//! yeniden seçer.
+//! Sayfa boş şablonu ve örnek dosyayı indirir. Seçilen dosyayı sunucu denetler; hata yoksa
+//! aktarımı dener ve geri alır (ön izleme), böylece "Yazılacaklar" yazılacak olanın tam
+//! kendisidir. "Aktar…" onaydan sonra aynı dosyayı yazar. Hatalar sayfa, satır ve sütunla
+//! listelenir; ofis hatayı dosyada düzeltir ve dosyayı yeniden seçer.
 
-use dirhem_api_types::{TransferCheck, TransferProblem, TransferProblemLevel};
+use dirhem_api_types::{TransferProblem, TransferProblemLevel, TransferReport};
 use gloo_net::http::Request;
 use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError};
-use crate::ui::{ErrorAlert, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON};
+use crate::ui::{Confirm, ErrorAlert, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, TD, TH, THEAD};
 
 const CARD: &str = "mt-4 max-w-4xl space-y-3 rounded-xl bg-white p-4 shadow-sm sm:p-5";
 const TEMPLATE: &str = "/api/v1/transfer/template";
 const SAMPLE: &str = "/api/v1/transfer/sample";
 const CHECK: &str = "/api/v1/transfer/check";
+const IMPORT: &str = "/api/v1/transfer/import";
 
-async fn send(url: &str, file: web_sys::File) -> Result<TransferCheck, ApiError> {
+async fn send(url: &str, file: web_sys::File) -> Result<TransferReport, ApiError> {
     let request = Request::post(url)
         .header("Content-Type", "application/octet-stream")
         .body(file)?;
@@ -52,19 +54,28 @@ fn place(problem: &TransferProblem) -> String {
     }
 }
 
-/// Özet cümlesi: hata ve uyarı sayısı.
-fn summary(check: &TransferCheck) -> (String, bool) {
-    let (errors, warnings) = (check.errors(), check.warnings());
-    if check.sheets.is_empty() && errors == 0 {
+/// Özet cümlesi ve kötü mü.
+fn summary(report: &TransferReport) -> (String, bool) {
+    let (errors, warnings) = (report.errors(), report.warnings());
+    if report.applied {
+        return (
+            "Aktarıldı. Aynı dosyayı yeniden seçerseniz hiçbir şey değişmez.".to_owned(),
+            false,
+        );
+    }
+    if report.sheets.is_empty() && errors == 0 {
         return (
             "Dosyada veri yok. Şablonu doldurun ve dosyayı yeniden seçin.".to_owned(),
             true,
         );
     }
     match (errors, warnings) {
-        (0, 0) => ("Dosyada hata yok.".to_owned(), false),
+        (0, 0) => (
+            "Dosyada hata yok. Yazılacakları okuyun ve \"Aktar…\"a basın.".to_owned(),
+            false,
+        ),
         (0, w) => (
-            format!("Dosyada hata yok. {w} uyarıyı kontrol edin."),
+            format!("Dosyada hata yok. {w} uyarıyı kontrol edin ve \"Aktar…\"a basın."),
             false,
         ),
         (e, 0) => (
@@ -80,13 +91,43 @@ fn summary(check: &TransferCheck) -> (String, bool) {
     }
 }
 
+/// Onay sorusu: ne eklenecek, ne değişecek.
+fn question(report: &TransferReport) -> String {
+    let added: u32 = report.sections.iter().map(|s| s.added).sum();
+    let updated: u32 = report.sections.iter().map(|s| s.updated).sum();
+    format!(
+        "Dirhem {added} kayıt ekler ve {updated} kaydı değiştirir. Aynı dosyayı yeniden \
+         seçerseniz kayıtlar ikinci kez eklenmez. Aktarılsın mı?"
+    )
+}
+
 #[component]
 pub fn TransferPage() -> impl IntoView {
     let chosen = RwSignal::new_local(None::<web_sys::File>);
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
-    let report = RwSignal::new(None::<TransferCheck>);
+    let report = RwSignal::new(None::<TransferReport>);
+    let asking = RwSignal::new(false);
 
+    let run = move |url: &'static str| {
+        let Some(file) = chosen.get_untracked() else {
+            return;
+        };
+        busy.set(true);
+        error.set(None);
+        spawn_local(async move {
+            match send(url, file).await {
+                Ok(result) => report.set(Some(result)),
+                Err(failure) => {
+                    if url == CHECK {
+                        report.set(None);
+                    }
+                    error.set(Some(error_text(&failure)));
+                }
+            }
+            busy.set(false);
+        });
+    };
     let on_choose = move |event: ev::Event| {
         let input: web_sys::HtmlInputElement = event_target(&event);
         let file = input.files().and_then(|files| files.get(0));
@@ -95,17 +136,20 @@ pub fn TransferPage() -> impl IntoView {
         let Some(file) = file else {
             return;
         };
-        chosen.set(Some(file.clone()));
+        chosen.set(Some(file));
         report.set(None);
-        error.set(None);
-        busy.set(true);
-        spawn_local(async move {
-            match send(CHECK, file).await {
-                Ok(result) => report.set(Some(result)),
-                Err(failure) => error.set(Some(error_text(&failure))),
-            }
-            busy.set(false);
-        });
+        // Denetim hiçbir şey yazmaz: dosya seçilince kendiliğinden çalışır.
+        run(CHECK);
+    };
+    let import = Callback::new(move |()| {
+        asking.set(false);
+        run(IMPORT);
+    });
+    let can_import = move || {
+        report.with(|r| {
+            r.as_ref()
+                .is_some_and(|r| !r.applied && r.errors() == 0 && !r.sections.is_empty())
+        })
     };
 
     view! {
@@ -128,7 +172,7 @@ pub fn TransferPage() -> impl IntoView {
         <section class=CARD aria-labelledby="dosya-baslik">
             <h2 id="dosya-baslik" class="font-semibold">"2. Dosyayı denetle"</h2>
             <p class="text-sm text-slate-600">
-                "Doldurduğunuz dosyayı seçin. Dirhem dosyayı okur ve denetler. Bu adım hiçbir şey yazmaz."
+                "Doldurduğunuz dosyayı seçin. Dirhem dosyayı okur, denetler ve ne yazılacağını gösterir. Bu adım hiçbir şey yazmaz."
             </p>
             <div class="flex flex-wrap items-center gap-3">
                 <label class=format!("{PRIMARY_BUTTON} cursor-pointer")>
@@ -151,19 +195,49 @@ pub fn TransferPage() -> impl IntoView {
             </div>
             <ErrorAlert message=error />
         </section>
-        {move || report.get().map(|check| view! { <Report check /> })}
+        {move || report.get().map(|report| view! { <Report report /> })}
+        <Show when=can_import>
+            <section class=CARD aria-labelledby="aktar-baslik">
+                <h2 id="aktar-baslik" class="font-semibold">"3. Aktar"</h2>
+                <p class="text-sm text-slate-600">
+                    "Dirhem yazılacakların hepsini bir defada yazar. Bir kayıt yazılamazsa hiçbiri yazılmaz."
+                </p>
+                <button
+                    type="button"
+                    class=PRIMARY_BUTTON
+                    disabled=move || busy.get()
+                    on:click=move |_| asking.set(true)
+                >
+                    "Aktar…"
+                </button>
+            </section>
+        </Show>
+        <Show when=move || asking.get()>
+            <Confirm
+                question=Signal::derive(move || report.with(|r| r.as_ref().map(question).unwrap_or_default()))
+                confirm="Aktar"
+                busy=Signal::derive(move || busy.get())
+                on_confirm=import
+                on_cancel=Callback::new(move |()| asking.set(false))
+            />
+        </Show>
     }
 }
 
 #[component]
-fn Report(check: TransferCheck) -> impl IntoView {
-    let (text, bad) = summary(&check);
-    let TransferCheck {
+fn Report(report: TransferReport) -> impl IntoView {
+    let (text, bad) = summary(&report);
+    let TransferReport {
+        applied,
         transition_day,
         source,
         sheets,
         problems,
-    } = check;
+        sections,
+        changes,
+        next_invoice_no,
+        next_form_no,
+    } = report;
     let (errors, warnings): (Vec<_>, Vec<_>) = problems
         .into_iter()
         .partition(|problem| problem.level == TransferProblemLevel::Error);
@@ -187,6 +261,14 @@ fn Report(check: TransferCheck) -> impl IntoView {
                     <dt class="text-slate-500">"Kaynak program"</dt>
                     <dd class="break-words">{source}</dd>
                 })}
+                {next_invoice_no.map(|no| view! {
+                    <dt class="text-slate-500">"Sıradaki fatura numarası"</dt>
+                    <dd>{no}</dd>
+                })}
+                {next_form_no.map(|no| view! {
+                    <dt class="text-slate-500">"Sıradaki matbu no"</dt>
+                    <dd>{no}</dd>
+                })}
             </dl>
             {(!sheets.is_empty()).then(|| view! {
                 <ul class="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2" aria-label="Okunan sayfalar">
@@ -203,6 +285,56 @@ fn Report(check: TransferCheck) -> impl IntoView {
             })}
         </section>
         <Problems title="Hatalar" items=errors error=true />
+        {(!sections.is_empty()).then(|| view! {
+            <section class=CARD aria-labelledby="yazilacak-baslik">
+                <h2 id="yazilacak-baslik" class="font-semibold">
+                    {if applied { "Yazılanlar" } else { "Yazılacaklar" }}
+                </h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class=THEAD>
+                            <tr>
+                                <th class=TH>"Kayıt"</th>
+                                <th class=format!("{TH} text-right")>"Yeni"</th>
+                                <th class=format!("{TH} text-right")>"Değişen"</th>
+                                <th class=format!("{TH} text-right")>"Aynı"</th>
+                                <th class=format!("{TH} text-right")>"Yazılmayan"</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {sections
+                                .into_iter()
+                                .map(|s| view! {
+                                    <tr>
+                                        <td class=TD>{s.title}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{s.added}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{s.updated}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{s.unchanged}</td>
+                                        <td class=format!("{TD} text-right tabular-nums")>{s.skipped}</td>
+                                    </tr>
+                                })
+                                .collect_view()}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        })}
+        {(!changes.is_empty()).then(|| {
+            let count = changes.len();
+            view! {
+                <details class=CARD open=count <= 10>
+                    <summary class="cursor-pointer font-semibold">
+                        {format!("Değişen alanlar ({count})")}
+                    </summary>
+                    <p class="mt-2 text-sm text-slate-600">
+                        "Bu kayıtlar Dirhem'de var. Dosyadaki değer Dirhem'deki değerin yerine yazılır. Boş hücre bir şey silmez."
+                    </p>
+                    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                        {changes.into_iter().map(|change| view! { <li class="break-words">{change}</li> }).collect_view()}
+                    </ul>
+                </details>
+            }
+        })}
         <Problems title="Uyarılar" items=warnings error=false />
     }
 }
@@ -212,7 +344,7 @@ fn Problems(title: &'static str, items: Vec<TransferProblem>, error: bool) -> im
     (!items.is_empty()).then(|| {
         let count = items.len();
         let lead = if error {
-            "Hatalı satır aktarılmaz. Her hatayı dosyada düzeltin."
+            "Dosyada hata varken hiçbir şey yazılmaz. Her hatayı dosyada düzeltin."
         } else {
             "Uyarı aktarımı durdurmaz. Kayıtları kontrol edin."
         };

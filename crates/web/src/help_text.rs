@@ -3441,7 +3441,8 @@ static TRANSFER: Topic = Topic {
         "Eski programdaki veriyi sayfalara yazın. Boş bıraktığınız sayfa atlanır.",
         "\"Dosya seç\"e basın. Sonra doldurduğunuz dosyayı seçin.",
         "\"Hatalar\" listesindeki her hatayı dosyada düzeltin. Sonra dosyayı yeniden seçin.",
-        "\"Uyarılar\" listesindeki kayıtları kontrol edin.",
+        "\"Yazılacaklar\" tablosunu ve \"Uyarılar\" listesini kontrol edin.",
+        "\"Aktar…\"a basın. Sonra onay penceresinde \"Aktar\"a basın.",
     ],
     terms: &[
         (
@@ -3455,12 +3456,24 @@ static TRANSFER: Topic = Topic {
         ),
         (
             "Dosya seç",
-            "Dirhem dosyayı okur ve denetler. Dosya seçmek hiçbir şey yazmaz.",
+            "Dirhem dosyayı okur, denetler ve ne yazılacağını gösterir. Dosya seçmek hiçbir şey \
+             yazmaz. Yalnız \"Aktar…\" yazar.",
         ),
         (
             "Hatalar",
-            "Bu satırlar aktarılamaz. Her hatanın yeri sayfa, satır ve sütundur. Altındaki cümle \
-             ne yapılacağını söyler.",
+            "Dosyada hata varken hiçbir şey yazılmaz. Her hatanın yeri sayfa, satır ve sütundur. \
+             Altındaki cümle ne yapılacağını söyler.",
+        ),
+        (
+            "Yeni / Değişen / Aynı / Yazılmayan",
+            "Yeni kayıt Dirhem'de yoktu. Değişen kayıt Dirhem'de vardı ve dosyadaki değer onun \
+             yerine yazılır. Aynı kayıt değişmez. Yazılmayan kaydın nedeni \"Uyarılar\" \
+             listesindedir.",
+        ),
+        (
+            "Değişen alanlar",
+            "Dirhem'de var olan kayıtların değişecek alanları. Eski değer okun solunda, yeni değer \
+             sağındadır.",
         ),
         (
             "Uyarılar",
@@ -3468,16 +3481,21 @@ static TRANSFER: Topic = Topic {
         ),
     ],
     notes: &[
+        "Aynı dosyayı yeniden seçerseniz kayıtlar ikinci kez eklenmez. Düzelttiğiniz dosya \
+         yalnız farkı yazar.",
+        "Dosyadaki boş hücre Dirhem'deki değeri silmez.",
         "Başlığı * ile biten sütun zorunludur. Başlığın notu sütunu anlatır.",
         "Sayfa ve sütun adlarını değiştirmeyin. Sütunların sırası serbesttir.",
         "Sayfalar birbirine kodla bağlanır. Açık kalemler sayfası cariyi cari koduyla ya da \
          unvanıyla söyler. Stok sayfası ürünü ürün koduyla söyler.",
         "Tarihi gg.aa.yyyy biçiminde yazın. Ondalık için virgül kullanın. Örnek: 1.250,50.",
+        "Geçmiş tarihlerin kurları Dirhem'de yoksa, kurları Kurlar sayfasına yazın.",
         "Bu sayfayı yalnız \"Firma ayarları\" izni olanlar kullanabilir.",
     ],
     related: &[
         ("Açılış (geçiş günü)", "/acilis"),
         ("Eski programdan aktarım", "/eski-program"),
+        ("Kurlar", "/kurlar"),
     ],
 };
 

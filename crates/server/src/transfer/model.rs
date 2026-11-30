@@ -8,7 +8,7 @@
 use dirhem_domain::Currency;
 use time::Date;
 
-use super::cells::{Cell, Field, Kind, Money, Percent, Period, Price, choice};
+use super::cells::{Cell, Field, Kind, Money, Percent, Period, Price, Rate, choice};
 use super::problems::Problems;
 use super::read::RawRow;
 
@@ -367,6 +367,14 @@ sheet! {
     }
 }
 
+sheet! {
+    RateRow = "Kurlar", "Geçmiş tarihlerin döviz kurları: geçmiş belgelerin ve demirbaşların TL ve EUR karşılığı için. Dirhem'de o günün kuru varsa dosyadaki kur kullanılmaz." {
+        date: Date => "Tarih", "";
+        currency: Currency => "Para birimi", "EUR ya da USD.";
+        rate: Rate => "Kur", "Bir birimin TL karşılığı: 38,5124 gibi.";
+    }
+}
+
 /// Bilgi sayfasının bir alanı (Alan, Değer, Açıklama).
 #[derive(Debug, Clone, Copy)]
 pub struct InfoField {
@@ -453,10 +461,11 @@ pub struct Transfer {
     pub past_expenses: Vec<PastExpense>,
     pub past_payments: Vec<PastPayment>,
     pub controls: Vec<Control>,
+    pub rates: Vec<RateRow>,
 }
 
 /// Veri sayfalarının başlıkları, dosyadaki sırayla (Bilgi hariç).
-pub const SHEETS: [&str; 17] = [
+pub const SHEETS: [&str; 18] = [
     Product::TITLE,
     Party::TITLE,
     Employee::TITLE,
@@ -474,6 +483,7 @@ pub const SHEETS: [&str; 17] = [
     PastExpense::TITLE,
     PastPayment::TITLE,
     Control::TITLE,
+    RateRow::TITLE,
 ];
 
 /// Şablonun okunmayan anlatım sayfası.
@@ -481,7 +491,7 @@ pub const ABOUT_SHEET: &str = "Açıklama";
 
 impl Transfer {
     /// Sayfa başına satır sayısı, `SHEETS` sırasıyla.
-    pub fn counts(&self) -> [usize; 17] {
+    pub fn counts(&self) -> [usize; 18] {
         [
             self.products.len(),
             self.parties.len(),
@@ -500,6 +510,7 @@ impl Transfer {
             self.past_expenses.len(),
             self.past_payments.len(),
             self.controls.len(),
+            self.rates.len(),
         ]
     }
 }

@@ -14,7 +14,7 @@ use super::cells::{Cell, Kind};
 use super::model::{
     ABOUT_SHEET, Cheque, Column, Control, CustomerPrice, Employee, FixedAsset, Info, Loan,
     LoanInstallment, MoneyAccount, OpenItem, OtherBalance, Party, PastExpense, PastInvoice,
-    PastInvoiceLine, PastPayment, Product, SheetRow, StockLine, Transfer,
+    PastInvoiceLine, PastPayment, Product, RateRow, SheetRow, StockLine, Transfer,
 };
 
 /// Açılır listenin ve sütun biçiminin uygulandığı son satır.
@@ -47,7 +47,8 @@ impl Formats {
 fn number_format(kind: Kind) -> Format {
     match kind {
         Kind::Number(2) => Format::new().set_num_format("#,##0.00"),
-        Kind::Number(_) => Format::new().set_num_format("#,##0.00##"),
+        Kind::Number(4) => Format::new().set_num_format("#,##0.00##"),
+        Kind::Number(_) => Format::new().set_num_format("#,##0.00####"),
         Kind::Integer => Format::new().set_num_format("0"),
         Kind::Date => Format::new().set_num_format("dd.mm.yyyy"),
         Kind::Text | Kind::Month | Kind::Choice(_) => Format::new().set_num_format("@"),
@@ -196,7 +197,7 @@ fn about_sheet(book: &mut Workbook, formats: &Formats) -> Result<(), XlsxError> 
         sheet.write_string(row, 0, text)?;
     }
     row += 1;
-    let sections: [(&str, &str, &[Column]); 18] = [
+    let sections: [(&str, &str, &[Column]); 19] = [
         (Info::TITLE, Info::ABOUT, &[]),
         (Product::TITLE, Product::ABOUT, Product::COLUMNS),
         (Party::TITLE, Party::ABOUT, Party::COLUMNS),
@@ -235,6 +236,7 @@ fn about_sheet(book: &mut Workbook, formats: &Formats) -> Result<(), XlsxError> 
         (PastExpense::TITLE, PastExpense::ABOUT, PastExpense::COLUMNS),
         (PastPayment::TITLE, PastPayment::ABOUT, PastPayment::COLUMNS),
         (Control::TITLE, Control::ABOUT, Control::COLUMNS),
+        (RateRow::TITLE, RateRow::ABOUT, RateRow::COLUMNS),
     ];
     for (title, about, columns) in sections {
         row += 1;
@@ -276,6 +278,7 @@ pub fn workbook(transfer: &Transfer) -> Result<Vec<u8>, XlsxError> {
     data_sheet(&mut book, &formats, &transfer.past_expenses)?;
     data_sheet(&mut book, &formats, &transfer.past_payments)?;
     data_sheet(&mut book, &formats, &transfer.controls)?;
+    data_sheet(&mut book, &formats, &transfer.rates)?;
     // Dosya Bilgi sayfasında açılır.
     if let Ok(sheet) = book.worksheet_from_name(Info::TITLE) {
         sheet.set_active(true);

@@ -198,6 +198,26 @@ impl Value for Price {
     }
 }
 
+/// Kur: bir birimin TL karşılığı, altı basamak, sıfırdan büyük.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Rate(pub Decimal);
+
+impl Value for Rate {
+    const KIND: Kind = Kind::Number(6);
+
+    fn parse(cell: &Data) -> Result<Self, String> {
+        let value = rounded(cell, 6)?;
+        if value <= Decimal::ZERO {
+            return Err("Sıfırdan büyük bir kur yazın.".to_owned());
+        }
+        Ok(Rate(value))
+    }
+
+    fn cell(&self) -> Cell {
+        Cell::Number(self.0, 6)
+    }
+}
+
 /// Yüzde: 0 ile 100 arası, iki basamak (`%5` için 5 yazılır).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Percent(pub Decimal);

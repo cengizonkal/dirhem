@@ -7,8 +7,12 @@
 //! Yollar:
 //! - `GET /api/v1/transfer/template`: boş şablon;
 //! - `GET /api/v1/transfer/sample`: sahte verili örnek;
-//! - `POST /api/v1/transfer/check`: yüklenen dosyayı denetler, hiçbir şey yazmaz.
+//! - `POST /api/v1/transfer/check`: yüklenen dosyayı denetler; hata yoksa aktarımı dener ve
+//!   geri alır (ön izleme: rapor yazılacak olanın tam kendisidir);
+//! - `POST /api/v1/transfer/import`: aynı dosyayı tek transaction'da yazar. Dosyada hata varsa
+//!   hiçbir şey yazılmaz.
 
+pub mod apply;
 pub mod cells;
 pub mod model;
 pub mod problems;
@@ -22,14 +26,14 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use dirhem_api_types::{CurrentUser, Permission, TransferCheck, TransferSheetCount};
+use dirhem_api_types::{CurrentUser, Permission, TransferReport, TransferSheetCount};
 use dirhem_domain::Currency;
 use rust_decimal::Decimal;
 
 use crate::error::ApiError;
 use crate::old_program::fold;
 use crate::reports::excel;
-use crate::{AppState, authz};
+use crate::{AppState, audit, authz};
 
 use model::{Info, SHEETS, Transfer};
 use problems::Problems;
@@ -45,6 +49,10 @@ pub fn protected_routes() -> Router<AppState> {
         .route(
             "/api/v1/transfer/check",
             post(check).layer(DefaultBodyLimit::max(MAX_BYTES)),
+        )
+        .route(
+            "/api/v1/transfer/import",
+            post(import).layer(DefaultBodyLimit::max(MAX_BYTES)),
         )
 }
 
@@ -72,18 +80,103 @@ async fn check(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     body: Bytes,
-) -> Result<Json<TransferCheck>, ApiError> {
+) -> Result<Json<TransferReport>, ApiError> {
     authz::require(&user, Permission::SettingsEdit)?;
-    if body.is_empty() {
-        return Err(file_error("Dosya seçilmedi."));
-    }
-    let (transfer, mut problems) = read::read(&body).map_err(file_error)?;
-    let known = known(&state.db).await?;
-    validate::validate(&transfer, &known, &mut problems);
-    Ok(Json(report(&transfer, problems)))
+    run(&state, &user, &body, false).await.map(Json)
 }
 
-fn report(transfer: &Transfer, problems: Problems) -> TransferCheck {
+async fn import(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    body: Bytes,
+) -> Result<Json<TransferReport>, ApiError> {
+    authz::require(&user, Permission::SettingsEdit)?;
+    let report = run(&state, &user, &body, true).await?;
+    if !report.applied {
+        return Err(ApiError::Conflict(format!(
+            "Dosyada {} hata var. Hiçbir şey yazılmadı. Önce hataları düzeltin.",
+            report.errors()
+        )));
+    }
+    Ok(Json(report))
+}
+
+/// Dosyayı okur ve denetler. Hata yoksa aktarımı yapar: `apply` ise yazar, değilse geri alır.
+async fn run(
+    state: &AppState,
+    user: &CurrentUser,
+    bytes: &[u8],
+    apply: bool,
+) -> Result<TransferReport, ApiError> {
+    if bytes.is_empty() {
+        return Err(file_error("Dosya seçilmedi."));
+    }
+    let (transfer, mut problems) = read::read(bytes).map_err(file_error)?;
+    let known = known(&state.db).await?;
+    validate::validate(&transfer, &known, &mut problems);
+    if problems.has_errors() {
+        return Ok(report(&transfer, problems, None));
+    }
+    let mut tx = state.db.begin().await?;
+    // Aynı anda iki aktarım olmasın.
+    sqlx::query("LOCK TABLE import_links IN EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    let mut writer = apply::Apply::new(&state.db, user, &transfer, &mut problems);
+    writer.cards(&mut tx).await?;
+    writer.finish_changes();
+    let result = Written {
+        sections: std::mem::take(&mut writer.sections),
+        changes: std::mem::take(&mut writer.changes),
+        next_invoice_no: writer.next_invoice_no.take(),
+        next_form_no: writer.next_form_no.take(),
+    };
+    drop(writer);
+    let summary = result
+        .sections
+        .iter()
+        .map(|s| format!("{} {}+{}", s.title.to_lowercase(), s.added, s.updated))
+        .collect::<Vec<_>>()
+        .join(", ");
+    audit::record(
+        &mut tx,
+        user,
+        audit::Entry {
+            action: "import",
+            entity_type: "transfer",
+            entity_id: None,
+            summary: format!(
+                "Aktarım dosyası{}: {summary} (eklenen+değişen)",
+                transfer
+                    .info
+                    .source
+                    .as_ref()
+                    .map(|source| format!(" ({source})"))
+                    .unwrap_or_default()
+            ),
+            changes: None,
+        },
+    )
+    .await?;
+    if apply {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    let mut report = report(&transfer, problems, Some(result));
+    report.applied = apply;
+    Ok(report)
+}
+
+/// Aktarımın yazdıkları.
+struct Written {
+    sections: Vec<dirhem_api_types::TransferSection>,
+    changes: Vec<String>,
+    next_invoice_no: Option<String>,
+    next_form_no: Option<i32>,
+}
+
+fn report(transfer: &Transfer, problems: Problems, written: Option<Written>) -> TransferReport {
     let sheets = SHEETS
         .iter()
         .zip(transfer.counts())
@@ -95,7 +188,14 @@ fn report(transfer: &Transfer, problems: Problems) -> TransferCheck {
         .collect();
     let mut order = vec![Info::TITLE];
     order.extend(SHEETS);
-    TransferCheck {
+    let written = written.unwrap_or(Written {
+        sections: Vec::new(),
+        changes: Vec::new(),
+        next_invoice_no: None,
+        next_form_no: None,
+    });
+    TransferReport {
+        applied: false,
         transition_day: transfer
             .info
             .transition_day
@@ -103,6 +203,10 @@ fn report(transfer: &Transfer, problems: Problems) -> TransferCheck {
         source: transfer.info.source.clone(),
         sheets,
         problems: problems.sorted(&order),
+        sections: written.sections,
+        changes: written.changes,
+        next_invoice_no: written.next_invoice_no,
+        next_form_no: written.next_form_no,
     }
 }
 
