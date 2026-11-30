@@ -2506,6 +2506,11 @@ static DUES: Topic = Topic {
         ),
         ("Devir", "Ekstrenin başlangıç tarihinden önceki bakiye."),
         (
+            "Geçiş öncesi",
+            "Eski programdaki faturalar ve aktarım dosyasındaki tahsilatlar. Bu satırlar bilgi \
+             içindir ve bakiyeye girmez. Geçiş günündeki borç açılış kalemleridir.",
+        ),
+        (
             "Durum",
             "Bekleme gününe göre yazar: 0–30 gün BEKLİYOR, 31–60 gün DİKKAT, 61–90 gün GECİKMİŞ, \
              91 gün ve üstü KRİTİK.",

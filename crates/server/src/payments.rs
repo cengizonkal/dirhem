@@ -2119,6 +2119,7 @@ async fn statement_in(
             balance,
         });
     }
+    let history = statement_history(db, party_id, currency, request).await?;
     Ok(Statement {
         party_id,
         party_name: request.party_name.clone(),
@@ -2128,7 +2129,62 @@ async fn statement_in(
         opening_balance: opening,
         lines,
         closing_balance: balance,
+        history,
     })
+}
+
+/// Geçiş öncesi hareketler: eski faturalar (iptal edilmemiş, KDV dahil) ve aktarım dosyasının
+/// geçmiş tahsilat ve ödemeleri. Muhasebe kaydı değildir; ekstrenin bakiyesine girmez.
+async fn statement_history(
+    db: &sqlx::PgPool,
+    party_id: Uuid,
+    currency: Currency,
+    request: &StatementRequest,
+) -> Result<Vec<StatementLine>, ApiError> {
+    let rows: Vec<(Date, String, Uuid, String, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT invoice_date, 'legacy_invoice', id,
+                'Eski fatura ' || legacy_no || coalesce(' · matbu ' || form_no, ''),
+                gross_amount, 0::numeric
+           FROM legacy_invoices
+          WHERE customer_id = $1 AND currency = $2 AND NOT is_cancelled
+            AND ($3::date IS NULL OR invoice_date >= $3)
+            AND ($4::date IS NULL OR invoice_date <= $4)
+         UNION ALL
+         SELECT payment_date, 'legacy_payment', id,
+                CASE direction WHEN 'in' THEN 'Tahsilat' ELSE 'Ödeme' END
+                    || coalesce(' · ' || doc_no, '') || coalesce(' · ' || description, ''),
+                CASE WHEN direction = 'out' THEN amount ELSE 0 END,
+                CASE WHEN direction = 'in' THEN amount ELSE 0 END
+           FROM legacy_payments
+          WHERE party_id = $1 AND currency = $2
+            AND ($3::date IS NULL OR payment_date >= $3)
+            AND ($4::date IS NULL OR payment_date <= $4)
+          ORDER BY 1, 2 DESC, 4",
+    )
+    .bind(party_id)
+    .bind(currency.code())
+    .bind(request.from)
+    .bind(request.to)
+    .fetch_all(db)
+    .await?;
+    let mut balance = Decimal::ZERO;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(date, source_type, source_id, description, debit, credit)| {
+                balance += debit - credit;
+                StatementLine {
+                    date,
+                    source_type,
+                    source_id,
+                    description,
+                    debit,
+                    credit,
+                    balance,
+                }
+            },
+        )
+        .collect())
 }
 
 /// Cari ekstresi: carinin o para birimindeki hesap hareketleri (120, 159, 320, 335), devir

@@ -276,6 +276,10 @@ pub struct Statement {
     pub opening_balance: Decimal,
     pub lines: Vec<StatementLine>,
     pub closing_balance: Decimal,
+    /// Geçiş öncesi hareketler (eski programın faturaları, aktarım dosyasının geçmiş tahsilat ve
+    /// ödemeleri): bilgi içindir, bakiyeye girmez. Bakiye sütunu kendi içindeki toplamdır.
+    #[serde(default)]
+    pub history: Vec<StatementLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

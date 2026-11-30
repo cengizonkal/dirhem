@@ -77,6 +77,22 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     if (!list.some(p => p.code === 'KH-100')) throw new Error('ürün yazılmadı');
   });
 
+  await step('statement', async () => {
+    // Ekstre: geçiş öncesi faturalar ve tahsilat devrin üstünde, bakiyeye girmeden.
+    const parties = await page.evaluate(async () => (await (await fetch('/api/v1/parties?q=Deniz')).json()));
+    const list = Array.isArray(parties) ? parties : (parties.items ?? parties.parties ?? []);
+    const party = list.find(p => p.name === 'Deniz Otel Ltd.');
+    if (!party) throw new Error('cari bulunamadı');
+    await page.goto(`${BASE}/vade?ekstre=${party.id}`);
+    const summary = page.getByText('Geçiş öncesi: 3 hareket');
+    await summary.click();
+    await page.getByText('Tahsilat · TH-77', { exact: false }).waitFor();
+    await page.getByText('Faturalar 1.972,00 EUR · tahsilatlar 300,00 EUR').waitFor();
+    await page.screenshot({ path: `${out}/transfer-statement.png`, fullPage: true });
+    await page.goto(`${BASE}/aktarim`);
+    await page.getByRole('heading', { name: '1. Şablon' }).waitFor();
+  });
+
   await step('again', async () => {
     // Aynı dosya ikinci kez: hiçbir şey eklenmez.
     await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'ornek.xlsx', mimeType: XLSX, buffer: sample });

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use dirhem_api_types::{
     DocumentKind, OpenItem, OpenStatement, OpenStatementSection, PartyBalance, PaymentDirection,
-    Statement,
+    Statement, StatementLine,
 };
 use dirhem_domain::aging::{self, AgingStatus};
 use dirhem_domain::{Currency, format};
@@ -737,6 +737,58 @@ const STATEMENT_COLUMNS: &str = "sm:grid-cols-[6.5rem_minmax(0,1fr)_minmax(6rem,
 /// Bir para biriminin ekstresi. Geniş ekranda tablo gibi borç, alacak ve bakiye sütunları;
 /// telefonda kart: solda açıklama (tarihiyle), sağda artı ya da eksi tutar ve bakiye. Her tutar
 /// bir kez yazılır: geniş ekranda borç ya da alacak sütununa, telefonda sağa yerleşir.
+/// Geçiş öncesi hareketler (eski faturalar, geçmiş tahsilat ve ödemeler): bilgi içindir,
+/// ekstrenin bakiyesine girmez. Geçiş günündeki bakiye açılış kalemleridir (devirden sonra).
+#[component]
+fn StatementHistory(history: Vec<StatementLine>, code: Currency) -> impl IntoView {
+    let count = history.len();
+    let invoices: Decimal = history.iter().map(|line| line.debit).sum();
+    let collections: Decimal = history.iter().map(|line| line.credit).sum();
+    view! {
+        <details class=format!("{LIST_BOX} mt-2 px-4 py-2")>
+            <summary class="cursor-pointer text-sm font-medium">
+                {format!("Geçiş öncesi: {count} hareket")}
+            </summary>
+            <p class="mt-1 text-xs text-slate-600">
+                "Eski programdaki faturalar ve aktarım dosyasındaki tahsilatlar. Bu satırlar bakiyeye girmez. Geçiş günündeki borç, aşağıdaki açılış kalemleridir."
+            </p>
+            <ul class="mt-2 divide-y divide-slate-100 text-sm">
+                {history
+                    .into_iter()
+                    .map(|line| {
+                        let link = source_link(&line.source_type, line.source_id);
+                        let (value, sign) = if line.debit.is_zero() {
+                            (line.credit, "−")
+                        } else {
+                            (line.debit, "+")
+                        };
+                        view! {
+                            <li class="flex items-baseline justify-between gap-3 py-1.5 text-slate-600">
+                                <span class="min-w-0 break-words">
+                                    <span class="whitespace-nowrap">{format::date(line.date)}</span>
+                                    " · "
+                                    {match link {
+                                        Some(href) => view! { <A href=href attr:class="text-sky-800 hover:underline">{line.description.clone()}</A> }.into_any(),
+                                        None => view! { <span>{line.description.clone()}</span> }.into_any(),
+                                    }}
+                                </span>
+                                <span class="whitespace-nowrap tabular-nums">{format!("{sign}{}", format::decimal(value, 2))}</span>
+                            </li>
+                        }
+                    })
+                    .collect_view()}
+            </ul>
+            <p class="mt-2 text-xs text-slate-600 tabular-nums">
+                {format!(
+                    "Faturalar {} · tahsilatlar {}",
+                    money(invoices, code),
+                    money(collections, code)
+                )}
+            </p>
+        </details>
+    }
+}
+
 #[component]
 fn StatementTable(statement: Statement) -> impl IntoView {
     let code = statement.currency;
@@ -752,6 +804,10 @@ fn StatementTable(statement: Statement) -> impl IntoView {
                     {format!("Bakiye {}", money(statement.closing_balance, code))}
                 </span>
             </div>
+            {(!statement.history.is_empty()).then(|| {
+                let history = statement.history.clone();
+                view! { <StatementHistory history code /> }
+            })}
             <ul class=format!("{LIST_BOX} mt-2")>
                 <li aria-hidden="true" class=format!("hidden {THEAD} px-4 py-2.5 font-semibold sm:grid {STATEMENT_COLUMNS}")>
                     <span>"Tarih"</span>

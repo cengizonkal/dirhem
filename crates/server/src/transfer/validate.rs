@@ -88,6 +88,8 @@ struct Index<'a> {
     known: &'a Known,
     products: HashMap<String, &'a Product>,
     party_codes: HashMap<String, Roles>,
+    /// Dosyadaki cari kodu → unvanı (`fold`): aynı cariyi kodla ve unvanla eşlemek için.
+    code_names: HashMap<String, String>,
     party_names: HashMap<String, Roles>,
     employees: HashSet<String>,
     money_accounts: HashMap<String, Currency>,
@@ -117,6 +119,11 @@ impl<'a> Index<'a> {
                 .parties
                 .iter()
                 .map(|party| (fold(&party.name), roles(party)))
+                .collect(),
+            code_names: transfer
+                .parties
+                .iter()
+                .filter_map(|party| Some((fold(party.code.as_ref()?), fold(&party.name))))
                 .collect(),
             employees: transfer
                 .employees
@@ -157,6 +164,12 @@ impl<'a> Index<'a> {
             customer: found.iter().any(|party| party.customer),
             supplier: found.iter().any(|party| party.supplier),
         })
+    }
+
+    /// Carinin dosyadaki kimliği: kod yazıldıysa o carinin unvanı (`fold`).
+    fn party_key(&self, text: &str) -> String {
+        let key = fold(text);
+        self.code_names.get(&key).cloned().unwrap_or(key)
     }
 
     fn employee(&self, text: &str) -> bool {
@@ -223,6 +236,7 @@ pub fn validate(transfer: &Transfer, known: &Known, problems: &mut Problems) {
     past_lines(&transfer.past_lines, &index, problems);
     past_expenses(&transfer.past_expenses, &index, day, problems);
     past_payments(&transfer.past_payments, &index, day, problems);
+    history_balances(transfer, &index, problems);
     controls(&transfer.controls, problems);
     rates(&transfer.rates, problems);
 }
@@ -825,6 +839,81 @@ fn past_payments(rows: &[PastPayment], index: &Index, day: Option<Date>, problem
                 "Cari",
                 &payment.party,
                 problems,
+            );
+        }
+    }
+}
+
+/// Geçmiş faturalar − tahsilatlar (+ müşteriye ödemeler) = açık alacak kalemleri. Yalnız
+/// tahsilatı olan müşteriler için karşılaştırılır; fark uyarıdır.
+fn history_balances(transfer: &Transfer, index: &Index, problems: &mut Problems) {
+    use std::collections::BTreeMap;
+    let mut collected: HashSet<String> = HashSet::new();
+    let mut paid: BTreeMap<(String, &str), Decimal> = BTreeMap::new();
+    for payment in &transfer.past_payments {
+        let key = index.party_key(&payment.party);
+        let sign = match payment.direction {
+            super::model::PaymentDirection::Collection => {
+                collected.insert(key.clone());
+                Decimal::ONE
+            }
+            super::model::PaymentDirection::Payment => -Decimal::ONE,
+        };
+        *paid.entry((key, payment.currency.code())).or_default() += sign * payment.amount.0;
+    }
+    if collected.is_empty() {
+        return;
+    }
+    let mut invoiced: BTreeMap<(String, &str), Decimal> = BTreeMap::new();
+    let mut names: HashMap<String, String> = HashMap::new();
+    for invoice in transfer
+        .past_invoices
+        .iter()
+        .filter(|invoice| !invoice.cancelled.unwrap_or(false))
+    {
+        let key = index.party_key(&invoice.party);
+        names
+            .entry(key.clone())
+            .or_insert_with(|| invoice.party.clone());
+        let gross = invoice.gross.map_or(invoice.net.0 + invoice.vat.0, |g| g.0);
+        *invoiced.entry((key, invoice.currency.code())).or_default() += gross;
+    }
+    let mut open: BTreeMap<(String, &str), Decimal> = BTreeMap::new();
+    for item in transfer
+        .open_items
+        .iter()
+        .filter(|item| item.direction == Direction::Receivable)
+    {
+        *open
+            .entry((index.party_key(&item.party), item.currency.code()))
+            .or_default() += item.amount.0;
+    }
+    for ((key, currency), total) in &invoiced {
+        if !collected.contains(key) {
+            continue;
+        }
+        let collections = paid
+            .get(&(key.clone(), *currency))
+            .copied()
+            .unwrap_or_default();
+        let expected = *total - collections;
+        let found = open
+            .get(&(key.clone(), *currency))
+            .copied()
+            .unwrap_or_default();
+        if (expected - found).abs() >= Decimal::new(1, 2) {
+            let name = names.get(key).cloned().unwrap_or_else(|| key.clone());
+            problems.warning(
+                At::sheet(PastPayment::TITLE).with_value(&name),
+                format!(
+                    "{name} ({currency}): geçmiş faturalar {} − tahsilatlar {} = {}, ama açık \
+                     kalemler {}. Fark {}. Eksik tahsilat ya da açık kalem olabilir.",
+                    dirhem_domain::format::decimal(*total, 2),
+                    dirhem_domain::format::decimal(collections, 2),
+                    dirhem_domain::format::decimal(expected, 2),
+                    dirhem_domain::format::decimal(found, 2),
+                    dirhem_domain::format::decimal(expected - found, 2)
+                ),
             );
         }
     }

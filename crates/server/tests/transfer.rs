@@ -206,6 +206,7 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
         // Dördüncü fatura iptal: deftere girmez.
         ("Geçmiş satışlar", (3, 0, 0, 0)),
         ("Geçmiş giderler", (4, 0, 0, 0)),
+        ("Geçmiş tahsilat ve ödemeler", (2, 0, 0, 0)),
     ]);
     assert_eq!(sections(&preview), expected);
     assert_eq!(preview.next_invoice_no.as_deref(), Some("KM-2026-00121"));
@@ -685,4 +686,63 @@ async fn past_sales_and_expenses_go_into_the_books_with_their_dates(db: PgPool) 
     .await
     .unwrap();
     assert_eq!(rent, vec![dec!(9800), dec!(26000)]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_statement_shows_the_history_before_the_transition(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    import(&admin, template::workbook(&sample()).unwrap()).await;
+    let party: uuid::Uuid =
+        sqlx::query_scalar("SELECT id FROM parties WHERE name = 'Deniz Otel Ltd.'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let statement: dirhem_api_types::Statement = admin
+        .get(&format!("/api/v1/parties/{party}/statement?currency=EUR"))
+        .await
+        .json();
+    // İptal edilen fatura yok; iki fatura ve bir tahsilat; toplam açık kalemlere eşit.
+    let history: Vec<(&str, rust_decimal::Decimal, rust_decimal::Decimal)> = statement
+        .history
+        .iter()
+        .map(|line| (line.source_type.as_str(), line.debit, line.credit))
+        .collect();
+    assert_eq!(
+        history,
+        vec![
+            ("legacy_invoice", dec!(1032.40), dec!(0)),
+            ("legacy_invoice", dec!(939.60), dec!(0)),
+            ("legacy_payment", dec!(0), dec!(300)),
+        ]
+    );
+    assert_eq!(statement.history.last().unwrap().balance, dec!(1672));
+    // Ekstrenin bakiyesi açılış kalemleridir; geçmiş bakiyeye girmez.
+    assert_eq!(statement.closing_balance, dec!(1672));
+
+    // Aynı dosya: arşiv satırı çoğalmaz.
+    let again = import(&admin, template::workbook(&sample()).unwrap()).await;
+    assert_eq!(
+        sections(&again)["Geçmiş tahsilat ve ödemeler"],
+        (0, 0, 2, 0)
+    );
+    assert_eq!(count(&db, "legacy_payments").await, 2);
+
+    // Tahsilat eksik yazıldı: denetim farkı uyarır, satır değişti, eskisi silinir.
+    let mut short = sample();
+    short.past_payments[0].amount = Money(dec!(200));
+    let report = import(&admin, template::workbook(&short).unwrap()).await;
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.message.contains("Fark 100,00")),
+        "{:?}",
+        report.problems
+    );
+    assert_eq!(
+        sections(&report)["Geçmiş tahsilat ve ödemeler"],
+        (1, 1, 1, 0)
+    );
+    assert_eq!(count(&db, "legacy_payments").await, 2);
 }

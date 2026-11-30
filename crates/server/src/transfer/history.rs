@@ -15,6 +15,8 @@
 //!   `import_links`te durur: aynı satır ikinci kez yazılmaz. Sayfa doluysa sayfa geçmiş
 //!   giderlerin tamamıdır: dosyadan silinen ya da değişen satırın eski kaydı iptal edilir.
 //!   Tutar KDV hariçtir; KDV o dönemde ödenmiştir, deftere girmez (notta yazar).
+//! - Geçmiş tahsilat ve ödemeler: salt okunur arşiv (`legacy_payments`), muhasebe kaydı yok.
+//!   Cari ekstresinde devrin üstünde, geçmiş faturalarla birlikte bilgi için görünür.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,7 +29,9 @@ use time::Date;
 use uuid::Uuid;
 
 use super::apply::{Apply, section};
-use super::model::{ExpenseKind, PastExpense, PastInvoice, PastInvoiceLine, SheetRow};
+use super::model::{
+    ExpenseKind, PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PaymentDirection, SheetRow,
+};
 use super::problems::At;
 use crate::error::ApiError;
 use crate::ledger;
@@ -142,6 +146,27 @@ enum Skip {
     Other,
 }
 
+fn payment_key(payment: &PastPayment, nth: usize) -> String {
+    let mut hash = Sha256::new();
+    hash.update(format!(
+        "{}|{}|{}|{}|{}|{}|{}|{nth}",
+        fold(&payment.party),
+        payment.date,
+        payment.direction.label(),
+        payment.currency.code(),
+        payment.amount.0.normalize(),
+        payment.doc_no.as_deref().unwrap_or_default(),
+        payment.description.as_deref().unwrap_or_default(),
+    ));
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("p:{digest}")
+}
+
 #[derive(Clone)]
 struct Category {
     id: Uuid,
@@ -153,7 +178,78 @@ impl Apply<'_> {
     /// Geçmiş satışlar ve geçmiş giderler.
     pub async fn history(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
         self.past_sales(tx).await?;
-        self.past_expenses(tx).await
+        self.past_expenses(tx).await?;
+        self.past_payments(tx).await
+    }
+
+    // -------------------------------------------------------------------------
+    // Geçmiş tahsilat ve ödemeler (salt okunur arşiv)
+    // -------------------------------------------------------------------------
+
+    /// Dolu sayfa geçmiş tahsilat ve ödemelerin tamamıdır: dosyada olmayan arşiv satırları
+    /// silinir, yeniler eklenir. Muhasebe kaydı yazılmaz.
+    async fn past_payments(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
+        let file = self.file;
+        if file.past_payments.is_empty() {
+            return Ok(());
+        }
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut wanted = Vec::with_capacity(file.past_payments.len());
+        for payment in &file.past_payments {
+            let base = payment_key(payment, 0);
+            let nth = seen.entry(base).or_default();
+            *nth += 1;
+            wanted.push((payment_key(payment, *nth - 1), payment));
+        }
+        let keys: Vec<String> = wanted.iter().map(|(key, _)| key.clone()).collect();
+        let removed = sqlx::query("DELETE FROM legacy_payments WHERE NOT (import_key = ANY($1))")
+            .bind(&keys)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let mut section = section("Geçmiş tahsilat ve ödemeler");
+        section.updated = u32::try_from(removed).unwrap_or(u32::MAX);
+        for (key, payment) in wanted {
+            let party = self.party(&payment.party);
+            let name = match party {
+                Some(id) => {
+                    sqlx::query_scalar("SELECT name FROM parties WHERE id = $1")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?
+                }
+                None => payment.party.trim().to_owned(),
+            };
+            let added = sqlx::query(
+                "INSERT INTO legacy_payments (id, party_id, party_name, payment_date, direction,
+                                              currency, amount, doc_no, description, import_key)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 ON CONFLICT (import_key) DO NOTHING",
+            )
+            .bind(Uuid::now_v7())
+            .bind(party)
+            .bind(&name)
+            .bind(payment.date)
+            .bind(match payment.direction {
+                PaymentDirection::Collection => "in",
+                PaymentDirection::Payment => "out",
+            })
+            .bind(payment.currency.code())
+            .bind(payment.amount.0)
+            .bind(crate::input::optional(payment.doc_no.clone()))
+            .bind(crate::input::optional(payment.description.clone()))
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if added > 0 {
+                section.added += 1;
+            } else {
+                section.unchanged += 1;
+            }
+        }
+        self.sections.push(section);
+        Ok(())
     }
 
     fn locked(&self, date: Date) -> bool {
