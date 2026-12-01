@@ -10,7 +10,8 @@ use time::Date;
 use super::model::{
     Cheque, Control, CustomerPrice, Direction, Employee, ExpenseKind, FixedAsset, Info, Loan,
     LoanInstallment, MoneyAccount, OpenItem, OtherBalance, Party, PastExpense, PastInvoice,
-    PastInvoiceLine, PastPayment, Product, ProductKind, RateRow, SheetRow, StockLine, Transfer,
+    PastInvoiceLine, PastPayment, PastPurchase, Product, ProductKind, RateRow, SheetRow, StockLine,
+    Transfer,
 };
 use super::problems::{At, Problems};
 use crate::old_program::fold;
@@ -241,6 +242,7 @@ pub fn validate(transfer: &Transfer, known: &Known, problems: &mut Problems) {
     customer_prices(&transfer.customer_prices, &index, problems);
     past_invoices(&transfer.past_invoices, &index, day, problems);
     past_lines(&transfer.past_lines, &index, problems);
+    past_purchases(&transfer.past_purchases, &index, day, problems);
     past_expenses(&transfer.past_expenses, &index, day, problems);
     past_payments(&transfer.past_payments, &index, day, problems);
     history_balances(transfer, &index, problems);
@@ -811,6 +813,37 @@ fn past_lines(rows: &[PastInvoiceLine], index: &Index, problems: &mut Problems) 
             problems.warning(
                 at("Ürün kodu").with_value(code),
                 "Ürün bulunamadı. Kalem arşive ürün adıyla girer.",
+            );
+        }
+    }
+}
+
+fn past_purchases(
+    rows: &[PastPurchase],
+    index: &Index,
+    day: Option<Date>,
+    problems: &mut Problems,
+) {
+    for purchase in rows {
+        let at = |column| At::cell(PastPurchase::TITLE, purchase.row, column);
+        before_day(purchase.date, day, at("Tarih"), problems);
+        positive(purchase.net.0, at("KDV hariç"), problems);
+        if index.party(&purchase.party).is_none() {
+            problems.warning(
+                at("Tedarikçi").with_value(&purchase.party),
+                "Tedarikçi bulunamadı. Alış arşive unvanla girer.",
+            );
+        }
+        let vat = purchase.vat.map(|v| v.0).unwrap_or_default();
+        if let Some(gross) = purchase.gross
+            && (purchase.net.0 + vat - gross.0).abs() > Decimal::new(1, 2)
+        {
+            problems.error(
+                at("Toplam"),
+                format!(
+                    "Toplam, KDV hariç ile KDV'nin toplamı değil ({}). Tutarları kontrol edin.",
+                    dirhem_domain::format::decimal(purchase.net.0 + vat, 2)
+                ),
             );
         }
     }

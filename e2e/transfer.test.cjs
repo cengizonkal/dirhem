@@ -93,6 +93,27 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.getByRole('heading', { name: '1. Şablon' }).waitFor();
   });
 
+  await step('past-purchases', async () => {
+    // Geçmiş alışlar alış listesinde "eski program" rozetiyle; taslak süzgecinde görünmez.
+    await page.goto(`${BASE}/alis`);
+    const list = page.getByRole('list', { name: 'Alış faturaları' });
+    const card = list.getByRole('listitem').filter({ hasText: 'Örnek Kağıt A.Ş.' });
+    await card.getByText('eski program', { exact: true }).waitFor();
+    await card.getByText('Fatura no A-4411').waitFor();
+    await card.getByText('13.920,00 TRY').waitFor();
+    await page.getByText('eski programdan 2 alış').waitFor();
+    await page.getByLabel('Alışlarda ara').fill('ES-2026');
+    await page.getByText('eski programdan 1 alış').waitFor();
+    await list.getByText('Euro Supplies GmbH').waitFor();
+    if (await list.getByText('Örnek Kağıt A.Ş.').count()) throw new Error('arama eski alışları süzmedi');
+    await page.getByLabel('Alışlarda ara').fill('');
+    await page.getByLabel('Durum').selectOption('draft');
+    await page.getByText('Bu aramaya ve süzgece uyan alış yok.').waitFor();
+    await page.screenshot({ path: `${out}/transfer-past-purchases.png`, fullPage: true });
+    await page.goto(`${BASE}/aktarim`);
+    await page.getByRole('heading', { name: '1. Şablon' }).waitFor();
+  });
+
   await step('again', async () => {
     // Aynı dosya ikinci kez: hiçbir şey eklenmez.
     await page.getByLabel('Aktarım dosyası').setInputFiles({ name: 'ornek.xlsx', mimeType: XLSX, buffer: sample });

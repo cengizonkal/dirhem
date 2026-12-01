@@ -17,6 +17,9 @@
 //!   Tutar KDV hariçtir; KDV o dönemde ödenmiştir, deftere girmez (notta yazar).
 //! - Geçmiş tahsilat ve ödemeler: salt okunur arşiv (`legacy_payments`), muhasebe kaydı yok.
 //!   Cari ekstresinde devrin üstünde, geçmiş faturalarla birlikte bilgi için görünür.
+//! - Geçmiş alışlar: salt okunur arşiv (`legacy_purchases`), muhasebe kaydı ve stok hareketi
+//!   yok (stok ve borç açılışta, satılan malın maliyeti geçmiş satışlarda). Alış faturaları
+//!   listesinde bilgi için görünür.
 
 use std::collections::{HashMap, HashSet};
 
@@ -30,7 +33,8 @@ use uuid::Uuid;
 
 use super::apply::{Apply, section};
 use super::model::{
-    ExpenseKind, PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PaymentDirection, SheetRow,
+    ExpenseKind, PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PastPurchase,
+    PaymentDirection, SheetRow,
 };
 use super::problems::At;
 use crate::error::ApiError;
@@ -167,6 +171,27 @@ fn payment_key(payment: &PastPayment, nth: usize) -> String {
     format!("p:{digest}")
 }
 
+fn purchase_key(purchase: &PastPurchase, nth: usize) -> String {
+    let mut hash = Sha256::new();
+    hash.update(format!(
+        "{}|{}|{}|{}|{}|{}|{}|{nth}",
+        fold(&purchase.party),
+        purchase.doc_no.as_deref().map(fold).unwrap_or_default(),
+        purchase.date,
+        purchase.currency.code(),
+        purchase.net.0.normalize(),
+        purchase.vat.map(|v| v.0.normalize()).unwrap_or_default(),
+        purchase.description.as_deref().unwrap_or_default(),
+    ));
+    let digest: String = hash
+        .finalize()
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("a:{digest}")
+}
+
 #[derive(Clone)]
 struct Category {
     id: Uuid,
@@ -179,7 +204,8 @@ impl Apply<'_> {
     pub async fn history(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
         self.past_sales(tx).await?;
         self.past_expenses(tx).await?;
-        self.past_payments(tx).await
+        self.past_payments(tx).await?;
+        self.past_purchases(tx).await
     }
 
     // -------------------------------------------------------------------------
@@ -238,6 +264,71 @@ impl Apply<'_> {
             .bind(payment.amount.0)
             .bind(crate::input::optional(payment.doc_no.clone()))
             .bind(crate::input::optional(payment.description.clone()))
+            .bind(&key)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if added > 0 {
+                section.added += 1;
+            } else {
+                section.unchanged += 1;
+            }
+        }
+        self.sections.push(section);
+        Ok(())
+    }
+
+    /// Dolu sayfa geçmiş alışların tamamıdır: dosyada olmayan arşiv satırları silinir, yeniler
+    /// eklenir. Muhasebe kaydı ve stok hareketi yazılmaz.
+    async fn past_purchases(&mut self, tx: &mut PgConnection) -> Result<(), ApiError> {
+        let file = self.file;
+        if file.past_purchases.is_empty() {
+            return Ok(());
+        }
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let mut wanted = Vec::with_capacity(file.past_purchases.len());
+        for purchase in &file.past_purchases {
+            let nth = seen.entry(purchase_key(purchase, 0)).or_default();
+            *nth += 1;
+            wanted.push((purchase_key(purchase, *nth - 1), purchase));
+        }
+        let keys: Vec<String> = wanted.iter().map(|(key, _)| key.clone()).collect();
+        let removed = sqlx::query("DELETE FROM legacy_purchases WHERE NOT (import_key = ANY($1))")
+            .bind(&keys)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        let mut section = section("Geçmiş alışlar");
+        section.updated = u32::try_from(removed).unwrap_or(u32::MAX);
+        for (key, purchase) in wanted {
+            let party = self.party(&purchase.party);
+            let name = match party {
+                Some(id) => {
+                    sqlx::query_scalar("SELECT name FROM parties WHERE id = $1")
+                        .bind(id)
+                        .fetch_one(&mut *tx)
+                        .await?
+                }
+                None => purchase.party.trim().to_owned(),
+            };
+            let vat = purchase.vat.map(|v| v.0).unwrap_or_default();
+            let added = sqlx::query(
+                "INSERT INTO legacy_purchases (id, party_id, party_name, doc_no, purchase_date,
+                                               currency, net_amount, vat_amount, gross_amount,
+                                               description, import_key)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 ON CONFLICT (import_key) DO NOTHING",
+            )
+            .bind(Uuid::now_v7())
+            .bind(party)
+            .bind(&name)
+            .bind(crate::input::optional(purchase.doc_no.clone()))
+            .bind(purchase.date)
+            .bind(purchase.currency.code())
+            .bind(purchase.net.0)
+            .bind(vat)
+            .bind(purchase.net.0 + vat)
+            .bind(crate::input::optional(purchase.description.clone()))
             .bind(&key)
             .execute(&mut *tx)
             .await?

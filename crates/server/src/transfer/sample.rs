@@ -10,8 +10,8 @@ use super::cells::{Money, Percent, Period, Price, Rate};
 use super::model::{
     Cheque, Control, ControlItem, CustomerPrice, Direction, Employee, ExpenseKind, FixedAsset,
     Info, Loan, LoanInstallment, MoneyAccount, MoneyKind, OpenItem, OtherBalance, Party,
-    PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PaymentDirection, Product, ProductKind,
-    RateRow, StockLine, SupplierOrigin, Transfer, numbered,
+    PastExpense, PastInvoice, PastInvoiceLine, PastPayment, PastPurchase, PaymentDirection,
+    Product, ProductKind, RateRow, StockLine, SupplierOrigin, Transfer, numbered,
 };
 
 fn day(year: i32, month: u8, day: u8) -> Date {
@@ -536,6 +536,31 @@ pub fn sample() -> Transfer {
         ),
     ];
 
+    let past_purchases = vec![
+        PastPurchase {
+            row: 0,
+            party: "T001".to_owned(),
+            doc_no: text("A-4411"),
+            date: day(2026, 10, 2),
+            currency: tl,
+            net: money(dec!(12000)),
+            vat: Some(money(dec!(1920))),
+            gross: Some(money(dec!(13920))),
+            description: text("Kağıt ve kırtasiye"),
+        },
+        PastPurchase {
+            row: 0,
+            party: "T002".to_owned(),
+            doc_no: text("ES-2026-118"),
+            date: day(2026, 11, 14),
+            currency: eur,
+            net: money(dec!(2400)),
+            vat: None,
+            gross: None,
+            description: None,
+        },
+    ];
+
     let past_payments = vec![
         PastPayment {
             row: 0,
@@ -613,6 +638,7 @@ pub fn sample() -> Transfer {
         customer_prices: numbered(customer_prices),
         past_invoices: numbered(past_invoices),
         past_lines: numbered(past_lines),
+        past_purchases: numbered(past_purchases),
         past_expenses: numbered(past_expenses),
         past_payments: numbered(past_payments),
         controls: numbered(controls),

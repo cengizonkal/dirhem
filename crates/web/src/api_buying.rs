@@ -2,9 +2,9 @@
 
 use dirhem_api_types::{
     Attachment, CancelPurchaseInvoice, ImportCostInput, ImportFile, ImportFileInput,
-    ImportFileSummary, LastPurchasePrice, MatchPendingSale, PendingSale, PurchaseInvoice,
-    PurchaseInvoiceInput, PurchaseInvoiceSummary, ReceiveImport, StockCount, StockCountInput,
-    StockCountSummary, StockIssue, StockIssueInput,
+    ImportFileSummary, LastPurchasePrice, LegacyPurchase, MatchPendingSale, PendingSale,
+    PurchaseInvoice, PurchaseInvoiceInput, PurchaseInvoiceSummary, ReceiveImport, StockCount,
+    StockCountInput, StockCountSummary, StockIssue, StockIssueInput,
 };
 use gloo_net::http::Request;
 use serde::Serialize;
@@ -34,6 +34,17 @@ pub async fn purchase_invoices(
     read(
         Request::get("/api/v1/purchase-invoices")
             .query(query)
+            .send()
+            .await?,
+    )
+    .await
+}
+
+/// Geçiş öncesi alışlar (salt okunur arşiv), yeniden eskiye.
+pub async fn legacy_purchases(search: String) -> Result<Vec<LegacyPurchase>, ApiError> {
+    read(
+        Request::get("/api/v1/legacy-purchases")
+            .query([("q", search.as_str())])
             .send()
             .await?,
     )

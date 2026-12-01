@@ -119,6 +119,7 @@ pub const ERASE: &[&str] = &[
     "legacy_invoices",
     "legacy_invoice_lines",
     "legacy_payments",
+    "legacy_purchases",
     "legacy_import_log",
     "legacy_links",
     "opening_proposals",

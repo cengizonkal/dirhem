@@ -50,7 +50,7 @@ async fn the_sample_passes_the_check_on_an_empty_install(db: PgPool) {
     let report = check(&admin, bytes).await;
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     assert_eq!(report.transition_day.as_deref(), Some("01.12.2026"));
-    assert_eq!(report.sheets.len(), 18);
+    assert_eq!(report.sheets.len(), 19);
     assert_eq!(report.sheets[0].sheet, "Ürünler");
     assert_eq!(report.sheets[0].rows, 5);
     // Kayıt yazılmadı.
@@ -207,6 +207,7 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
         ("Geçmiş satışlar", (3, 0, 0, 0)),
         ("Geçmiş giderler", (4, 0, 0, 0)),
         ("Geçmiş tahsilat ve ödemeler", (2, 0, 0, 0)),
+        ("Geçmiş alışlar", (2, 0, 0, 0)),
     ]);
     assert_eq!(sections(&preview), expected);
     assert_eq!(preview.next_invoice_no.as_deref(), Some("KM-2026-00121"));
@@ -223,6 +224,7 @@ async fn the_sample_is_written_once_and_a_second_upload_changes_nothing(db: PgPo
     assert_eq!(count(&db, "customer_prices").await, 2);
     assert_eq!(count(&db, "legacy_invoices").await, 4);
     assert_eq!(count(&db, "legacy_invoice_lines").await, 5);
+    assert_eq!(count(&db, "legacy_purchases").await, 2);
     // Kart ayrıntıları.
     let (tracked, kind, per_box): (bool, String, Option<i32>) = sqlx::query_as(
         "SELECT expiry_tracked, kind, units_per_box FROM products WHERE code = 'DZ-500'",
@@ -754,6 +756,77 @@ async fn the_statement_shows_the_history_before_the_transition(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn past_purchases_are_an_archive_shown_in_the_purchase_list(db: PgPool) {
+    rates(&db).await;
+    let admin = admin(&db).await;
+    let mut file = sample();
+    // Dirhem'de olmayan tedarikçi: alış unvanla girer (uyarı).
+    file.past_purchases[1].party = "Yerel Ecza Deposu".to_owned();
+    let report = import(&admin, template::workbook(&file).unwrap()).await;
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.message.contains("Tedarikçi bulunamadı")),
+        "{:?}",
+        report.problems
+    );
+    let list: Vec<dirhem_api_types::LegacyPurchase> =
+        admin.get("/api/v1/legacy-purchases").await.json();
+    let rows: Vec<(&str, Option<&str>, rust_decimal::Decimal, bool)> = list
+        .iter()
+        .map(|p| {
+            (
+                p.supplier_name.as_str(),
+                p.doc_no.as_deref(),
+                p.gross_amount,
+                p.supplier_id.is_some(),
+            )
+        })
+        .collect();
+    // Yeniden eskiye.
+    assert_eq!(
+        rows,
+        vec![
+            ("Yerel Ecza Deposu", Some("ES-2026-118"), dec!(2400), false),
+            ("Örnek Kağıt A.Ş.", Some("A-4411"), dec!(13920), true),
+        ]
+    );
+    let found: Vec<dirhem_api_types::LegacyPurchase> =
+        admin.get("/api/v1/legacy-purchases?q=a-4411").await.json();
+    assert_eq!(found.len(), 1);
+    // Arşiv deftere ve stoğa yazmaz.
+    let entries: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM journal_entries WHERE source_type LIKE '%purchase%'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(entries, 0);
+
+    // Aynı dosya: değişmez. Tutarı düzeltilen satır yenisiyle değişir.
+    let again = import(&admin, template::workbook(&file).unwrap()).await;
+    assert_eq!(sections(&again)["Geçmiş alışlar"], (0, 0, 2, 0));
+    file.past_purchases[0].net = Money(dec!(12500));
+    file.past_purchases[0].vat = Some(Money(dec!(2000)));
+    file.past_purchases[0].gross = None;
+    let fixed = import(&admin, template::workbook(&file).unwrap()).await;
+    assert_eq!(sections(&fixed)["Geçmiş alışlar"], (1, 1, 1, 0));
+    assert_eq!(count(&db, "legacy_purchases").await, 2);
+
+    // Toplam tutmazsa hata: hiçbir şey yazılmaz.
+    file.past_purchases[0].gross = Some(Money(dec!(1)));
+    let checked = check(&admin, template::workbook(&file).unwrap()).await;
+    assert!(
+        checked.problems.iter().any(|p| {
+            p.sheet.as_deref() == Some("Geçmiş alışlar") && p.message.contains("Toplam")
+        }),
+        "{:?}",
+        checked.problems
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn the_export_is_the_same_file_and_loads_only_into_an_empty_install(db: PgPool) {
     rates(&db).await;
     let admin = admin(&db).await;
@@ -774,6 +847,7 @@ async fn the_export_is_the_same_file_and_loads_only_into_an_empty_install(db: Pg
     assert_eq!(exported.customer_prices.len(), 2);
     assert_eq!(exported.past_invoices.len(), 4);
     assert_eq!(exported.past_payments.len(), 2);
+    assert_eq!(exported.past_purchases.len(), 2);
     // Kasa ve banka bugünkü bakiyesiyle; öteki bilanço hesapları müşavirin bakiyeleriyle.
     let balances: Vec<(String, Option<rust_decimal::Decimal>)> = exported
         .money_accounts

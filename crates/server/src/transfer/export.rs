@@ -21,8 +21,8 @@ use super::cells::{Money, Percent, Price, Rate};
 use super::model::{
     Cheque, Control, ControlItem, CustomerPrice, Direction, Employee, FixedAsset, Info, Loan,
     LoanInstallment, MoneyAccount, MoneyKind, OpenItem, OtherBalance, Party, PastInvoice,
-    PastInvoiceLine, PastPayment, PaymentDirection, Product, ProductKind, RateRow, StockLine,
-    SupplierOrigin, Transfer, numbered,
+    PastInvoiceLine, PastPayment, PastPurchase, PaymentDirection, Product, ProductKind, RateRow,
+    StockLine, SupplierOrigin, Transfer, numbered,
 };
 use crate::error::ApiError;
 use crate::payments;
@@ -654,6 +654,46 @@ pub async fn export(tx: &mut PgConnection, prepared_by: &str) -> Result<Transfer
         }
     }
 
+    // Arşiv: alışlar (Dirhem'de kesinleşenler ve eski programdan gelenler).
+    type PurchaseRow = (
+        Option<Uuid>,
+        String,
+        Option<String>,
+        Date,
+        String,
+        Decimal,
+        Decimal,
+        Option<String>,
+    );
+    let mut past_purchases: Vec<PastPurchase> = Vec::new();
+    let purchases: Vec<PurchaseRow> = sqlx::query_as(
+        "SELECT p.supplier_id, s.name, NULLIF(btrim(p.supplier_invoice_no), ''), p.invoice_date,
+                p.currency, p.net_amount, p.vat_amount, p.notes
+           FROM purchase_invoices p JOIN parties s ON s.id = p.supplier_id
+          WHERE p.status = 'posted' AND p.invoice_date < $1
+         UNION ALL
+         SELECT party_id, party_name, doc_no, purchase_date, currency, net_amount, vat_amount,
+                description
+           FROM legacy_purchases
+          ORDER BY 4, 2",
+    )
+    .bind(day)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (party, name, doc_no, date, cur, net, vat, description) in purchases {
+        past_purchases.push(PastPurchase {
+            row: 0,
+            party: party.map(&party_ref).unwrap_or(name),
+            doc_no,
+            date,
+            currency: currency(&cur),
+            net: Money(net),
+            vat: (!vat.is_zero()).then_some(Money(vat)),
+            gross: None,
+            description,
+        });
+    }
+
     // Arşiv: tahsilat ve ödemeler.
     let mut past_payments: Vec<PastPayment> = sqlx::query_as::<
         _,
@@ -848,6 +888,7 @@ pub async fn export(tx: &mut PgConnection, prepared_by: &str) -> Result<Transfer
         customer_prices: numbered(customer_prices),
         past_invoices: numbered(past_invoices),
         past_lines: numbered(past_lines),
+        past_purchases: numbered(past_purchases),
         past_expenses: Vec::new(),
         past_payments: numbered(past_payments),
         controls: numbered(controls),

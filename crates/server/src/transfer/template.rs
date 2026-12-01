@@ -14,7 +14,7 @@ use super::cells::{Cell, Kind};
 use super::model::{
     ABOUT_SHEET, Cheque, Column, Control, CustomerPrice, Employee, FixedAsset, Info, Loan,
     LoanInstallment, MoneyAccount, OpenItem, OtherBalance, Party, PastExpense, PastInvoice,
-    PastInvoiceLine, PastPayment, Product, RateRow, SheetRow, StockLine, Transfer,
+    PastInvoiceLine, PastPayment, PastPurchase, Product, RateRow, SheetRow, StockLine, Transfer,
 };
 
 /// Açılır listenin ve sütun biçiminin uygulandığı son satır.
@@ -197,7 +197,7 @@ fn about_sheet(book: &mut Workbook, formats: &Formats) -> Result<(), XlsxError> 
         sheet.write_string(row, 0, text)?;
     }
     row += 1;
-    let sections: [(&str, &str, &[Column]); 19] = [
+    let sections: [(&str, &str, &[Column]); 20] = [
         (Info::TITLE, Info::ABOUT, &[]),
         (Product::TITLE, Product::ABOUT, Product::COLUMNS),
         (Party::TITLE, Party::ABOUT, Party::COLUMNS),
@@ -232,6 +232,11 @@ fn about_sheet(book: &mut Workbook, formats: &Formats) -> Result<(), XlsxError> 
             PastInvoiceLine::TITLE,
             PastInvoiceLine::ABOUT,
             PastInvoiceLine::COLUMNS,
+        ),
+        (
+            PastPurchase::TITLE,
+            PastPurchase::ABOUT,
+            PastPurchase::COLUMNS,
         ),
         (PastExpense::TITLE, PastExpense::ABOUT, PastExpense::COLUMNS),
         (PastPayment::TITLE, PastPayment::ABOUT, PastPayment::COLUMNS),
@@ -275,6 +280,7 @@ pub fn workbook(transfer: &Transfer) -> Result<Vec<u8>, XlsxError> {
     data_sheet(&mut book, &formats, &transfer.customer_prices)?;
     data_sheet(&mut book, &formats, &transfer.past_invoices)?;
     data_sheet(&mut book, &formats, &transfer.past_lines)?;
+    data_sheet(&mut book, &formats, &transfer.past_purchases)?;
     data_sheet(&mut book, &formats, &transfer.past_expenses)?;
     data_sheet(&mut book, &formats, &transfer.past_payments)?;
     data_sheet(&mut book, &formats, &transfer.controls)?;

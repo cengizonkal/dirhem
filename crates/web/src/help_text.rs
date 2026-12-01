@@ -1785,8 +1785,16 @@ static PURCHASES: Topic = Topic {
             "ithalat",
             "Bir ithalat dosyasına bağlı alış. Bu etikete basınca dosya açılır.",
         ),
+        (
+            "eski program",
+            "Geçişten önceki alış. Aktarım dosyasının \"Geçmiş alışlar\" sayfasından gelir. \
+             Yalnız bilgi içindir: stoğu ve tedarikçi borcunu değiştirmez. Geçiş günündeki stok \
+             ve borç açılıştadır.",
+        ),
     ],
     notes: &[
+        "Eski programın alışlarını değiştiremezsiniz. Yanlışsa, aktarım dosyasında düzeltin ve \
+         dosyayı yeniden yükleyin.",
         "Yurt dışından ya da Türkiye'den gelen mal için önce ithalat dosyası açın. Faturayı \
          dosyanın içinden ekleyin.",
         "Hizmet ve masraf faturaları bu sayfaya girmez. Onları \"Giderler\" sayfasında kaydedin.",

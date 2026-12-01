@@ -45,3 +45,21 @@ pub struct LegacyInvoice {
     pub invoice: LegacyInvoiceSummary,
     pub lines: Vec<LegacyInvoiceLine>,
 }
+
+/// Geçiş öncesi alış (aktarım dosyasının "Geçmiş alışlar" sayfası): salt okunur arşiv,
+/// `GET /api/v1/legacy-purchases`. Muhasebe kaydı ve stok hareketi yoktur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegacyPurchase {
+    pub id: Uuid,
+    /// Tedarikçi kartı eşlenebildiyse.
+    pub supplier_id: Option<Uuid>,
+    pub supplier_name: String,
+    /// Tedarikçinin fatura numarası.
+    pub doc_no: Option<String>,
+    pub purchase_date: Date,
+    pub currency: Currency,
+    pub net_amount: Decimal,
+    pub vat_amount: Decimal,
+    pub gross_amount: Decimal,
+    pub description: Option<String>,
+}

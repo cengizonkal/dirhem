@@ -1,11 +1,12 @@
-//! Mevcut programdan aktarılan geçmiş faturalar (`legacy_invoices`): salt okunur arşiv.
-//! Aktarımı `dirhem-migrate-legacy` yapar; burada yalnızca okunur. Muhasebe kaydı ve stok
-//! hareketi yoktur.
+//! Mevcut programdan aktarılan geçmiş faturalar (`legacy_invoices`) ve geçmiş alışlar
+//! (`legacy_purchases`): salt okunur arşiv. Aktarımı `dirhem-migrate-legacy`, eski program
+//! sayfası ya da aktarım dosyası yapar; burada yalnızca okunur. Arşivin kendisi muhasebe kaydı ve
+//! stok hareketi yazmaz.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use dirhem_api_types::{LegacyInvoice, LegacyInvoiceLine, LegacyInvoiceSummary};
+use dirhem_api_types::{LegacyInvoice, LegacyInvoiceLine, LegacyInvoiceSummary, LegacyPurchase};
 use dirhem_domain::Currency;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -21,6 +22,7 @@ pub fn protected_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/legacy-invoices", get(list))
         .route("/api/v1/legacy-invoices/{id}", get(one))
+        .route("/api/v1/legacy-purchases", get(purchases))
 }
 
 #[derive(Deserialize)]
@@ -184,4 +186,89 @@ pub async fn load(
             )
             .collect(),
     }))
+}
+
+#[derive(Deserialize)]
+struct PurchaseQuery {
+    /// Tedarikçi adı ya da fatura numarası.
+    #[serde(default)]
+    q: String,
+    supplier_id: Option<Uuid>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+type PurchaseRow = (
+    Uuid,
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Date,
+    String,
+    Decimal,
+    Decimal,
+    Decimal,
+    Option<String>,
+);
+
+/// Geçmiş alışlar, yeniden eskiye.
+async fn purchases(
+    State(state): State<AppState>,
+    Query(query): Query<PurchaseQuery>,
+) -> Result<Json<Vec<LegacyPurchase>>, ApiError> {
+    let mut errors = input::Errors::default();
+    let from = date_param(&mut errors, "from", query.from.as_deref());
+    let to = date_param(&mut errors, "to", query.to.as_deref());
+    errors.finish()?;
+    let rows: Vec<PurchaseRow> = sqlx::query_as(
+        "SELECT l.id, l.party_id, coalesce(p.name, l.party_name), l.doc_no, l.purchase_date,
+                l.currency, l.net_amount, l.vat_amount, l.gross_amount, l.description
+           FROM legacy_purchases l LEFT JOIN parties p ON p.id = l.party_id
+          WHERE ($1::uuid IS NULL OR l.party_id = $1)
+            AND ($2::date IS NULL OR l.purchase_date >= $2)
+            AND ($3::date IS NULL OR l.purchase_date <= $3)
+            AND search_fold(l.party_name || ' ' || coalesce(p.name, '') || ' '
+                            || coalesce(l.doc_no, ''))
+                LIKE '%' || search_fold($4) || '%'
+          ORDER BY l.purchase_date DESC, l.party_name
+          LIMIT 1000",
+    )
+    .bind(query.supplier_id)
+    .bind(from)
+    .bind(to)
+    .bind(input::like_needle(&query.q))
+    .fetch_all(&state.db)
+    .await?;
+    rows.into_iter()
+        .map(
+            |(
+                id,
+                supplier_id,
+                supplier_name,
+                doc_no,
+                date,
+                currency,
+                net,
+                vat,
+                gross,
+                description,
+            )| {
+                Ok(LegacyPurchase {
+                    id,
+                    supplier_id,
+                    supplier_name,
+                    doc_no,
+                    purchase_date: date,
+                    currency: currency.parse::<Currency>().map_err(|_| {
+                        ApiError::internal(format!("bilinmeyen para birimi: {currency}"))
+                    })?,
+                    net_amount: net,
+                    vat_amount: vat,
+                    gross_amount: gross,
+                    description,
+                })
+            },
+        )
+        .collect::<Result<_, ApiError>>()
+        .map(Json)
 }

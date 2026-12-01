@@ -81,6 +81,7 @@ Sıra, bağımlılık sırasıdır.
 | 17 | Kontrol | Eski programın rapor toplamları | — |
 | 18 | Geçmiş tahsilat ve ödemeler | Salt okunur cari geçmişi (ekstre için) | — |
 | 19 | Kurlar | Geçmiş tarihlerin döviz kurları (Dirhem'de yoksa) | — |
+| 20 | Geçmiş alışlar | Salt okunur alış arşivi (alış listesinde) | — |
 
 Şablonda ayrıca "Açıklama" sayfası vardır (okunmaz): sayfaların anlatımı, örnekler, sık hatalar.
 
@@ -135,6 +136,8 @@ Sıra, bağımlılık sırasıdır.
 **18. Geçmiş tahsilat ve ödemeler:** Cari*, Tarih*, Yön (tahsilat/ödeme)*, Para birimi*, Tutar*, Belge no, Açıklama. Yalnız geçiş gününden önceki satırlar. Muhasebe kaydı yazılmaz. Denetim: bir müşterinin geçmiş faturaları eksi geçmiş tahsilatları, Açık kalemler sayfasındaki alacağıyla karşılaştırılır; fark uyarı olarak gösterilir.
 
 **19. Kurlar:** Tarih*, Para birimi* (EUR ya da USD), Kur*. Yeni kurulumda eski tarihlerin kuru yoktur; geçmiş belgelerin ve demirbaşların TL ve EUR karşılığı bu kurlarla hesaplanır. Dirhem'de o günün kuru varsa dosyadaki kur kullanılmaz. Belgenin günü için kur, o gün ya da önceki en yakın gündeki kurdur (firma ayarlarındaki kur türü ve günüyle).
+
+**20. Geçmiş alışlar:** Tedarikçi* (kodu ya da unvanı; bulunamazsa alış unvanla arşive girer), Belge no, Tarih*, Para birimi*, KDV hariç*, KDV, Toplam, Açıklama. Yalnız geçiş gününden önceki satırlar. KDV hariç + KDV ≠ Toplam ise hata. Muhasebe kaydı ve stok hareketi yazılmaz: geçiş günündeki stok ve tedarikçi borcu açılış sayfalarındadır, satılan malın maliyeti geçmiş satışlardan hesaplanır. Alış faturaları listesinde "eski program" rozetiyle görünür. Dolu sayfa arşivin tamamıdır (satır içeriğinin özetiyle, Geçmiş tahsilat ve ödemeler gibi). Dosyada sayfanın yeri Geçmiş fatura kalemlerinden sonradır.
 
 ## 4. Sihirbaz
 
@@ -213,6 +216,7 @@ Her adım bitince commit, sürüm ve Pi'ye kurulum.
 - 7.5 bitti (30.11.2026): `transfer/history.rs`. Geçmiş satışlar Bilgi'de "evet" ise eski programdaki kuralla deftere (600 ↔ 500, maliyet 621 ↔ 500); maliyet kalemin birim maliyetinden, olmayan malın payına oran (Bilgi'deki ya da dosyada maliyeti bilinen kalemlerden; birim hatası olan kalemler sayılmaz); yalnız hizmet satan faturanın maliyeti yoktur. "hayır" yazılınca yazılmış fişler geri alınır. Geçmiş giderler satır içeriğinin özetiyle (`import_links`, `past_expense`); dolu sayfa geçmiş giderlerin tamamıdır: silinen ya da değişen satırın eski kaydı ters kayıtla iptal edilir. Maaş yalnız TL; KDV deftere girmez, nota yazılır.
 - 7.6 bitti (30.11.2026): sayfa `/aktarim` üç bölümdür: 1. Şablon, 2. Dosyayı denetle (seçilince ön izleme), 3. Aktar (onay penceresi); aktarımdan sonra "Sonraki işler". "Hataları dosyada işaretle": dosya hatalı hücreleri kırmızı, uyarıları sarı ve notlu olarak geri iner; ilk sayfa "Dirhem hataları" (okuyucu bu sayfayı okumaz). Yardım metni, e2e (`e2e/transfer.test.cjs`) ve 390 px denetimi. `/eski-program` kaldı (bkz. 7.2).
 - 7.8 bitti (30.11.2026): göç 0032 `legacy_payments` (salt okunur arşiv, satır içeriğinin özetiyle; dolu sayfa arşivin tamamıdır). Cari ekstresi (`Statement.history`) devrin üstünde "Geçiş öncesi" bölümü: eski faturalar (iptal edilmemiş, KDV dahil) ve geçmiş tahsilat/ödemeler; bakiyeye girmez. Denetim: tahsilatı olan müşteride geçmiş faturalar − tahsilatlar açık alacak kalemleriyle karşılaştırılır, fark uyarıdır. Cari sayfasındaki "Eski faturalar" bağlantısı zaten vardı. PDF ekstre geçiş öncesini göstermez.
+- 01.12.2026: "Geçmiş alışlar" sayfası. Göç 0035 `legacy_purchases` (salt okunur arşiv, `legacy_payments` gibi), `GET /api/v1/legacy-purchases`, alış faturaları listesinde "eski program" kartları. Dışa aktarım geçiş öncesi alışları (Dirhem'de kesinleşenler ve arşivdekiler) bu sayfaya yazar. Neden: ilk müşteri "Yerel alış faturaları yok" dedi; eski alışlar yalnız açılış stoğunda ve tedarikçi bakiyesinde görünüyordu.
 - 7.7 bitti (30.11.2026): "Tüm verimi indir" (`transfer/export.rs`, `GET /api/v1/transfer/export`). Bugünkü durum, geçiş günü yarın: kartlar, kasa/banka bakiyeleri, açık faturalar ve açılış kalemleri, stoktaki partiler (EUR maliyetle), portföy çekleri, kalan anaparalı krediler ve ödenmemiş taksitler, demirbaşlar, öteki bilanço hesaplarının TL bakiyeleri, müşteri fiyatları, arşiv (eski ve Dirhem satış faturaları, tahsilat/ödemeler), kurlar ve Kontrol toplamları. Gelir/gider hesapları girmez: boş kurulumda bilanço hesapları aynıdır, dönemin sonucu açılış hesabına düşer. Dosyaya giremeyenler (eşlenmemiş avans, cari isteyen öteki hesaplar) Bilgi'nin notundadır. Dışa aktarım dosyası kayıtları olan kuruluma yüklenmez (denetim hatası). Kodlu carilerde aynı unvan artık uyarıdır. Test: örnek dosya aktarılır, dışa aktarılır, boş kurulum denetiminde hata yok. İlk müşterinin `/eski-program` sayfası 7.2'ye kadar bugünkü gibi çalışır.
 
 | Adım | İş | Boy |

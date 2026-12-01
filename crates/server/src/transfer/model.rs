@@ -333,6 +333,19 @@ sheet! {
 }
 
 sheet! {
+    PastPurchase = "Geçmiş alışlar", "Geçiş öncesi alış faturaları. Dirhem bunları yalnız listede göstermek için salt okunur arşive yazar; muhasebe kaydı ve stok hareketi yazılmaz. Geçiş günündeki stok ve tedarikçi borcu açılış sayfalarındadır." {
+        party: String => "Tedarikçi", "Cari kodu ya da unvanı. Bulunamazsa alış arşive unvanla girer.";
+        doc_no: Option<String> => "Belge no", "Tedarikçinin fatura numarası.";
+        date: Date => "Tarih", "Geçiş gününden önce olmalı.";
+        currency: Currency => "Para birimi", "";
+        net: Money => "KDV hariç", "";
+        vat: Option<Money> => "KDV", "";
+        gross: Option<Money> => "Toplam", "KDV dahil. Yazılırsa KDV hariç ile KDV'nin toplamı olmalı.";
+        description: Option<String> => "Açıklama", "";
+    }
+}
+
+sheet! {
     PastExpense = "Geçmiş giderler", "Geçiş öncesi giderler, maaşlar ve primler. Kâr ve zarar kuruluştan beri görünsün diye eski tarihleriyle yazılır." {
         record_no: Option<String> => "Kayıt no", "Eski programdaki numara. Yeniden yüklemede satırı bulur.";
         date: Date => "Tarih", "Geçiş gününden önce olmalı.";
@@ -458,6 +471,7 @@ pub struct Transfer {
     pub customer_prices: Vec<CustomerPrice>,
     pub past_invoices: Vec<PastInvoice>,
     pub past_lines: Vec<PastInvoiceLine>,
+    pub past_purchases: Vec<PastPurchase>,
     pub past_expenses: Vec<PastExpense>,
     pub past_payments: Vec<PastPayment>,
     pub controls: Vec<Control>,
@@ -465,7 +479,7 @@ pub struct Transfer {
 }
 
 /// Veri sayfalarının başlıkları, dosyadaki sırayla (Bilgi hariç).
-pub const SHEETS: [&str; 18] = [
+pub const SHEETS: [&str; 19] = [
     Product::TITLE,
     Party::TITLE,
     Employee::TITLE,
@@ -480,6 +494,7 @@ pub const SHEETS: [&str; 18] = [
     CustomerPrice::TITLE,
     PastInvoice::TITLE,
     PastInvoiceLine::TITLE,
+    PastPurchase::TITLE,
     PastExpense::TITLE,
     PastPayment::TITLE,
     Control::TITLE,
@@ -491,7 +506,7 @@ pub const ABOUT_SHEET: &str = "Açıklama";
 
 impl Transfer {
     /// Sayfa başına satır sayısı, `SHEETS` sırasıyla.
-    pub fn counts(&self) -> [usize; 18] {
+    pub fn counts(&self) -> [usize; 19] {
         [
             self.products.len(),
             self.parties.len(),
@@ -507,6 +522,7 @@ impl Transfer {
             self.customer_prices.len(),
             self.past_invoices.len(),
             self.past_lines.len(),
+            self.past_purchases.len(),
             self.past_expenses.len(),
             self.past_payments.len(),
             self.controls.len(),

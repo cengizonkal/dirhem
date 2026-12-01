@@ -8,9 +8,9 @@
 //! (`ui::UnsavedGuard`).
 
 use dirhem_api_types::{
-    DocumentStatus, FieldError, ImportStatus, LastPurchasePrice, Lookups, Permission, Product,
-    ProductInput, ProductKind, PurchaseInvoice, PurchaseInvoiceInput, PurchaseInvoiceSummary,
-    PurchaseLineInput,
+    DocumentStatus, FieldError, ImportStatus, LastPurchasePrice, LegacyPurchase, Lookups,
+    Permission, Product, ProductInput, ProductKind, PurchaseInvoice, PurchaseInvoiceInput,
+    PurchaseInvoiceSummary, PurchaseLineInput,
 };
 use dirhem_domain::invoice::{self, Line, LineAmounts, Totals};
 use dirhem_domain::{Currency, VatRate, format};
@@ -35,10 +35,10 @@ use crate::money_ui::ReasonPanel;
 use crate::sales_invoice::ProductPicker;
 use crate::sales_list::payment_badge;
 use crate::ui::{
-    ACTION_BAR, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert, Field,
-    FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts, Unsaved, UnsavedGuard,
-    can, sized_input,
+    ACTION_BAR, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert,
+    Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
+    PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts, Tone, Unsaved,
+    UnsavedGuard, can, sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -56,6 +56,16 @@ pub fn PurchaseList() -> impl IntoView {
     let invoices = LocalResource::new(move || {
         let (search, status) = (search.get(), status.get());
         async move { api_buying::purchase_invoices(search, status, None).await }
+    });
+    // Geçiş öncesi alışlar aynı aramayla; hepsi kesinleşmiş sayılır (taslağı ve iptali yok).
+    let legacy = LocalResource::new(move || {
+        let (search, status) = (search.get(), status.get());
+        async move {
+            if !(status.is_empty() || status == "posted") {
+                return Ok(Vec::new());
+            }
+            api_buying::legacy_purchases(search).await
+        }
     });
     let navigate = use_navigate();
     let open_new = Callback::new(move |()| navigate("/alis/yeni", Default::default()));
@@ -97,12 +107,16 @@ pub fn PurchaseList() -> impl IntoView {
             </FilterField>
         </div>
         {move || {
-            let list = match invoices.get() {
-                None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
-                Some(Err(error)) => return view! { <LoadError message=error.message() /> }.into_any(),
-                Some(Ok(list)) => list,
+            let (list, old) = match (invoices.get(), legacy.get()) {
+                (None, _) | (_, None) => {
+                    return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any();
+                }
+                (Some(Err(error)), _) | (_, Some(Err(error))) => {
+                    return view! { <LoadError message=error.message() /> }.into_any();
+                }
+                (Some(Ok(list)), Some(Ok(old))) => (list, old),
             };
-            if list.is_empty() {
+            if list.is_empty() && old.is_empty() {
                 return if filtered() {
                     view! {
                         <EmptyState text="Bu aramaya ve süzgece uyan alış yok.">
@@ -122,14 +136,26 @@ pub fn PurchaseList() -> impl IntoView {
                         .into_any()
                 };
             }
-            let count = if list.len() >= LIST_LIMIT {
+            let mut count = if list.len() >= LIST_LIMIT {
                 format!("İlk {LIST_LIMIT} alış gösteriliyor; aramayı daraltın.")
+            } else if list.is_empty() {
+                String::new()
             } else {
                 format!("{} alış", list.len())
             };
+            if !old.is_empty() {
+                if !count.is_empty() {
+                    count.push_str(" · ");
+                }
+                count.push_str(&format!("eski programdan {} alış", old.len()));
+            }
             view! {
                 <ul class=CARD_LIST aria-label="Alış faturaları">
                     {list.into_iter().map(|invoice| view! { <InvoiceCard invoice /> }).collect_view()}
+                    {old
+                        .into_iter()
+                        .map(|purchase| view! { <LegacyPurchaseCard purchase /> })
+                        .collect_view()}
                 </ul>
                 <p class="mt-2 text-xs text-slate-500">{count}</p>
             }
@@ -174,6 +200,53 @@ fn InvoiceCard(invoice: PurchaseInvoiceSummary) -> impl IntoView {
             <div class="ml-auto text-right">
                 <p class="whitespace-nowrap font-semibold tabular-nums">
                     {format!("{} {}", format::decimal(invoice.gross_amount, 2), invoice.currency)}
+                </p>
+            </div>
+        </li>
+    }
+}
+
+/// Geçiş öncesi alış: salt okunur, kendi sayfası yok. Tedarikçi kartı eşlendiyse adı karta
+/// gider.
+#[component]
+fn LegacyPurchaseCard(purchase: LegacyPurchase) -> impl IntoView {
+    let number = match purchase.doc_no.as_deref().map(str::trim) {
+        Some(no) if !no.is_empty() => format!("Fatura no {no}"),
+        _ => "Fatura no yok".to_owned(),
+    };
+    let details = [
+        Some(format::date(purchase.purchase_date)),
+        (!purchase.vat_amount.is_zero()).then(|| {
+            format!(
+                "KDV hariç {} · KDV {}",
+                format::decimal(purchase.net_amount, 2),
+                format::decimal(purchase.vat_amount, 2)
+            )
+        }),
+        purchase.description.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let name = purchase.supplier_name.clone();
+    view! {
+        <li class=LIST_CARD>
+            <div class="min-w-0 flex-1 basis-64 break-words">
+                {match purchase.supplier_id {
+                    Some(id) => view! {
+                        <A href=format!("/cariler/{id}") attr:class=CARD_LINK>{name}</A>
+                    }
+                        .into_any(),
+                    None => view! { <span class="font-medium">{name}</span> }.into_any(),
+                }}
+                <Badge text="eski program" tone=Tone::Neutral />
+                <p class="mt-0.5 text-sm text-slate-700">{number}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{details}</p>
+            </div>
+            <div class="ml-auto text-right">
+                <p class="whitespace-nowrap font-semibold tabular-nums">
+                    {format!("{} {}", format::decimal(purchase.gross_amount, 2), purchase.currency)}
                 </p>
             </div>
         </li>
