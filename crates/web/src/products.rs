@@ -240,7 +240,7 @@ pub fn Products() -> impl IntoView {
                         })
                         .collect_view()}
                 </ul>
-                <p class="mt-2 text-xs text-slate-500">{count}</p>
+                <p class="mt-2 text-xs text-slate-600">{count}</p>
             }
                 .into_any()
         }}

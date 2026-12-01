@@ -90,7 +90,7 @@ pub fn Users() -> impl IntoView {
                 <ul class=CARD_LIST aria-label="Kullanıcılar">
                     {list.into_iter().map(|user| view! { <UserCard user /> }).collect_view()}
                 </ul>
-                <p class="mt-2 text-xs text-slate-500">{count}</p>
+                <p class="mt-2 text-xs text-slate-600">{count}</p>
             }
                 .into_any()
         }}

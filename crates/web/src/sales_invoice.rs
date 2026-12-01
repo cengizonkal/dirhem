@@ -1785,7 +1785,7 @@ fn LotChoice(lot: LotStock, entries: RwSignal<HashMap<Uuid, String>>) -> impl In
     let expired = lot.days_left.is_some_and(|d| d < 0);
     let expiry = lot.expiry_date.map_or_else(|| "—".to_owned(), format::date);
     view! {
-        <tr class=("text-slate-400", expired)>
+        <tr class=("text-slate-500", expired)>
             <td class=TD>
                 {expiry}
                 {expired.then(|| view! { <Badge text="SKT geçti" tone=Tone::Warning /> })}

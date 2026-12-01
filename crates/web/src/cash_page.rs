@@ -237,7 +237,7 @@ pub fn RecentMoves(#[prop(into)] version: Signal<u32>, on_changed: Callback<()>)
                                     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                                         <span
                                             class="min-w-0 flex-1 basis-56 break-words"
-                                            class=("text-slate-400", cancelled)
+                                            class=("text-slate-500", cancelled)
                                         >
                                             {format::date(item.date)}
                                             " · "

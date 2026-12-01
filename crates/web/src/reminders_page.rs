@@ -265,7 +265,7 @@ pub fn RemindersPage() -> impl IntoView {
                         {section("Tekrarlayan giderler", ReminderKind::RecurringExpense, &data)}
                         {section("Kredi taksitleri", ReminderKind::LoanInstallment, &data)}
                         <Later list=data.later.clone() on_changed=changed />
-                        <p class="mt-6 text-xs text-slate-500">
+                        <p class="mt-6 text-xs text-slate-600">
                             "Müşteriye program kendiliğinden mesaj göndermez. Kural (kaç gün kala, kaç günde bir) "
                             <A href="/ayarlar" attr:class="underline">"firma ayarlarında"</A>
                             "."

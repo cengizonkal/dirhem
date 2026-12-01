@@ -191,8 +191,7 @@ pub fn HelpPanel(open: RwSignal<bool>) -> impl IntoView {
                                                         view! {
                                                             <div>
                                                                 <dt class="inline font-medium text-slate-900">{*name}</dt>
-                                                                ": "
-                                                                <dd class="inline">{*meaning}</dd>
+                                                                <dd class="inline">": " {*meaning}</dd>
                                                             </div>
                                                         }
                                                     })

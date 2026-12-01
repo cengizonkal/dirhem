@@ -56,9 +56,11 @@ fn notices(problems: Vec<String>, warnings: Vec<String>, info: Option<String>) -
         {(!problems.is_empty())
             .then(|| {
                 view! {
-                    <ul role="alert" class="mt-3 space-y-1 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-                        {problems.into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}
-                    </ul>
+                    <div role="alert" class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+                        <ul class="space-y-1">
+                            {problems.into_iter().map(|p| view! { <li>{p}</li> }).collect_view()}
+                        </ul>
+                    </div>
                 }
             })}
         {(!warnings.is_empty())

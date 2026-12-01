@@ -1471,7 +1471,7 @@ fn MatchPanel(
                                 let expired = lot.days_left.is_some_and(|d| d < 0);
                                 view! {
                                     <li class="px-3 py-2">
-                                        <label class="flex items-center gap-2" class=("text-slate-400", expired)>
+                                        <label class="flex items-center gap-2" class=("text-slate-500", expired)>
                                             <input
                                                 type="radio"
                                                 name="lot"

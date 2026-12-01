@@ -391,7 +391,7 @@ fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
     view! {
         <ul class="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
             {top}
-            <li class="mx-3 my-2 border-t border-slate-100" role="presentation"></li>
+            <li class="mx-3 my-2 border-t border-slate-100" aria-hidden="true"></li>
             {groups}
         </ul>
     }
@@ -548,7 +548,7 @@ pub fn Shell() -> impl IntoView {
                 </main>
                 <UnsavedBar />
 
-                <footer class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500 sm:px-6">
+                <footer class="border-t border-slate-200 px-4 py-2 text-xs text-slate-600 sm:px-6">
                     {move || match server.get() {
                         None => "Sunucu denetleniyor…".to_owned(),
                         Some(Ok(health)) if health.status == HealthStatus::Ok => {

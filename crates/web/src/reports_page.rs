@@ -617,7 +617,7 @@ pub fn ReportView(table: ReportTable, #[prop(optional)] phone_cards: bool) -> im
             </table>
         </div>
         {(!notes.is_empty()).then(|| view! {
-            <ul class="mt-2 space-y-1 text-xs text-slate-500">
+            <ul class="mt-2 space-y-1 text-xs text-slate-600">
                 {notes.into_iter().map(|n| view! { <li>{n}</li> }).collect_view()}
             </ul>
         })}

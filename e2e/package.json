@@ -3,6 +3,7 @@
   "private": true,
   "description": "Uçtan uca tarayıcı testleri; çalıştırmak için e2e/run.sh",
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "playwright": "^1.48.0"
   }
 }

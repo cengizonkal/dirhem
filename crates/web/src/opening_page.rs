@@ -2357,7 +2357,7 @@ pub(crate) fn StockBox(status: Status, refresh: Callback<()>, proposal: Proposal
                                 <th class=format!("{TH} text-right")>"Adet"</th>
                                 <th class=format!("{TH} text-right")>"Tipik fiyat (EUR)"</th>
                                 <th class=format!("{TH} text-right")>"Birim maliyet (EUR)"</th>
-                                <th class=TH></th>
+                                <th class=TH><span class="sr-only">"İşlem"</span></th>
                             </tr>
                         </thead>
                         <tbody>

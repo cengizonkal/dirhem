@@ -110,12 +110,12 @@ pub fn RatesPage() -> impl IntoView {
                                     </p>
                                 }
                             })}
-                        <p class="mt-2 text-xs text-slate-500">{last}</p>
+                        <p class="mt-2 text-xs text-slate-600">{last}</p>
                     }
                 })
         }}
         <Show when=move || can_edit.get()>
-            <p class="mt-1 text-xs text-slate-500">
+            <p class="mt-1 text-xs text-slate-600">
                 "Çerçeveli kura basınca o günün kuru düzeltilir; \"elle\" yazan kur elle girilmiştir."
             </p>
         </Show>

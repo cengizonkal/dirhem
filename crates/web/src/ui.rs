@@ -808,8 +808,8 @@ pub fn FilterField(label: &'static str, children: Children) -> impl IntoView {
 #[component]
 pub fn AccountantNote(#[prop(into)] text: String) -> impl IntoView {
     view! {
-        <details class="mt-1 max-w-3xl text-xs text-slate-500">
-            <summary class="cursor-pointer hover:text-slate-700">
+        <details class="mt-1 max-w-3xl text-xs text-slate-600">
+            <summary class="cursor-pointer hover:text-slate-800">
                 "Muhasebe ayrıntısı (müşavir için)"
             </summary>
             <p class="mt-1">{text}</p>

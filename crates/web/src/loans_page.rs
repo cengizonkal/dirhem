@@ -1488,7 +1488,7 @@ fn PlanEditor(loan: Loan, on_saved: Callback<Loan>, on_close: Callback<()>) -> i
                                 <th class="px-2 py-2 text-right">"Anapara"</th>
                                 <th class="px-2 py-2 text-right">"Faiz"</th>
                                 <th class="px-2 py-2 text-right">"Masraf"</th>
-                                <th class="px-2 py-2"></th>
+                                <th class="px-2 py-2"><span class="sr-only">"İşlem"</span></th>
                             </tr>
                         </thead>
                         <tbody class="block divide-y divide-slate-100 sm:table-row-group sm:divide-y-0">

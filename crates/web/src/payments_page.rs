@@ -1924,7 +1924,7 @@ fn PaymentView(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView
                                 let fx = a.fx_difference_try;
                                 let converted = a.document_currency != currency;
                                 view! {
-                                    <li class="px-4 py-3" class=("text-slate-400", voided)>
+                                    <li class="px-4 py-3" class=("text-slate-500", voided)>
                                         <div class="flex flex-wrap items-start gap-x-4 gap-y-1">
                                             <div class="min-w-0 flex-1 basis-48 break-words">
                                                 {document}
