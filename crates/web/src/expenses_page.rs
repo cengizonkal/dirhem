@@ -174,13 +174,39 @@ fn ExpenseList() -> impl IntoView {
         FILTER.with(|f| *f.borrow_mut() = Some(filter));
     });
     let categories = LocalResource::new(api_money::expense_categories);
+    let this_month = iso(month_start(today()));
+    // Bu ayda fiş yoksa ama önceki fiş varsa liste bir kez bütün fişlere açılır: geçmiş
+    // giderler (eski programdan gelenler de) boş bir sayfanın arkasında kalmaz.
+    let widened = RwSignal::new(false);
+    let tried = StoredValue::new(false);
+    let month = this_month.clone();
     let rows = LocalResource::new(move || {
-        let (from, to, category) = (from.get(), to.get(), category.get());
-        async move { api_money::expenses(from, to, category).await }
+        let (from_value, to_value, category_value) = (from.get(), to.get(), category.get());
+        let this_month = month.clone();
+        async move {
+            let default_month =
+                from_value == this_month && to_value.is_empty() && category_value.is_none();
+            let list = api_money::expenses(from_value, to_value, category_value).await?;
+            if list.is_empty() && default_month && !tried.get_value() {
+                tried.set_value(true);
+                let all = api_money::expenses(String::new(), String::new(), None).await?;
+                if !all.is_empty() {
+                    widened.set(true);
+                    from.set(String::new());
+                    return Ok(all);
+                }
+            }
+            Ok::<_, api::ApiError>(list)
+        }
     });
+    let showing_all = move || {
+        widened.get()
+            && from.with(String::is_empty)
+            && to.with(String::is_empty)
+            && category.with(Option::is_none)
+    };
     // Süzgeç varsayılandan (bu ay) farklı mı: boş listenin metni buna göre değişir. İlk
     // açılıştaki ay süzgeç sayılmaz.
-    let this_month = iso(month_start(today()));
     let filtered = move || {
         from.with(|f| *f != this_month)
             || !to.with(String::is_empty)
@@ -273,6 +299,14 @@ fn ExpenseList() -> impl IntoView {
                 format!("{} masraf fişi", list.len())
             };
             view! {
+                {showing_all()
+                    .then(|| {
+                        view! {
+                            <p class=NOTE_BOX>
+                                "Bu ay masraf fişi yok. Bütün fişler gösteriliyor, en yeni üstte."
+                            </p>
+                        }
+                    })}
                 <ul class=CARD_LIST aria-label="Masraf fişleri">
                     {list.into_iter().map(|expense| view! { <ExpenseCard expense /> }).collect_view()}
                 </ul>

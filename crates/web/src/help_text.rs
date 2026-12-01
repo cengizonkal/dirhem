@@ -397,6 +397,7 @@ static EXPENSES: Topic = Topic {
         ),
     ],
     notes: &[
+        "Liste bu ayın fişleriyle açılır. Bu ayda fiş yoksa, liste bütün fişleri gösterir.",
         "Kesinleşen fişi değiştiremezsiniz. Fiş yanlışsa, fişin sayfasında \"İptal et\"e basın. \
          Açılan bölüme iptalin nedenini yazın. Sonra doğru fişi yeniden kesin.",
         "Sayfa ilk açılışta bu ayın fişlerini gösterir. Önceki aylar için \"Başlangıç\" tarihini \
