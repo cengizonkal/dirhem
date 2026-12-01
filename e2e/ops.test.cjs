@@ -270,6 +270,31 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
   });
   await page.screenshot({ path: `${out}/ops-6-demirbas-listesi.png`, fullPage: true });
 
+  // İki kez girilen kart silinir (onayla); belge eki olan kart silinmez.
+  await step('fixed-asset-delete', async () => {
+    const twice = crypto.randomUUID();
+    await api('PUT', '/api/v1/fixed-assets/' + twice, {
+      name: 'Galvaniz raf', acquired_on: iso(-3), supplier_id: null, document_no: '79052',
+      expense_id: null, currency: 'TRY', cost: '26565.72', disposed_on: null, notes: null,
+    });
+    await page.goto(BASE + '/demirbaslar/' + twice);
+    await page.getByRole('heading', { name: 'Galvaniz raf' }).waitFor();
+    await page.getByRole('button', { name: 'Kartı sil' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Onay' });
+    await dialog.getByText('Silme geri alınmaz.', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+    await page.waitForURL(/\/demirbaslar$/);
+    await page.getByText('Demirbaş kartı silindi: Galvaniz raf', { exact: false }).waitFor();
+    const list = page.getByRole('list', { name: 'Demirbaşlar' });
+    await list.getByRole('link', { name: 'Dizüstü bilgisayar', exact: true }).waitFor();
+    if (await list.getByText('Galvaniz raf').count()) throw new Error('silinen kart listede');
+    await list.getByRole('link', { name: 'Laboratuvar buzdolabı', exact: true }).click();
+    await page.getByRole('heading', { name: 'Laboratuvar buzdolabı' }).waitFor();
+    await page.getByRole('button', { name: 'Kartı sil' }).click();
+    await page.getByRole('alertdialog', { name: 'Onay' }).getByRole('button', { name: 'Sil', exact: true }).click();
+    await page.getByText('Bu kartın belge eki var. Belge eki olan kart silinmez.').waitFor();
+  });
+
   // 5. Haftalık özet: "Şimdi üret", özet ekranda; ana sayfada yöneticiye bant.
   await step('weekly-generate', async () => {
     await page.getByRole('link', { name: 'Haftalık özet' }).click();

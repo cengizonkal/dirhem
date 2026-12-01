@@ -257,6 +257,72 @@ async fn a_card_is_listed_changed_and_its_history_kept(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_duplicate_card_is_deleted_but_not_one_with_an_attachment(db: PgPool) {
+    let world = world(&db).await;
+    let id = Uuid::now_v7();
+    let url = format!("/api/v1/fixed-assets/{id}");
+    world
+        .admin
+        .put(&url, &asset("Raf", Currency::Try, dec!(26565.72)))
+        .await;
+
+    // Kart yazma izni olmayan silemez.
+    sqlx::query("INSERT INTO roles (id, name) VALUES ($1, 'Salt okur')")
+        .bind(Uuid::now_v7())
+        .execute(&db)
+        .await
+        .unwrap();
+    let reader = Client::signed_in(&db, "ece", "Salt okur").await;
+    assert_eq!(reader.delete(&url).await.status, StatusCode::FORBIDDEN);
+
+    assert_eq!(
+        world.admin.delete(&url).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(world.admin.get(&url).await.status, StatusCode::NOT_FOUND);
+    // Tekrar gelen istek de başarılı döner.
+    assert_eq!(
+        world.admin.delete(&url).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let page: AuditPage = world
+        .admin
+        .get(&format!(
+            "/api/v1/audit?entity_type=fixed_asset&entity_id={id}"
+        ))
+        .await
+        .json();
+    assert_eq!(page.entries[0].action, "delete");
+    assert!(
+        page.entries[0].summary.contains("Raf") && page.entries[0].summary.contains("26.565,72"),
+        "{}",
+        page.entries[0].summary
+    );
+
+    // Belge eki olan kart silinmez.
+    let kept = Uuid::now_v7();
+    let kept_url = format!("/api/v1/fixed-assets/{kept}");
+    world
+        .admin
+        .put(&kept_url, &asset("Masa", Currency::Eur, dec!(300)))
+        .await;
+    sqlx::query(
+        "INSERT INTO attachments (id, entity_type, entity_id, file_name, content_type,
+                                  size_bytes, sha256, uploaded_by)
+         SELECT $1, 'fixed_asset', $2, 'fatura.pdf', 'application/pdf', 10, repeat('a', 64), id
+           FROM users LIMIT 1",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kept)
+    .execute(&db)
+    .await
+    .unwrap();
+    let reply = world.admin.delete(&kept_url).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(world.admin.get(&kept_url).await.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_card_is_checked(db: PgPool) {
     let world = world(&db).await;
     let url = format!("/api/v1/fixed-assets/{}", Uuid::now_v7());

@@ -22,9 +22,9 @@ use crate::money_ui::{
     Attachments, CurrencySelect, PartyChoice, PartyPicker, iso, money, parse_iso, today,
 };
 use crate::ui::{
-    AccountantNote, Badge, CARD_LINK, CARD_LIST, ClientErrors, EmptyState, ErrorAlert, Field,
-    FormActions, FormErrors, Guard, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PageHeader,
-    TextField, Toasts, can, show_save_error,
+    AccountantNote, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
+    ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX,
+    PageHeader, TextField, Toasts, can, show_save_error,
 };
 
 /// Listenin adresi; kartın sayfasından dönüş buraya.
@@ -317,7 +317,41 @@ fn AssetView(asset: FixedAsset, on_changed: Callback<FixedAsset>) -> impl IntoVi
         toasts.show(format!("Demirbaş kaydedildi: {}", asset.input.name));
         on_changed.run(asset);
     });
+    let to_list = navigate.clone();
     let back = Callback::new(move |()| navigate(LIST, Default::default()));
+    // Kartı silmek: iki kez girilen ya da yanlış açılan kart için. Elden çıkan demirbaşın kartı
+    // kalır, tarihi yazılır.
+    let can_write = can(Permission::CardWrite);
+    let deleting = RwSignal::new(false);
+    let delete_error = RwSignal::new(None::<String>);
+    let label = format!(
+        "{} · {} · {}",
+        asset.input.name,
+        format::date(asset.input.acquired_on),
+        money(asset.input.cost, asset.input.currency)
+    );
+    let question = format!(
+        "\"{label}\" kartı silinsin mi? Silme geri alınmaz. Demirbaş elden çıktıysa kartı \
+         silmeyin, elden çıkarma tarihini yazın."
+    );
+    let remove = Callback::new(move |()| {
+        deleting.set(true);
+        delete_error.set(None);
+        let to_list = to_list.clone();
+        let label = label.clone();
+        spawn_local(async move {
+            match api_ops::delete_fixed_asset(id).await {
+                Ok(()) => {
+                    toasts.show(format!("Demirbaş kartı silindi: {label}"));
+                    to_list(LIST, Default::default());
+                }
+                Err(e) => {
+                    delete_error.set(Some(e.message()));
+                    deleting.set(false);
+                }
+            }
+        });
+    });
     let converted = format!(
         "Alış günü kuruyla: {} · {}",
         money(asset.cost_try, Currency::Try),
@@ -335,6 +369,24 @@ fn AssetView(asset: FixedAsset, on_changed: Callback<FixedAsset>) -> impl IntoVi
             <Attachments entity_type="fixed_asset" entity_id=id />
             <CardHistory entity_type="fixed_asset" entity_id=id />
         </div>
+        <Show when=move || can_write.get()>
+            <div class="mt-4 max-w-3xl space-y-2">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <ConfirmButton
+                        label="Kartı sil"
+                        question=question.clone()
+                        confirm="Sil"
+                        danger=true
+                        disabled=deleting
+                        on_confirm=remove
+                    />
+                    <span class="text-xs text-slate-500">
+                        "İki kez girilen ya da yanlış açılan kart için."
+                    </span>
+                </div>
+                <ErrorAlert message=delete_error />
+            </div>
+        </Show>
     }
 }
 

@@ -670,8 +670,9 @@ static FIXED_ASSETS: Topic = Topic {
         ),
     ],
     notes: &[
-        "Demirbaş kartını silemezsiniz. Demirbaş elden çıkınca, kartına elden çıkarma tarihini \
-         yazın.",
+        "Demirbaş elden çıkınca, kartı silmeyin. Kartına elden çıkarma tarihini yazın.",
+        "İki kez girilen ya da yanlış açılan kartı, kartın sayfasındaki \"Kartı sil\" ile \
+         silin.",
         "Bu liste muhasebe kaydı oluşturmaz. Kayıt masraf fişinden gelir.",
         "Kart açmak ve değiştirmek için \"Kart ekleme ve değiştirme\" izni gerekir. İzniniz \
          yoksa, \"Yeni demirbaş\" ve \"Listeye ekle\" düğmeleri görünmez.",
@@ -707,9 +708,15 @@ static FIXED_ASSET: Topic = Topic {
             "Masraf fişi listesinde görünür. O fişe bağlı bir demirbaş kartı zaten vardır.",
         ),
         ("Geçmiş", "Kartı kimin, ne zaman değiştirdiğini gösterir."),
+        (
+            "Kartı sil",
+            "Kartı siler. Silme geri alınmaz. Yalnız iki kez girilen ya da yanlış açılan kart \
+             için kullanın.",
+        ),
     ],
     notes: &[
-        "Demirbaş kartını silemezsiniz.",
+        "Demirbaş elden çıkınca, kartı silmeyin. \"Elden çıkarma tarihi\"ni yazın.",
+        "Belge eki olan kartı silemezsiniz.",
         "İptal edilen masraf fişine kart bağlayamazsınız.",
         "Kart muhasebe kaydı oluşturmaz. Kayıt masraf fişinden gelir.",
         "Kartı değiştirmek için \"Kart ekleme ve değiştirme\" izni gerekir. İzniniz yoksa, \

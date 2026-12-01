@@ -4,7 +4,8 @@
 //! amortisman yoktur (amortisman müşavirde kalır). Alımın kendisi masraf fişiyle girilir
 //! ("Demirbaş alımı" kategorisi, hesabı 255 Demirbaşlar); kart o fişe bağlanabilir
 //! (`expense_id`). Bedelin TL ve EUR karşılığı alış günü kuruyla hesaplanır. Belge eki
-//! `attachments` tablosunda (`entity_type = 'fixed_asset'`).
+//! `attachments` tablosunda (`entity_type = 'fixed_asset'`). Yanlışlıkla ya da iki kez açılan
+//! kart silinir (belge eki yoksa); elden çıkan demirbaşın kartı silinmez, tarihi yazılır.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -28,7 +29,10 @@ pub fn protected_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/fixed-assets", get(list))
         .route("/api/v1/fixed-assets/expenses", get(expense_options))
-        .route("/api/v1/fixed-assets/{id}", get(one).put(save))
+        .route(
+            "/api/v1/fixed-assets/{id}",
+            get(one).put(save).delete(remove),
+        )
 }
 
 #[derive(sqlx::FromRow)]
@@ -273,6 +277,60 @@ async fn save(
         StatusCode::OK
     };
     Ok((status, Json(asset)))
+}
+
+/// Kartı siler. Kart muhasebe kaydı yazmadığı için başka bir kayıt değişmez. Belge eki olan
+/// kart silinmez: ekler silinemez, kartsız kalırlardı. Olmayan kart için de başarı döner
+/// (aynı isteğin tekrarı).
+async fn remove(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    authz::require(&user, Permission::CardWrite)?;
+    let mut tx = state.db.begin().await?;
+    let Some(asset) = load(&mut tx, id).await? else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let attached: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM attachments WHERE entity_type = $1 AND entity_id = $2)",
+    )
+    .bind(ENTITY)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if attached {
+        return Err(ApiError::Conflict(
+            "Bu kartın belge eki var. Belge eki olan kart silinmez.".to_owned(),
+        ));
+    }
+    sqlx::query("DELETE FROM fixed_assets WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let cost = format!(
+        "{} {}",
+        format::decimal(asset.input.cost, 2),
+        asset.input.currency.code()
+    );
+    audit::record(
+        &mut tx,
+        &user,
+        audit::Entry {
+            action: "delete",
+            entity_type: ENTITY,
+            entity_id: Some(id),
+            summary: format!(
+                "Demirbaş silindi: {}, {}, {cost}",
+                asset.input.name,
+                format::date(asset.input.acquired_on)
+            ),
+            changes: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(sqlx::FromRow)]

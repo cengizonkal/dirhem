@@ -64,6 +64,15 @@ pub async fn save_fixed_asset(id: Uuid, input: &FixedAssetInput) -> Result<Fixed
     put(&format!("/api/v1/fixed-assets/{id}"), input).await
 }
 
+pub async fn delete_fixed_asset(id: Uuid) -> Result<(), ApiError> {
+    empty(
+        Request::delete(&format!("/api/v1/fixed-assets/{id}"))
+            .send()
+            .await?,
+    )
+    .await
+}
+
 /// Karta bağlanabilecek masraf fişleri ("Demirbaş alımı" kategorisi önce).
 pub async fn fixed_asset_expenses() -> Result<Vec<FixedAssetExpense>, ApiError> {
     get("/api/v1/fixed-assets/expenses").await
