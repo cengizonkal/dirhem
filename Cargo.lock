@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-api-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "dirhem-domain",
  "rust_decimal",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-domain"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "proptest",
  "rust_decimal",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-migrate-legacy"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "calamine",
  "dirhem-domain",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-print"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "dirhem-domain",
  "rust_decimal",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-server"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "argon2",
  "axum",
@@ -1057,7 +1057,7 @@ dependencies = [
 
 [[package]]
 name = "dirhem-web"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "console_error_panic_hook",
  "dirhem-api-types",
