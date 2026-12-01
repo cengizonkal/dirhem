@@ -552,7 +552,7 @@ pub fn Shell() -> impl IntoView {
                     {move || match server.get() {
                         None => "Sunucu denetleniyor…".to_owned(),
                         Some(Ok(health)) if health.status == HealthStatus::Ok => {
-                            format!("Sunucu sürümü {} · veritabanı çalışıyor", version_label(&health))
+                            format!("Sunucu sürümü {}", version_label(&health))
                         }
                         Some(Ok(health)) => {
                             format!("Sunucu sürümü {} · veritabanına ulaşılamıyor", version_label(&health))
