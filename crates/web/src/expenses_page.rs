@@ -572,6 +572,20 @@ fn round2(value: Decimal) -> Decimal {
     value.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
 }
 
+/// Kategoride oran yoksa fişin KDV oranı: KDV Oranları Tüzüğü Cetvel IV, genel oran.
+const GENERAL_VAT_PERCENT: &str = "16";
+
+/// Tutarın KDV'si, iki basamağa yuvarlanmış. `included`: tutar KDV dahil (genel toplam); KDV
+/// toplamın içinden çıkar. Oran eksiyse (`-100`'de bölen sıfır) `None`.
+fn vat_of(amount: Decimal, percent: Decimal, included: bool) -> Option<Decimal> {
+    let base = if included {
+        Decimal::ONE_HUNDRED.checked_add(percent)?
+    } else {
+        Decimal::ONE_HUNDRED
+    };
+    amount.checked_mul(percent)?.checked_div(base).map(round2)
+}
+
 /// Yeni masraf fişi (`/giderler/yeni`). "Fişi kes" fişi kaydeder ve kesinleştirir; ardından
 /// fişin sayfası açılır (belge eki oradan eklenir).
 #[component]
@@ -601,8 +615,10 @@ fn ExpenseEditor() -> impl IntoView {
             currency.set(usual);
         }
     });
-    let net = RwSignal::new(String::new());
-    let vat_percent = RwSignal::new("20".to_owned());
+    // Yazılan tutar: KDV dahilse faturanın genel toplamı (yekün), değilse KDV hariç tutar.
+    let amount_text = RwSignal::new(String::new());
+    let vat_included = RwSignal::new(true);
+    let vat_percent = RwSignal::new(GENERAL_VAT_PERCENT.to_owned());
     let vat_amount = RwSignal::new(String::new());
     let vat_deductible = RwSignal::new(true);
     let notes = RwSignal::new(String::new());
@@ -628,16 +644,35 @@ fn ExpenseEditor() -> impl IntoView {
     });
 
     let computed_vat = move || {
-        let net = amount(&net.get())?;
+        let typed = amount(&amount_text.get())?;
         let percent = amount(&vat_percent.get()).unwrap_or_default();
-        Some(round2(net * percent / Decimal::ONE_HUNDRED))
+        vat_of(typed, percent, vat_included.get())
     };
-    let gross = move || {
-        let net = amount(&net.get())?;
+    // KDV hariç tutar, KDV ve toplam.
+    let split = move || {
+        let typed = amount(&amount_text.get())?;
         let vat = amount(&vat_amount.get())
             .or_else(computed_vat)
             .unwrap_or_default();
-        Some(net + vat)
+        Some(if vat_included.get() {
+            (typed - vat, vat, typed)
+        } else {
+            (typed, vat, typed + vat)
+        })
+    };
+    // Kategori seçilince KDV oranı kategoriden gelir; kategoride oran yoksa genel oran.
+    let choose_category = move |chosen: Option<Uuid>| {
+        category.set(chosen);
+        let rate = chosen.and_then(|id| {
+            categories
+                .get_untracked()
+                .and_then(Result::ok)?
+                .into_iter()
+                .find(|c| c.id == id)?
+                .input
+                .vat_percent
+        });
+        vat_percent.set(rate.map_or_else(|| GENERAL_VAT_PERCENT.to_owned(), format::percent));
     };
 
     let opened = {
@@ -671,14 +706,29 @@ fn ExpenseEditor() -> impl IntoView {
         if category_id.is_none() {
             client.add("category_id", "Kategoriyi seçin.");
         }
-        let net_amount = client.decimal("net_amount", &net.get_untracked());
-        if net_amount.is_none() {
+        let typed = client.decimal("net_amount", &amount_text.get_untracked());
+        if typed.is_none() {
             client.add("net_amount", "Tutarı yazın (örnek: 1.234,56).");
         }
         let percent = client
             .decimal("vat_percent", &vat_percent.get_untracked())
             .unwrap_or_default();
-        let vat = client.decimal("vat_amount", &vat_amount.get_untracked());
+        let mut vat = client.decimal("vat_amount", &vat_amount.get_untracked());
+        // KDV dahil tutar: KDV toplamın içinden çıkar, KDV hariç tutar kalanıdır. KDV tutarı
+        // gönderilir; sunucu KDV'yi hariç tutardan yeniden hesaplarsa kuruş farkı çıkabilir.
+        let net_amount = match typed {
+            Some(gross) if vat_included.get_untracked() => {
+                let included = vat
+                    .or_else(|| vat_of(gross, percent, true))
+                    .unwrap_or_default();
+                if included >= gross {
+                    client.add("vat_amount", "KDV tutarı toplamdan küçük olmalı.");
+                }
+                vat = Some(included);
+                Some(gross - included)
+            }
+            other => other,
+        };
         let (payee_id, money_account_id) = if on_credit.get_untracked() {
             let payee = supplier.get_untracked().map(|s| s.id);
             if payee.is_none() {
@@ -758,7 +808,7 @@ fn ExpenseEditor() -> impl IntoView {
                         <select
                             class=INPUT
                             aria-invalid=errors.invalid("category_id")
-                            on:change=move |event| category.set(event_target_value(&event).parse().ok())
+                            on:change=move |event| choose_category(event_target_value(&event).parse().ok())
                         >
                             <option value="" selected=move || category.with(Option::is_none)>"Seçin"</option>
                             {move || {
@@ -832,14 +882,27 @@ fn ExpenseEditor() -> impl IntoView {
                         <CurrencySelect label="Para birimi" selected=currency />
                     </div>
                     <TextField label="Belge no" value=document_no errors field="document_no" max_length=50 />
-                    <TextField
-                        label="Tutar (KDV hariç)"
-                        value=net
-                        errors
-                        field="net_amount"
-                        input_mode="decimal"
-                        numeric=true
-                    />
+                    <Field label="Tutar" error=errors.get("net_amount") hint="Faturadaki tutar">
+                        <div class="flex gap-2">
+                            <input
+                                type="text"
+                                inputmode="decimal"
+                                autocomplete="off"
+                                aria-label="Tutar"
+                                class=sized_input("min-w-0 flex-1 text-right tabular-nums")
+                                bind:value=amount_text
+                                aria-invalid=errors.invalid("net_amount")
+                            />
+                            <select
+                                class=sized_input("w-32 shrink-0")
+                                aria-label="Tutarın KDV'si"
+                                on:change=move |event| vat_included.set(event_target_value(&event) == "included")
+                            >
+                                <option value="included" selected=move || vat_included.get()>"KDV dahil"</option>
+                                <option value="excluded" selected=move || !vat_included.get()>"KDV hariç"</option>
+                            </select>
+                        </div>
+                    </Field>
                     <div class="grid grid-cols-2 gap-2">
                         <TextField
                             label="KDV %"
@@ -848,6 +911,7 @@ fn ExpenseEditor() -> impl IntoView {
                             field="vat_percent"
                             input_mode="decimal"
                             numeric=true
+                            hint="Kategoriden gelir"
                         />
                         <Field label="KDV tutarı" error=errors.get("vat_amount") hint="Boşsa hesaplanır">
                             <input
@@ -882,9 +946,20 @@ fn ExpenseEditor() -> impl IntoView {
                     />
                 </section>
                 <section class="mt-4 max-w-3xl space-y-2">
-                    <p class="text-right text-sm font-semibold tabular-nums">
-                        {move || gross().map(|g| format!("Toplam: {}", money(g, currency.get())))}
-                    </p>
+                    {move || {
+                        split()
+                            .map(|(net, vat, gross)| {
+                                let code = currency.get();
+                                view! {
+                                    <p class="text-right text-sm text-slate-600 tabular-nums">
+                                        {format!("KDV hariç: {} · KDV: {}", money(net, code), money(vat, code))}
+                                    </p>
+                                    <p class="text-right text-sm font-semibold tabular-nums">
+                                        {format!("Toplam: {}", money(gross, code))}
+                                    </p>
+                                }
+                            })
+                    }}
                     <ErrorAlert message=general />
                 </section>
                 <div class=ACTION_BAR>
@@ -1006,6 +1081,13 @@ fn CategoryRow(
                         .input
                         .personnel_cost
                         .then(|| view! { <Badge text="personel maliyeti" /> })}
+                    {category.input.vat_percent.map(|percent| {
+                        view! {
+                            <span class="ml-2 text-sm text-slate-500 tabular-nums">
+                                {format!("KDV %{}", format::percent(percent))}
+                            </span>
+                        }
+                    })}
                 </div>
                 <div class="ml-auto">
                     <IconButton
@@ -1047,6 +1129,13 @@ fn CategoryForm(
     let account = RwSignal::new(current.as_ref().map(|c| c.input.account_id));
     let active = RwSignal::new(current.as_ref().is_none_or(|c| c.input.is_active));
     let personnel = RwSignal::new(current.as_ref().is_some_and(|c| c.input.personnel_cost));
+    let vat_percent = RwSignal::new(
+        current
+            .as_ref()
+            .and_then(|c| c.input.vat_percent)
+            .map(format::percent)
+            .unwrap_or_default(),
+    );
     let busy = RwSignal::new(false);
     let errors = FormErrors::new();
     let general = RwSignal::new(None::<String>);
@@ -1066,6 +1155,10 @@ fn CategoryForm(
         if account_id.is_none() {
             client.add("account_id", "Gider hesabını seçin.");
         }
+        let vat = client.decimal("vat_percent", &vat_percent.get_untracked());
+        if vat.is_some_and(|v| v < Decimal::ZERO || v > Decimal::ONE_HUNDRED) {
+            client.add("vat_percent", "KDV oranı %0 ile %100 arasında olmalı.");
+        }
         let (Some(account_id), true) = (account_id, client.is_empty()) else {
             general.set(Some(fix_summary(client.0.len())));
             errors.set(client.0);
@@ -1076,6 +1169,7 @@ fn CategoryForm(
             account_id,
             is_active: active.get_untracked(),
             personnel_cost: personnel.get_untracked(),
+            vat_percent: vat,
         };
         errors.clear();
         busy.set(true);
@@ -1132,6 +1226,15 @@ fn CategoryForm(
                             }}
                         </select>
                     </Field>
+                    <TextField
+                        label="KDV %"
+                        value=vat_percent
+                        errors
+                        field="vat_percent"
+                        input_mode="decimal"
+                        numeric=true
+                        hint="Masraf fişinde bu oran gelir; boşsa %16"
+                    />
                 </div>
                 <Show when=move || !creating>
                     <Checkbox
@@ -1149,5 +1252,32 @@ fn CategoryForm(
                 <FormActions busy on_cancel=on_close />
             </form>
         </Panel>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal::dec;
+
+    use super::vat_of;
+
+    #[test]
+    fn vat_comes_out_of_a_total_that_includes_it() {
+        // Yemek faturası: 1.890 TL, KDV %5 dahil → KDV 90, KDV hariç 1.800.
+        assert_eq!(vat_of(dec!(1890), dec!(5), true), Some(dec!(90)));
+        // Akaryakıt: 3.450 TL, %10 dahil → 313,636… → 313,64.
+        assert_eq!(vat_of(dec!(3450), dec!(10), true), Some(dec!(313.64)));
+        assert_eq!(vat_of(dec!(3450), dec!(0), true), Some(dec!(0)));
+    }
+
+    #[test]
+    fn vat_is_added_to_a_total_that_excludes_it() {
+        assert_eq!(vat_of(dec!(1000), dec!(16), false), Some(dec!(160)));
+        assert_eq!(vat_of(dec!(0.09), dec!(5), false), Some(dec!(0)));
+    }
+
+    #[test]
+    fn a_minus_hundred_rate_does_not_divide_by_zero() {
+        assert_eq!(vat_of(dec!(100), dec!(-100), true), None);
     }
 }

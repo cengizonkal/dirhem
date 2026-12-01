@@ -28,6 +28,10 @@ pub struct ExpenseCategoryInput {
     /// Personel maliyeti raporuna girer (ör. sosyal sigorta primleri).
     #[serde(default)]
     pub personnel_cost: bool,
+    /// Bu kategorinin fişlerinde KDV oranı (yüzde); masraf fişi kategori seçilince bunu alır.
+    /// Boşsa oran fişte yazılır.
+    #[serde(default)]
+    pub vat_percent: Option<Decimal>,
 }
 
 /// Gider kategorisine bağlanabilecek hesap.

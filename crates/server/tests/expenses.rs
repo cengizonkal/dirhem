@@ -110,8 +110,34 @@ async fn lines(db: &PgPool, source: Uuid) -> Vec<(String, Decimal, Decimal)> {
 #[sqlx::test(migrations = "../../migrations")]
 async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool) {
     let world = world(&db).await;
-    // 12 gider kategorisi ve demirbaş alımı (255, Faz 3 göçü).
-    assert_eq!(world.categories.len(), 13);
+    // 12 gider kategorisi, demirbaş alımı (255, Faz 3 göçü) ve akaryakıt (KDV oranları göçü).
+    assert_eq!(world.categories.len(), 14);
+    // KDV oranları 2025 KDV Oranları Tüzüğü'ne göre gelir; içeriği karışık olanda oran yoktur.
+    let rate = |name: &str| {
+        world
+            .categories
+            .iter()
+            .find(|c| c.input.name == name)
+            .unwrap()
+            .input
+            .vat_percent
+    };
+    assert_eq!(rate("Yemek"), Some(dec!(5)));
+    assert_eq!(rate("Akaryakıt"), Some(dec!(10)));
+    assert_eq!(rate("Elektrik"), Some(dec!(10)));
+    assert_eq!(rate("Araç"), Some(dec!(16)));
+    assert_eq!(rate("Kira"), Some(dec!(0)));
+    assert_eq!(rate("Demirbaş alımı"), None);
+    assert_eq!(
+        world
+            .categories
+            .iter()
+            .find(|c| c.input.name == "Akaryakıt")
+            .unwrap()
+            .account_code,
+        "760",
+        "akaryakıt araç kategorisinin hesabına yazılır"
+    );
     let assets = world
         .categories
         .iter()
@@ -136,6 +162,7 @@ async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool
         account_id: gifts.input.account_id,
         is_active: true,
         personnel_cost: true,
+        vat_percent: Some(dec!(16.00)),
     };
     let employee = Client::signed_in(&db, "calisan", "Çalışan").await;
     assert_eq!(
@@ -153,6 +180,39 @@ async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool
     let saved = reply.json::<ExpenseCategory>();
     assert_eq!(saved.account_code, "760");
     assert!(saved.input.personnel_cost);
+    // Kategorinin KDV oranı saklanır; masraf fişi kategori seçilince bu oranı alır.
+    assert_eq!(saved.input.vat_percent, Some(dec!(16)));
+    let listed = world
+        .admin
+        .get("/api/v1/expense-categories")
+        .await
+        .json::<Vec<ExpenseCategory>>();
+    let rent_listed = listed.iter().find(|c| c.id == rent.id).unwrap();
+    assert_eq!(rent_listed.input.vat_percent, Some(dec!(16)));
+    // Oran boşaltılabilir.
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/expense-categories/{}", rent.id),
+            &ExpenseCategoryInput {
+                vat_percent: None,
+                ..change.clone()
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.json::<ExpenseCategory>().input.vat_percent, None);
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/expense-categories/{}", rent.id),
+            &ExpenseCategoryInput {
+                vat_percent: Some(dec!(101)),
+                ..change.clone()
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     // Başlangıçta yalnızca sosyal sigorta primleri personel maliyetine sayılır.
     let flagged: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM expense_categories WHERE personnel_cost AND id <> $1 ORDER BY name",

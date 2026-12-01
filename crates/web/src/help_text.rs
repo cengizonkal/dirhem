@@ -405,6 +405,8 @@ static EXPENSES: Topic = Topic {
          birimidir.",
         "Kategorinin bağlı olduğu hesap müşavir içindir. Hesaplara \"Muhasebe ayrıntısı\" \
          satırında bakın.",
+        "Kategorinin \"KDV %\" alanı, masraf fişine gelen KDV oranıdır. Alan boşsa, fişe %16 \
+         gelir.",
         "Demirbaş alımını da bu sayfada, \"Demirbaş alımı\" kategorisiyle kaydedin. Demirbaşın \
          kartını sonra \"Demirbaşlar\" sayfasında açın.",
         "Bir şablondan her dönem için yalnız bir fiş kesebilirsiniz. O dönemin fişi iptal \
@@ -428,21 +430,33 @@ static EXPENSE_NEW: Topic = Topic {
             Masraf fişinin taslağı yoktur.",
     steps: &[
         "Tarihi yazın.",
-        "Kategoriyi seçin.",
+        "Kategoriyi seçin. KDV oranı kategoriden gelir.",
         "Açıklamayı yazın. Örnek: \"Kasım kirası\".",
         "Ödemeyi seçin. Seçenekler \"Peşin (kasa/banka)\" ve \"Veresiye (tedarikçiye borç)\" \
          ödemesidir.",
         "Ödeme peşinse, ödenen hesabı seçin.",
         "Ödeme veresiyeyse, tedarikçiyi seçin.",
         "Para birimini seçin.",
-        "Tutarı KDV hariç yazın.",
-        "KDV oranını yazın. KDV tutarı kutusu boşsa, Dirhem KDV tutarını hesaplar.",
-        "KDV dahil tutarı alttaki \"Toplam\" satırında kontrol edin.",
+        "Faturadaki tutarı yazın. Faturada yalnız genel toplam varsa, genel toplamı yazın.",
+        "Tutarın yanındaki kutuyu kontrol edin. Kutu \"KDV dahil\" ile başlar. Tutar KDV \
+         hariçse, \"KDV hariç\"i seçin.",
+        "KDV oranını kontrol edin. Faturada başka bir oran yazıyorsa, oranı değiştirin. KDV \
+         tutarı kutusu boşsa, Dirhem KDV tutarını hesaplar.",
+        "KDV hariç tutarı, KDV'yi ve toplamı alttaki satırlarda kontrol edin.",
         "\"Fişi kes\"e basın. Bir alan eksik ya da hatalıysa, nedeni alanın altında yazar.",
         "Açılan fiş sayfasında \"Fotoğraf ya da PDF ekle\"ye basın. Faturanın ya da fişin \
          fotoğrafını seçin.",
     ],
     terms: &[
+        (
+            "KDV dahil",
+            "Tutarın içinde KDV vardır. Faturadaki genel toplam ya da yekün KDV dahildir. \
+             Dirhem KDV'yi bu tutarın içinden hesaplar.",
+        ),
+        (
+            "KDV %",
+            "Kategorinin KDV oranıdır. Kategoride oran yoksa, %16 gelir. %16 genel orandır.",
+        ),
         (
             "KDV indirilmez (gidere eklenir)",
             "İşaretliyse, Dirhem KDV'yi indirilecek KDV'ye değil, giderin kendisine yazar.",
@@ -467,6 +481,9 @@ static EXPENSE_NEW: Topic = Topic {
         "Ödenen hesabın para birimi giderin para birimiyle aynı olmalıdır. Para birimini \
          değiştirirseniz, hesabı yeniden seçin.",
         "Yalnız aktif kategorileri seçebilirsiniz.",
+        "Kategorilerin KDV oranları 2025 KDV Oranları Tüzüğü'ne göre girildi. Örnek: yemek %5, \
+         akaryakıt %10, araç bakımı %16. Oranı \"Gider kategorileri\" sekmesinde \
+         değiştirebilirsiniz.",
         "Para birimi, kullanımdaki kasa ve banka hesaplarının para birimiyle başlar.",
         "Form yarımken başka bir sayfaya geçerseniz, Dirhem önce sorar.",
     ],

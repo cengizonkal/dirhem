@@ -44,8 +44,18 @@ pub fn protected_routes() -> Router<AppState> {
 
 async fn categories(State(state): State<AppState>) -> Result<Json<Vec<ExpenseCategory>>, ApiError> {
     #[allow(clippy::type_complexity)]
-    let rows: Vec<(Uuid, String, Uuid, bool, bool, String, String)> = sqlx::query_as(
-        "SELECT c.id, c.name, c.account_id, c.is_active, c.personnel_cost, a.code, a.name
+    let rows: Vec<(
+        Uuid,
+        String,
+        Uuid,
+        bool,
+        bool,
+        Option<Decimal>,
+        String,
+        String,
+    )> = sqlx::query_as(
+        "SELECT c.id, c.name, c.account_id, c.is_active, c.personnel_cost, c.vat_percent, a.code,
+                a.name
            FROM expense_categories c JOIN accounts a ON a.id = c.account_id
           ORDER BY c.is_active DESC, c.name COLLATE \"tr-x-icu\"",
     )
@@ -54,7 +64,16 @@ async fn categories(State(state): State<AppState>) -> Result<Json<Vec<ExpenseCat
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, name, account_id, is_active, personnel_cost, code, account_name)| {
+                |(
+                    id,
+                    name,
+                    account_id,
+                    is_active,
+                    personnel_cost,
+                    vat_percent,
+                    code,
+                    account_name,
+                )| {
                     ExpenseCategory {
                         id,
                         input: ExpenseCategoryInput {
@@ -62,6 +81,7 @@ async fn categories(State(state): State<AppState>) -> Result<Json<Vec<ExpenseCat
                             account_id,
                             is_active,
                             personnel_cost,
+                            vat_percent: vat_percent.map(|p| p.normalize()),
                         },
                         account_code: code,
                         account_name,
@@ -101,8 +121,15 @@ async fn save_category(
 ) -> Result<(StatusCode, Json<ExpenseCategory>), ApiError> {
     authz::require(&user, Permission::SettingsEdit)?;
     let name = input.name.trim().to_owned();
+    let vat_percent = input.vat_percent.map(|p| p.normalize());
     let mut errors = input::Errors::default();
     errors.required("name", &name, "Kategori adı", 100);
+    if let Some(percent) = vat_percent {
+        errors.decimal("vat_percent", percent, "KDV oranı", 2, Decimal::from(101));
+        if percent > Decimal::from(100) {
+            errors.add("vat_percent", "KDV oranı en çok %100 olabilir.");
+        }
+    }
     errors.finish()?;
     let mut tx = state.db.begin().await?;
     let valid: bool = sqlx::query_scalar(
@@ -131,28 +158,32 @@ async fn save_category(
             "\"{name}\" adında bir gider kategorisi var."
         )));
     }
-    let old: Option<(String, Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT name, account_id, is_active, personnel_cost FROM expense_categories
+    let old: Option<(String, Uuid, bool, bool, Option<Decimal>)> = sqlx::query_as(
+        "SELECT name, account_id, is_active, personnel_cost, vat_percent FROM expense_categories
           WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
     sqlx::query(
-        "INSERT INTO expense_categories (id, name, account_id, is_active, personnel_cost)
-         VALUES ($1, $2, $3, $4, $5)
+        "INSERT INTO expense_categories (id, name, account_id, is_active, personnel_cost,
+                                         vat_percent)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (id) DO UPDATE
-            SET name = $2, account_id = $3, is_active = $4, personnel_cost = $5",
+            SET name = $2, account_id = $3, is_active = $4, personnel_cost = $5,
+                vat_percent = $6",
     )
     .bind(id)
     .bind(&name)
     .bind(input.account_id)
     .bind(input.is_active)
     .bind(input.personnel_cost)
+    .bind(vat_percent)
     .execute(&mut *tx)
     .await?;
     let new = ExpenseCategoryInput {
         name: name.clone(),
+        vat_percent,
         ..input
     };
     audit::record_save(
@@ -166,11 +197,12 @@ async fn save_category(
         },
         old.as_ref()
             .map(
-                |(name, account_id, is_active, personnel_cost)| ExpenseCategoryInput {
+                |(name, account_id, is_active, personnel_cost, vat_percent)| ExpenseCategoryInput {
                     name: name.clone(),
                     account_id: *account_id,
                     is_active: *is_active,
                     personnel_cost: *personnel_cost,
+                    vat_percent: vat_percent.map(|p| p.normalize()),
                 },
             )
             .as_ref(),
