@@ -41,6 +41,16 @@ impl VatRate {
     pub fn gross_of(self, net: Money) -> Result<Money, MoneyError> {
         net.checked_add(self.vat_on(net)?)
     }
+
+    /// KDV dahil tutarın içindeki KDV, iki basamağa yuvarlanmış: dahil × oran / (100 + oran).
+    ///
+    /// KDV hariç tutar kalandır (`dahil − KDV`); böylece ikisinin toplamı faturada yazan KDV
+    /// dahil tutara kuruşu kuruşuna eşittir.
+    pub fn vat_in(self, gross: Money) -> Result<Money, MoneyError> {
+        // gross ≤ MAX_AMOUNT ve oran ≤ 100 olduğu için çarpım Decimal'e sığar; bölen ≥ 100.
+        let vat = gross.amount() * self.0 / (Decimal::ONE_HUNDRED + self.0);
+        Money::new(vat, gross.currency())
+    }
 }
 
 #[cfg(test)]
@@ -73,6 +83,21 @@ mod tests {
         assert_eq!(rate(dec!(5)).vat_on(eur(dec!(0.09))), Ok(eur(dec!(0.00))));
         // 33,33 × %16 = 5,3328 → 5,33
         assert_eq!(rate(dec!(16)).vat_on(eur(dec!(33.33))), Ok(eur(dec!(5.33))));
+    }
+
+    #[test]
+    fn vat_inside_a_gross_amount() {
+        // 1.050 EUR'nun içinde %5 KDV: 50 EUR.
+        assert_eq!(rate(dec!(5)).vat_in(eur(dec!(1050))), Ok(eur(dec!(50))));
+        // 150 × 5 / 105 = 7,142857… → 7,14 (KDV hariç 142,86).
+        assert_eq!(rate(dec!(5)).vat_in(eur(dec!(150))), Ok(eur(dec!(7.14))));
+        // 3.450 × 10 / 110 = 313,636… → 313,64
+        assert_eq!(
+            rate(dec!(10)).vat_in(eur(dec!(3450))),
+            Ok(eur(dec!(313.64)))
+        );
+        assert_eq!(VatRate::ZERO.vat_in(eur(dec!(99.99))), Ok(eur(dec!(0))));
+        assert_eq!(rate(dec!(16)).vat_in(eur(dec!(-116))), Ok(eur(dec!(-16))));
     }
 
     #[test]

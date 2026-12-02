@@ -353,6 +353,7 @@ async fn euro_profit_of_euro_goods_ignores_the_exchange_rate(db: PgPool) {
                 currency: Currency::Eur,
                 import_file_id: None,
                 notes: None,
+                prices_include_vat: false,
                 lines: vec![PurchaseLineInput {
                     id: Uuid::now_v7(),
                     product_id: d,

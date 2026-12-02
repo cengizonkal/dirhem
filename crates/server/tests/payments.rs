@@ -179,6 +179,7 @@ async fn purchase(world: &World, no: &str) -> Uuid {
                 currency: Currency::Eur,
                 import_file_id: None,
                 notes: None,
+                prices_include_vat: false,
                 lines: vec![PurchaseLineInput {
                     id: Uuid::now_v7(),
                     product_id: world.goods,

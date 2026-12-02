@@ -57,8 +57,48 @@ pub enum InvoiceError {
 }
 
 impl Line {
-    /// Kalemin tutarlarını hesaplar.
+    /// Kalemin tutarlarını hesaplar. Birim fiyat KDV hariçtir.
     pub fn amounts(&self, currency: Currency) -> Result<LineAmounts, InvoiceError> {
+        let (list, net) = self.priced(currency)?;
+        let discount = list.checked_sub(net)?;
+        let vat = self.vat_rate.vat_on(net)?;
+
+        Ok(LineAmounts {
+            list,
+            discount,
+            net,
+            vat,
+            vat_rate: self.vat_rate,
+        })
+    }
+
+    /// Birim fiyatı KDV dahil yazılmış kalemin tutarları (tedarikçinin faturası fiyatları KDV
+    /// dahil gösterdiğinde).
+    ///
+    /// Kalemin KDV dahil tutarı miktar × birim fiyattır (iskontosu düşülmüş, kuruşa
+    /// yuvarlanmış). KDV bunun içinden çıkar ([`VatRate::vat_in`]); KDV hariç tutar kalandır.
+    /// Böylece kalemlerin KDV dahil toplamı faturadaki genel toplama kuruşu kuruşuna eşittir;
+    /// fiyatı önce KDV hariçe çevirip yuvarlamak bunu vermez. Liste tutarı ve iskonto da KDV
+    /// hariç döner.
+    pub fn amounts_vat_included(&self, currency: Currency) -> Result<LineAmounts, InvoiceError> {
+        let (list_gross, gross) = self.priced(currency)?;
+        let vat = self.vat_rate.vat_in(gross)?;
+        let net = gross.checked_sub(vat)?;
+        let list = list_gross.checked_sub(self.vat_rate.vat_in(list_gross)?)?;
+        let discount = list.checked_sub(net)?;
+
+        Ok(LineAmounts {
+            list,
+            discount,
+            net,
+            vat,
+            vat_rate: self.vat_rate,
+        })
+    }
+
+    /// Girdileri denetler; miktar × birim fiyatı ve iskontosu düşülmüş halini verir (ikisi de
+    /// kuruşa yuvarlanmış, birim fiyat nasıl yazıldıysa öyle: KDV hariç ya da dahil).
+    fn priced(&self, currency: Currency) -> Result<(Money, Money), InvoiceError> {
         if self.quantity == 0 {
             return Err(InvoiceError::ZeroQuantity);
         }
@@ -76,20 +116,10 @@ impl Line {
             .ok_or(MoneyError::OutOfRange)?;
         let list = Money::new(list_exact, currency)?;
         // İskontolu tutar yuvarlanmamış liste tutarından hesaplanır; iskonto aradaki farktır.
-        let net_exact = (list_exact * (Decimal::ONE_HUNDRED - self.discount_percent)
+        let discounted_exact = (list_exact * (Decimal::ONE_HUNDRED - self.discount_percent)
             / Decimal::ONE_HUNDRED)
             .round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
-        let net = Money::new(net_exact, currency)?;
-        let discount = list.checked_sub(net)?;
-        let vat = self.vat_rate.vat_on(net)?;
-
-        Ok(LineAmounts {
-            list,
-            discount,
-            net,
-            vat,
-            vat_rate: self.vat_rate,
-        })
+        Ok((list, Money::new(discounted_exact, currency)?))
     }
 }
 
@@ -177,6 +207,63 @@ mod tests {
             .unwrap();
         assert_eq!(amounts.net, eur(dec!(123.40)));
         assert_eq!(amounts.vat, eur(dec!(6.17)));
+    }
+
+    #[test]
+    fn a_vat_included_unit_price_keeps_the_gross_total_of_the_invoice() {
+        // Tedarikçinin faturası: 250 × 0,60 EUR, KDV %5 dahil = 150,00 EUR.
+        let amounts = line(250, dec!(0.60), dec!(0), dec!(5))
+            .amounts_vat_included(Currency::Eur)
+            .unwrap();
+        assert_eq!(amounts.vat, eur(dec!(7.14))); // 150 × 5 / 105 = 7,1428…
+        assert_eq!(amounts.net, eur(dec!(142.86)));
+        assert_eq!(amounts.list, eur(dec!(142.86)));
+        assert_eq!(amounts.discount, eur(dec!(0)));
+        assert_eq!(amounts.net.checked_add(amounts.vat), Ok(eur(dec!(150))));
+
+        // Fiyatı KDV hariçe çevirip (0,60 / 1,05 = 0,5714) girmek toplamı tutturmaz.
+        let converted = line(250, dec!(0.5714), dec!(0), dec!(5))
+            .amounts(Currency::Eur)
+            .unwrap();
+        assert_eq!(
+            converted.net.checked_add(converted.vat),
+            Ok(eur(dec!(149.99)))
+        );
+    }
+
+    #[test]
+    fn a_vat_included_line_without_vat_is_the_plain_line() {
+        let included = line(7, dec!(12.3456), dec!(0), dec!(0))
+            .amounts_vat_included(Currency::Eur)
+            .unwrap();
+        let plain = line(7, dec!(12.3456), dec!(0), dec!(0))
+            .amounts(Currency::Eur)
+            .unwrap();
+        assert_eq!(included, plain);
+    }
+
+    #[test]
+    fn a_vat_included_line_with_a_discount() {
+        // 3 × 23,20 = 69,60 dahil; %10 iskonto → 62,64 dahil; KDV %16: 8,64; hariç 54,00.
+        let amounts = line(3, dec!(23.20), dec!(10), dec!(16))
+            .amounts_vat_included(Currency::Eur)
+            .unwrap();
+        assert_eq!(amounts.vat, eur(dec!(8.64)));
+        assert_eq!(amounts.net, eur(dec!(54.00)));
+        assert_eq!(amounts.list, eur(dec!(60.00)));
+        assert_eq!(amounts.discount, eur(dec!(6.00)));
+    }
+
+    #[test]
+    fn vat_included_lines_are_checked_like_plain_lines() {
+        assert_eq!(
+            line(0, dec!(1), dec!(0), dec!(5)).amounts_vat_included(Currency::Eur),
+            Err(InvoiceError::ZeroQuantity)
+        );
+        assert_eq!(
+            line(1, dec!(1.00001), dec!(0), dec!(5)).amounts_vat_included(Currency::Eur),
+            Err(InvoiceError::InvalidUnitPrice)
+        );
     }
 
     #[test]

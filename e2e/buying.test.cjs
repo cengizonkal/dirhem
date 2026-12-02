@@ -129,6 +129,20 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await page.getByLabel('KDV', { exact: true }).selectOption({ label: '%16' });
     await page.getByText('Ürün kartında KDV %5').waitFor();
   });
+  await step('alis-kdv-dahil', async () => {
+    // Birim fiyatlar KDV dahil: genel toplam miktar × fiyattır (500 × 1,25 = 625,00), KDV içinden çıkar
+    // (625 × 16 / 116 = 86,21). KDV hariçe dönünce toplam yine 725,00 olur.
+    const mode = page.getByLabel('Birim fiyatlar', { exact: true });
+    await page.getByText('725,00 EUR', { exact: true }).waitFor();
+    await mode.selectOption({ label: 'KDV dahil' });
+    await page.getByLabel('Birim fiyat (KDV dahil)', { exact: true }).waitFor();
+    for (const text of ['538,79 EUR', '86,21 EUR', '625,00 EUR']) await page.getByText(text, { exact: true }).waitFor();
+    await page.getByText('Genel toplam faturadaki toplamla aynı olmalıdır.').waitFor();
+    await page.screenshot({ path: `${out}/buying-1b-alis-kdv-dahil.png`, fullPage: true });
+    await mode.selectOption({ label: 'KDV hariç' });
+    await page.getByLabel('Birim fiyat', { exact: true }).waitFor();
+    await page.getByText('725,00 EUR', { exact: true }).waitFor();
+  });
   await page.screenshot({ path: `${out}/buying-1-alis-editor.png`, fullPage: true });
   await step('alis-kaydedilmemis-degisiklik', async () => {
     // Kaydedilmemiş taslakla sayfadan çıkılmak istenirse program sorar.
@@ -428,6 +442,15 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await addProduct('ALS-SIV');
     await page.getByText(/^son alış 5,00 EUR · \d{2}\.\d{2}\.\d{4} · Deneme Tedarik$/).waitFor();
     await page.waitForFunction(() => document.querySelector('input[aria-label="Birim fiyat"]').value === '5,00');
+    // "KDV dahil" seçilince dokunulmamış öneri KDV dahile çevrilir (5,00 + %5 = 5,25); elle yazılan
+    // fiyat biçim değişince olduğu gibi kalır.
+    const mode = page.getByLabel('Birim fiyatlar', { exact: true });
+    await mode.selectOption({ label: 'KDV dahil' });
+    await page.getByText(/^son alış 5,25 EUR KDV dahil · \d{2}\.\d{2}\.\d{4} · Deneme Tedarik$/).waitFor();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Birim fiyat (KDV dahil)"]')?.value === '5,25');
+    await page.getByLabel('Birim fiyat (KDV dahil)', { exact: true }).fill('6');
+    await mode.selectOption({ label: 'KDV hariç' });
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Birim fiyat"]')?.value === '6');
     // Kaydedilmemiş taslak bırakılmaz: silinir, listeye dönülür.
     await page.getByRole('button', { name: 'Taslağı sil' }).click();
     await confirmBox().getByRole('button', { name: 'Sil', exact: true }).click();

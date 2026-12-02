@@ -156,6 +156,7 @@ async fn invoice(world: &World, file: Uuid, no: &str, lines: Vec<(Uuid, u32, Dec
                 currency: Currency::Eur,
                 import_file_id: Some(file),
                 notes: None,
+                prices_include_vat: false,
                 lines: lines
                     .into_iter()
                     .map(|(product, quantity, price)| PurchaseLineInput {

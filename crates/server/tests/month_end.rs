@@ -134,6 +134,7 @@ async fn buy(world: &World, quantity: u32) -> Uuid {
                 currency: Currency::Eur,
                 import_file_id: None,
                 notes: None,
+                prices_include_vat: false,
                 lines: vec![PurchaseLineInput {
                     id: Uuid::now_v7(),
                     product_id: world.dish,
@@ -328,6 +329,7 @@ async fn the_period_lock_needs_permission_and_stops_postings(db: PgPool) {
                 currency: Currency::Eur,
                 import_file_id: None,
                 notes: None,
+                prices_include_vat: false,
                 lines: vec![PurchaseLineInput {
                     id: Uuid::now_v7(),
                     product_id: world.dish,

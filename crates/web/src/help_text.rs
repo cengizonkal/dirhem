@@ -1816,9 +1816,12 @@ static PURCHASE_INVOICE: Topic = Topic {
         "Tedarikçinin fatura numarasını ve fatura tarihini yazın.",
         "Mal faturadan başka bir gün geldiyse, \"Malın geldiği gün\"ü yazın. Bu kutu boşsa, \
          Dirhem fatura tarihini alır.",
+        "Faturadaki birim fiyatlar KDV dahilse, \"Birim fiyatlar\" kutusunda \"KDV dahil\"i \
+         seçin.",
         "Faturadaki her ürün için bir kalem ekleyin.",
-        "Her kalemde miktarı, KDV hariç birim fiyatı, KDV'yi, SKT'yi ve varsa lot numarasını \
+        "Her kalemde miktarı, faturadaki birim fiyatı, KDV'yi, SKT'yi ve varsa lot numarasını \
          yazın.",
+        "Alttaki \"Genel toplam\"ı faturadaki toplamla karşılaştırın.",
         "\"Taslağı kaydet\"e basın.",
         "İsterseniz, faturanın fotoğrafını ya da PDF'ini \"Belge ekleri\"ne ekleyin.",
         "\"Kesinleştir…\"e basın. Dirhem taslağı kaydeder ve düğmelerin üstünde \"Alışı \
@@ -1830,6 +1833,12 @@ static PURCHASE_INVOICE: Topic = Topic {
             "Miktar",
             "Adedi yazın. \"5 × 100\" biçiminde de yazabilirsiniz. Ürün kartında kutu içi adet \
              varsa, \"5 kutu\" da yazabilirsiniz.",
+        ),
+        (
+            "Birim fiyatlar",
+            "Kutu \"KDV hariç\" ile başlar. Faturadaki birim fiyatların içinde KDV varsa, \"KDV \
+             dahil\"i seçin. Dirhem KDV'yi kalem tutarının içinden hesaplar. Böylece genel \
+             toplam faturadaki toplamla aynı olur. İthalat dosyası seçiliyse, bu kutu görünmez.",
         ),
         (
             "SKT (zorunlu)",
@@ -1845,7 +1854,8 @@ static PURCHASE_INVOICE: Topic = Topic {
         (
             "son alış …",
             "Ürünün son alış fiyatı, tarihi ve tedarikçisi. Dirhem önce bu tedarikçiden son alışı \
-             gösterir. Birim fiyat boşsa ve para birimi aynıysa, Dirhem bu fiyatı kutuya yazar.",
+             gösterir. Birim fiyat boşsa ve para birimi aynıysa, Dirhem bu fiyatı kutuya yazar. \
+             \"Birim fiyatlar\" kutusu \"KDV dahil\" ise, Dirhem fiyatı KDV dahil gösterir.",
         ),
         (
             "Ödeme gir",

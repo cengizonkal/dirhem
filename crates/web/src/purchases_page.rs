@@ -326,6 +326,9 @@ struct LineState {
     errors: FormErrors,
     /// Ürünün son alış fiyatı (birim fiyatın altında öneri).
     last_price: RwSignal<Option<LastPurchasePrice>>,
+    /// Programın son alıştan birim fiyat kutusuna yazdığı metin. Kutu hâlâ bunu taşıyorsa
+    /// kullanıcı fiyata dokunmamıştır.
+    suggested: RwSignal<Option<String>>,
 }
 
 fn label_of(product: &Product) -> String {
@@ -386,6 +389,7 @@ impl LineState {
             lot_no: RwSignal::new(String::new()),
             errors: FormErrors::new(),
             last_price: RwSignal::new(None),
+            suggested: RwSignal::new(None),
         }
     }
 
@@ -410,6 +414,7 @@ impl LineState {
             lot_no: RwSignal::new(input.lot_no.clone().unwrap_or_default()),
             errors: FormErrors::new(),
             last_price: RwSignal::new(None),
+            suggested: RwSignal::new(None),
         }
     }
 
@@ -422,14 +427,19 @@ impl LineState {
         parse_quantity(&self.quantity.get(), self.per_box()).filter(|q| *q > 0)
     }
 
-    fn amounts(&self, currency: Currency) -> Option<LineAmounts> {
-        Line {
+    /// Kalemin tutarları; sunucunun hesabıyla aynıdır. `include_vat`: birim fiyat KDV dahil.
+    fn amounts(&self, currency: Currency, include_vat: bool) -> Option<LineAmounts> {
+        let line = Line {
             quantity: self.quantity_value()?,
             unit_price: format::parse_decimal(&self.unit_price.get()).ok()?,
             discount_percent: Decimal::ZERO,
             vat_rate: VatRate::from_percent(self.vat.get()).ok()?,
+        };
+        if include_vat {
+            line.amounts_vat_included(currency)
+        } else {
+            line.amounts(currency)
         }
-        .amounts(currency)
         .ok()
     }
 
@@ -493,10 +503,19 @@ impl LineState {
     }
 
     /// Son alış fiyatını getirir (önce bu tedarikçiden). Birim fiyat boşsa ve para birimi
-    /// faturanınkiyle aynıysa kutuya yazılır.
-    fn load_last_price(&self, supplier_id: Option<Uuid>, currency: Currency) {
-        let (product_id, last_price, unit_price) =
-            (self.product_id, self.last_price, self.unit_price);
+    /// faturanınkiyle aynıysa kutuya yazılır: faturanın biçiminde (`include_vat`: KDV dahil).
+    fn load_last_price(
+        &self,
+        supplier_id: Option<Uuid>,
+        currency: Currency,
+        include_vat: Signal<bool>,
+    ) {
+        let (product_id, last_price, unit_price, suggested) = (
+            self.product_id,
+            self.last_price,
+            self.unit_price,
+            self.suggested,
+        );
         spawn_local(async move {
             let Ok(found) = api_buying::last_purchase_price(product_id, supplier_id).await else {
                 return;
@@ -507,11 +526,28 @@ impl LineState {
                 && unit_price
                     .try_get_untracked()
                     .is_some_and(|text| text.trim().is_empty())
+                && let Some(include_vat) = include_vat.try_get_untracked()
             {
-                unit_price.try_set(format::unit_price(price.unit_price));
+                let text = format::unit_price(price.unit_price_as(include_vat));
+                unit_price.try_set(text.clone());
+                suggested.try_set(Some(text));
             }
             last_price.try_set(found);
         });
+    }
+
+    /// Birim fiyatların biçimi (KDV dahil ↔ hariç) değişince: programın son alıştan yazdığı,
+    /// kullanıcının dokunmadığı fiyat yeni biçime çevrilir. Elle yazılan fiyat olduğu gibi kalır.
+    fn follow_price_mode(&self, include_vat: bool) {
+        let Some(price) = self.last_price.get_untracked() else {
+            return;
+        };
+        let current = self.unit_price.get_untracked();
+        if self.suggested.get_untracked().as_deref() == Some(current.as_str()) {
+            let text = format::unit_price(price.unit_price_as(include_vat));
+            self.unit_price.set(text.clone());
+            self.suggested.set(Some(text));
+        }
     }
 }
 
@@ -580,6 +616,22 @@ fn Editor(
             })
             .unwrap_or_default(),
     );
+    // Birim fiyatlar KDV dahil yazılıyor (tedarikçinin faturası öyle gösteriyorsa). İthalat
+    // faturasında KDV yoktur: seçim görünmez ve sayılmaz.
+    let prices_include_vat = RwSignal::new(initial.as_ref().is_some_and(|i| i.prices_include_vat));
+    let include_vat =
+        Signal::derive(move || prices_include_vat.get() && import_file.with(Option::is_none));
+    Effect::new(move |previous: Option<bool>| {
+        let include = include_vat.get();
+        if previous.is_some_and(|before| before != include) {
+            lines.with_untracked(|list| {
+                for line in list {
+                    line.follow_price_mode(include);
+                }
+            });
+        }
+        include
+    });
     let general = RwSignal::new(None::<String>);
     let errors = FormErrors::new();
     let busy = RwSignal::new(false);
@@ -636,9 +688,12 @@ fn Editor(
         })
     });
     let totals = Memo::new(move |_| -> Option<Totals> {
-        let currency = currency.get();
-        let amounts: Vec<LineAmounts> =
-            lines.with(|list| list.iter().filter_map(|l| l.amounts(currency)).collect());
+        let (currency, include_vat) = (currency.get(), include_vat.get());
+        let amounts: Vec<LineAmounts> = lines.with(|list| {
+            list.iter()
+                .filter_map(|l| l.amounts(currency, include_vat))
+                .collect()
+        });
         invoice::totals(currency, &amounts).ok()
     });
 
@@ -671,6 +726,7 @@ fn Editor(
                 line.load_last_price(
                     supplier.get_untracked().map(|s| s.id),
                     currency.get_untracked(),
+                    include_vat,
                 );
                 lines.update(|list| list.push(line));
             }
@@ -703,7 +759,7 @@ fn Editor(
             currency.get_untracked(),
         );
         for line in &added {
-            line.load_last_price(supplier_id, invoice_currency);
+            line.load_last_price(supplier_id, invoice_currency, include_vat);
         }
         lines.update(|list| list.extend(added));
         unsaved.dirty.set(true);
@@ -713,7 +769,7 @@ fn Editor(
     lines.with_untracked(|list| {
         let supplier_id = supplier.get_untracked().map(|s| s.id);
         for line in list {
-            line.load_last_price(supplier_id, currency.get_untracked());
+            line.load_last_price(supplier_id, currency.get_untracked(), include_vat);
         }
     });
     // İthalat dosyası seçilince kartın oranıyla duran kalemler %0'a iner; dosya kaldırılınca
@@ -792,6 +848,7 @@ fn Editor(
             currency: currency.get_untracked(),
             import_file_id: import_file.get_untracked(),
             notes: (!notes_text.trim().is_empty()).then(|| notes_text.trim().to_owned()),
+            prices_include_vat: include_vat.get_untracked(),
             lines: read.into_iter().flatten().collect(),
         })
     };
@@ -1001,7 +1058,11 @@ fn Editor(
                     // Son alış fiyatı önce bu tedarikçiden gösterilir.
                     lines.with_untracked(|list| {
                         for line in list {
-                            line.load_last_price(Some(party.id), currency.get_untracked());
+                            line.load_last_price(
+                                Some(party.id),
+                                currency.get_untracked(),
+                                include_vat,
+                            );
                         }
                     });
                 })
@@ -1085,7 +1146,29 @@ fn Editor(
         </section>
 
         <section class="mt-4 rounded-xl bg-white p-4 shadow-sm">
-            <h2 class="font-semibold">"Kalemler"</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-semibold">"Kalemler"</h2>
+                <Show when=move || import_file.with(Option::is_none)>
+                    <label class="flex items-center gap-2 text-sm">
+                        <span class="text-slate-600">"Birim fiyatlar"</span>
+                        <select
+                            class=sized_input("w-32")
+                            aria-label="Birim fiyatlar"
+                            on:change=move |event| {
+                                prices_include_vat.set(event_target_value(&event) == "included");
+                            }
+                        >
+                            <option value="excluded" selected=move || !prices_include_vat.get()>"KDV hariç"</option>
+                            <option value="included" selected=move || prices_include_vat.get()>"KDV dahil"</option>
+                        </select>
+                    </label>
+                </Show>
+            </div>
+            <Show when=move || include_vat.get()>
+                <p class="mt-1 text-xs text-slate-500">
+                    "KDV fiyatın içinden hesaplanır. Genel toplam faturadaki toplamla aynı olmalıdır."
+                </p>
+            </Show>
             <Show when=move || import_file.with(Option::is_some)>
                 <p class="mt-1 text-xs text-slate-500">
                     "İthalat faturasında kalemlerin KDV'si %0 gelir: ithalatın KDV'si gümrükte ödenir, tedarikçinin faturasında yoktur."
@@ -1105,6 +1188,7 @@ fn Editor(
                                     lookups=Signal::derive(move || lookups.get().and_then(Result::ok))
                                     can_cards
                                     imported=Signal::derive(move || import_file.with(Option::is_some))
+                                    include_vat
                                     on_remove=remove_line
                                 />
                             }
@@ -1232,6 +1316,8 @@ fn LineRow(
     can_cards: Signal<bool>,
     /// Fatura ithalat dosyasına bağlı: KDV %0'dır, kartın oranıyla karşılaştırılmaz.
     imported: Signal<bool>,
+    /// Birim fiyatlar KDV dahil yazılıyor.
+    include_vat: Signal<bool>,
     on_remove: Callback<Uuid>,
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
@@ -1256,18 +1342,28 @@ fn LineRow(
                 .map(|message| view! { <span class="block text-sm text-red-700">{message}</span> })
         }
     };
-    // Son alış: "son alış 3,10 EUR · 27.11.2026 · ÖRNEK MEDİKAL".
+    // Son alış: "son alış 3,10 EUR · 27.11.2026 · ÖRNEK MEDİKAL". Fiyat faturanın biçimindedir;
+    // KDV dahilse öyle yazar: "son alış 3,26 EUR KDV dahil · …".
     let last_price = line.last_price;
     let last_text = move || {
+        let include_vat = include_vat.get();
         last_price.get().map(|price| {
             format!(
-                "son alış {} {} · {} · {}",
-                format::unit_price(price.unit_price),
+                "son alış {} {}{} · {} · {}",
+                format::unit_price(price.unit_price_as(include_vat)),
                 price.currency,
+                if include_vat { " KDV dahil" } else { "" },
                 format::date(price.invoice_date),
                 price.supplier_name
             )
         })
+    };
+    let price_label = move || {
+        if include_vat.get() {
+            "Birim fiyat (KDV dahil)"
+        } else {
+            "Birim fiyat"
+        }
     };
     let per_box = {
         let line = line.clone();
@@ -1366,11 +1462,11 @@ fn LineRow(
                     {error_text(quantity_error)}
                 </label>
                 <label class="block space-y-1">
-                    <span class="text-xs text-slate-600">"Birim fiyat"</span>
+                    <span class="text-xs text-slate-600">{price_label}</span>
                     <input
                         type="text"
                         inputmode="decimal"
-                        aria-label="Birim fiyat"
+                        aria-label=price_label
                         autocomplete="off"
                         bind:value=line.unit_price
                         aria-invalid=errors.invalid("unit_price")
@@ -1584,7 +1680,9 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
                     <tr>
                         <th class=TH>"Ürün"</th>
                         <th class=format!("{TH} text-right")>"Miktar"</th>
-                        <th class=format!("{TH} text-right")>"Birim fiyat"</th>
+                        <th class=format!("{TH} text-right")>
+                            {if invoice.prices_include_vat { "Birim fiyat (KDV dahil)" } else { "Birim fiyat" }}
+                        </th>
                         <th class=format!("{TH} hidden md:table-cell")>"SKT"</th>
                         <th class=format!("{TH} text-right")>"Parti maliyeti"</th>
                     </tr>

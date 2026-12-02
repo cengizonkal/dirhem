@@ -301,6 +301,7 @@ pub async fn build(db: &PgPool) -> OneMonth {
                 currency: Currency::Eur,
                 import_file_id: Some(file),
                 notes: None,
+                prices_include_vat: false,
                 lines: vec![PurchaseLineInput {
                     id: Uuid::now_v7(),
                     product_id: a,

@@ -88,6 +88,7 @@ fn purchase(world: &World, no: &str, quantity: u32, price: Decimal) -> PurchaseI
         currency: Currency::Eur,
         import_file_id: None,
         notes: None,
+        prices_include_vat: false,
         lines: vec![PurchaseLineInput {
             id: Uuid::now_v7(),
             product_id: world.dish,
@@ -188,6 +189,89 @@ async fn a_local_purchase_opens_a_lot_and_posts_153_191_320(db: PgPool) {
     let reply = post_purchase(&world.admin, other).await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(reply.problem().errors[0].field, "supplier_invoice_no");
+}
+
+/// Tedarikçinin faturası birim fiyatları KDV dahil gösteriyor: 250 × 0,60 EUR (%5 dahil) =
+/// 150,00 EUR. Genel toplam faturadakiyle aynıdır; KDV içinden çıkar, stok KDV hariç girer.
+#[sqlx::test(migrations = "../../migrations")]
+async fn vat_included_unit_prices_keep_the_total_on_the_invoice(db: PgPool) {
+    let world = world(&db).await;
+    let id = Uuid::now_v7();
+    let mut input = purchase(&world, "2557", 250, dec!(0.60));
+    input.prices_include_vat = true;
+    let reply = world.admin.put(&url(id), &input).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let draft: PurchaseInvoice = reply.json();
+    assert!(draft.prices_include_vat);
+    assert_eq!(
+        (draft.net_amount, draft.vat_amount, draft.gross_amount),
+        (dec!(142.86), dec!(7.14), dec!(150.00))
+    );
+    // Birim fiyat yazıldığı gibi (KDV dahil) saklanır.
+    assert_eq!(draft.lines[0].input.unit_price, dec!(0.6));
+    assert_eq!(
+        (draft.lines[0].net_amount, draft.lines[0].vat_amount),
+        (dec!(142.86), dec!(7.14))
+    );
+
+    // Aynı fiyat KDV hariç sayılsaydı toplam 157,50 olurdu; taslak iki biçim arasında değişir.
+    input.prices_include_vat = false;
+    let excluded: PurchaseInvoice = world.admin.put(&url(id), &input).await.json();
+    assert!(!excluded.prices_include_vat);
+    assert_eq!(excluded.gross_amount, dec!(157.50));
+    input.prices_include_vat = true;
+    world.admin.put(&url(id), &input).await;
+
+    let reply = post_purchase(&world.admin, id).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let posted: PurchaseInvoice = reply.json();
+    assert!(posted.prices_include_vat);
+    assert_eq!(posted.gross_amount, dec!(150.00));
+    assert_eq!(posted.open_amount, Some(dec!(150.00)));
+    assert_eq!(posted.gross_try, Some(dec!(7200.00)));
+    // Parti maliyeti KDV hariç: 142,86 / 250 = 0,5714.
+    assert_eq!(posted.lines[0].unit_cost, Some(dec!(0.5714)));
+    // Kur 48: 142,86 EUR mal (6.857,28 TL), 7,14 EUR KDV (342,72 TL), 150 EUR borç.
+    assert_eq!(
+        accounts(&db, id).await,
+        [
+            ("153".to_owned(), dec!(6857.28), dec!(0), dec!(142.86)),
+            ("191".to_owned(), dec!(342.72), dec!(0), dec!(7.14)),
+            ("320".to_owned(), dec!(0), dec!(7200), dec!(150)),
+        ]
+    );
+
+    // Son alış fiyatı yazıldığı gibi gelir ve KDV dahil olduğunu söyler.
+    let last = last_price(&world.admin, world.dish, None).await.unwrap();
+    assert_eq!(
+        (last.unit_price, last.prices_include_vat, last.vat_percent),
+        (dec!(0.6), true, dec!(5))
+    );
+    assert_eq!(last.unit_price_as(false), dec!(0.5714));
+
+    // Geçmişte biçim değişikliği okunur.
+    let changes: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT changes FROM audit_log
+          WHERE entity_id = $1 AND action = 'update' ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        changes[0]["unit_prices"],
+        serde_json::json!(["KDV dahil", "KDV hariç"])
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]

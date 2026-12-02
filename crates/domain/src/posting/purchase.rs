@@ -226,6 +226,37 @@ mod tests {
     }
 
     #[test]
+    fn a_vat_included_purchase_owes_the_total_on_the_invoice() {
+        // 250 × 0,60 EUR, KDV %5 dahil = 150,00 EUR → 153: 142,86; 191: 7,14; 320: 150,00.
+        let invoice = PurchaseInvoice {
+            supplier_id: supplier(),
+            rates: DocumentRates::new(Currency::Eur, dec!(50), dec!(50)).unwrap(),
+            lines: vec![PurchaseLine {
+                lot_id: lot(1),
+                amounts: Line {
+                    quantity: 250,
+                    unit_price: dec!(0.60),
+                    discount_percent: Decimal::ZERO,
+                    vat_rate: VatRate::from_percent(dec!(5)).unwrap(),
+                }
+                .amounts_vat_included(Currency::Eur)
+                .unwrap(),
+            }],
+        };
+        let entry = invoice.post().unwrap();
+        let originals: Vec<Money> = entry.lines().iter().map(|l| l.amounts().original).collect();
+        assert_eq!(
+            originals,
+            vec![
+                money(dec!(142.86), Currency::Eur),
+                money(dec!(7.14), Currency::Eur),
+                money(dec!(150), Currency::Eur),
+            ]
+        );
+        assert_eq!(entry.total_debit(), entry.total_credit());
+    }
+
+    #[test]
     fn a_purchase_return_reverses_the_invoice_lines() {
         let returned = PurchaseReturn {
             supplier_id: supplier(),

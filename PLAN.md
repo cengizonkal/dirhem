@@ -446,6 +446,7 @@ Tek web uygulamasının kazandırdıkları:
 - **Yerel alış faturası (KKTC):**
   - Tedarikçi, fatura no, tarih, para birimi.
   - Kalemlerde ürün, miktar, birim fiyat, KDV ve SKT. Her kalem bir parti oluşturur.
+  - Birim fiyatlar faturadaki gibi yazılır: KDV hariç (varsayılan) ya da KDV dahil. KDV dahilde KDV kalemin tutarının içinden çıkar; genel toplam faturadakiyle kuruşu kuruşuna aynıdır, stok KDV hariç maliyetle girer.
   - Faturanın fotoğrafı ya da PDF'i eklenebilir.
 - **İthalat dosyası (yurt dışı ve Türkiye):**
   - Tek bir sevkiyatı bir arada tutar: tedarikçi faturası, kalemler, partiler.

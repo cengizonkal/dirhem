@@ -1069,6 +1069,11 @@ pub struct PurchaseInvoiceInput {
     pub import_file_id: Option<Uuid>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Kalemlerin birim fiyatı KDV dahil yazıldı (tedarikçinin faturası fiyatları öyle
+    /// gösteriyorsa). KDV kalemin KDV dahil tutarının içinden çıkar; genel toplam faturadakine
+    /// kuruşu kuruşuna eşit olur.
+    #[serde(default)]
+    pub prices_include_vat: bool,
     pub lines: Vec<PurchaseLineInput>,
 }
 
@@ -1099,6 +1104,9 @@ pub struct PurchaseInvoice {
     pub received_on: Option<Date>,
     pub currency: Currency,
     pub import_file_id: Option<Uuid>,
+    /// Kalemlerin birim fiyatı KDV dahil (`PurchaseInvoiceInput` ile aynı).
+    #[serde(default)]
+    pub prices_include_vat: bool,
     pub net_amount: Decimal,
     pub vat_amount: Decimal,
     pub gross_amount: Decimal,
@@ -1137,12 +1145,43 @@ pub struct PurchaseInvoiceSummary {
 /// Kesinleşmiş alışlardan; tedarikçi verilmişse önce onun son alışı, yoksa herhangi birinin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LastPurchasePrice {
+    /// Faturaya yazıldığı gibi: `prices_include_vat` ise KDV dahil.
     pub unit_price: Decimal,
+    /// O alışta birim fiyatlar KDV dahil yazılmıştı.
+    #[serde(default)]
+    pub prices_include_vat: bool,
+    /// Kalemin KDV oranı; fiyatı KDV dahil ↔ hariç çevirmek için.
+    #[serde(default)]
+    pub vat_percent: Decimal,
     pub currency: Currency,
     pub invoice_date: Date,
     pub invoice_id: Uuid,
     pub supplier_id: Uuid,
     pub supplier_name: String,
+}
+
+impl LastPurchasePrice {
+    /// Son alış fiyatı, istenen biçimde (KDV dahil ya da hariç). Öteki biçimde yazılmışsa
+    /// kalemin KDV oranıyla çevrilir ve birim fiyatın dört basamağına yuvarlanır: öneridir,
+    /// faturanın hesabında kullanılmaz.
+    pub fn unit_price_as(&self, include_vat: bool) -> Decimal {
+        let hundred = Decimal::ONE_HUNDRED;
+        let with_vat = hundred + self.vat_percent;
+        let converted = match (self.prices_include_vat, include_vat) {
+            (false, true) => self.unit_price.checked_mul(with_vat).map(|p| p / hundred),
+            (true, false) if with_vat > Decimal::ZERO => {
+                self.unit_price.checked_mul(hundred).map(|p| p / with_vat)
+            }
+            _ => None,
+        };
+        converted
+            .map(|price| {
+                price
+                    .round_dp_with_strategy(4, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+                    .normalize()
+            })
+            .unwrap_or(self.unit_price)
+    }
 }
 
 /// Alış iptali: `POST /api/v1/purchase-invoices/{id}/cancel`.
@@ -1238,6 +1277,48 @@ mod tests {
                 is_active: true,
             },
         }
+    }
+
+    fn last_price(unit_price: Decimal, prices_include_vat: bool) -> LastPurchasePrice {
+        LastPurchasePrice {
+            unit_price,
+            prices_include_vat,
+            vat_percent: dec!(5),
+            currency: Currency::Eur,
+            invoice_date: Date::from_calendar_date(2026, time::Month::December, 2).unwrap(),
+            invoice_id: Uuid::nil(),
+            supplier_id: Uuid::nil(),
+            supplier_name: "Lab Tedarik".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_last_purchase_price_converts_between_vat_included_and_excluded() {
+        // Aynı biçimde: yazıldığı gibi.
+        assert_eq!(
+            last_price(dec!(3.10), false).unit_price_as(false),
+            dec!(3.1)
+        );
+        assert_eq!(last_price(dec!(0.60), true).unit_price_as(true), dec!(0.6));
+        // KDV hariç 3,10 → dahil 3,255; KDV dahil 0,60 → hariç 0,5714 (0,571428…).
+        assert_eq!(
+            last_price(dec!(3.10), false).unit_price_as(true),
+            dec!(3.255)
+        );
+        assert_eq!(
+            last_price(dec!(0.60), true).unit_price_as(false),
+            dec!(0.5714)
+        );
+    }
+
+    #[test]
+    fn a_last_purchase_price_from_an_older_server_reads_as_vat_excluded() {
+        let json = r#"{"unit_price":"3.1","currency":"EUR","invoice_date":"2026-12-02",
+            "invoice_id":"00000000-0000-0000-0000-000000000000",
+            "supplier_id":"00000000-0000-0000-0000-000000000000","supplier_name":"Lab Tedarik"}"#;
+        let price: LastPurchasePrice = serde_json::from_str(json).unwrap();
+        assert!(!price.prices_include_vat);
+        assert_eq!(price.unit_price_as(true), dec!(3.1));
     }
 
     #[test]

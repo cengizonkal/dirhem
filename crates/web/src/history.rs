@@ -132,6 +132,7 @@ fn field_label(entity_type: &str, field: &str) -> String {
         ("purchase_invoice", "supplier_invoice_no") => "Fatura no",
         ("purchase_invoice", "invoice_date") => "Fatura tarihi",
         ("purchase_invoice", "currency") => "Para birimi",
+        ("purchase_invoice", "unit_prices") => "Birim fiyatlar",
         ("purchase_invoice", "lines") => "Kalem sayısı",
         ("purchase_invoice", "gross") => "Toplam",
         ("import_file", "supplier_id") => "Tedarikçi",

@@ -60,6 +60,7 @@ struct HeaderRow {
     received_on: Option<Date>,
     currency: String,
     import_file_id: Option<Uuid>,
+    prices_include_vat: bool,
     rate_try: Decimal,
     eur_rate_try: Decimal,
     net_amount: Decimal,
@@ -126,8 +127,8 @@ pub async fn load(
     let header: Option<HeaderRow> = sqlx::query_as(
         "SELECT i.id, i.status, i.supplier_id, p.name AS supplier_name, i.supplier_invoice_no,
                 i.invoice_date, i.due_date, i.received_on, i.currency, i.import_file_id,
-                i.rate_try, i.eur_rate_try, i.net_amount, i.vat_amount, i.gross_amount,
-                i.gross_try, i.gross_eur, i.notes, i.cancel_reason
+                i.prices_include_vat, i.rate_try, i.eur_rate_try, i.net_amount, i.vat_amount,
+                i.gross_amount, i.gross_try, i.gross_eur, i.notes, i.cancel_reason
            FROM purchase_invoices i JOIN parties p ON p.id = i.supplier_id
           WHERE i.id = $1",
     )
@@ -174,6 +175,7 @@ pub async fn load(
             .parse()
             .map_err(|_| ApiError::internal("alış: geçersiz para birimi"))?,
         import_file_id: header.import_file_id,
+        prices_include_vat: header.prices_include_vat,
         net_amount: header.net_amount,
         vat_amount: header.vat_amount,
         gross_amount: header.gross_amount,
@@ -305,8 +307,10 @@ async fn last_price(
     State(state): State<AppState>,
     Query(query): Query<LastPriceQuery>,
 ) -> Result<Json<Option<LastPurchasePrice>>, ApiError> {
-    let row: Option<(Decimal, String, Date, Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT l.unit_price, i.currency, i.invoice_date, i.id, i.supplier_id, p.name
+    #[allow(clippy::type_complexity)]
+    let row: Option<(Decimal, bool, Decimal, String, Date, Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT l.unit_price, i.prices_include_vat, l.vat_percent, i.currency, i.invoice_date,
+                i.id, i.supplier_id, p.name
            FROM purchase_invoice_lines l
            JOIN purchase_invoices i ON i.id = l.invoice_id
            JOIN parties p ON p.id = i.supplier_id
@@ -320,9 +324,20 @@ async fn last_price(
     .fetch_optional(&state.db)
     .await?;
     row.map(
-        |(unit_price, currency, invoice_date, invoice_id, supplier_id, supplier_name)| {
+        |(
+            unit_price,
+            prices_include_vat,
+            vat_percent,
+            currency,
+            invoice_date,
+            invoice_id,
+            supplier_id,
+            supplier_name,
+        )| {
             Ok(LastPurchasePrice {
                 unit_price: unit_price.normalize(),
+                prices_include_vat,
+                vat_percent: vat_percent.normalize(),
                 currency: currency
                     .parse()
                     .map_err(|_| ApiError::internal("alış: geçersiz para birimi"))?,
@@ -341,14 +356,34 @@ async fn last_price(
 // Taslak
 // ---------------------------------------------------------------------------
 
-/// Alış kalemi: iskonto yok (fatura net fiyatla girilir).
-pub fn invoice_line(line: &PurchaseLineInput) -> Result<Line, String> {
-    Ok(Line {
+/// Alış kaleminin tutarları: iskonto yok (fatura net fiyatla girilir). `prices_include_vat`:
+/// birim fiyat KDV dahil yazıldı; KDV kalemin KDV dahil tutarının içinden çıkar.
+pub fn line_amounts(
+    line: &PurchaseLineInput,
+    currency: Currency,
+    prices_include_vat: bool,
+) -> Result<LineAmounts, String> {
+    let line = Line {
         quantity: line.quantity,
         unit_price: line.unit_price,
         discount_percent: Decimal::ZERO,
         vat_rate: VatRate::from_percent(line.vat_percent).map_err(|e| e.to_string())?,
-    })
+    };
+    if prices_include_vat {
+        line.amounts_vat_included(currency)
+    } else {
+        line.amounts(currency)
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Değişiklik geçmişinde birim fiyatların biçimi.
+fn unit_prices_text(prices_include_vat: bool) -> &'static str {
+    if prices_include_vat {
+        "KDV dahil"
+    } else {
+        "KDV hariç"
+    }
 }
 
 #[derive(Serialize)]
@@ -357,6 +392,7 @@ struct AuditedDraft {
     supplier_invoice_no: String,
     invoice_date: String,
     currency: Currency,
+    unit_prices: &'static str,
     lines: usize,
     gross: Decimal,
 }
@@ -458,8 +494,7 @@ async fn save_draft(
             errors.add(&field, "KDV en çok iki ondalık basamak taşır.");
             continue;
         }
-        match invoice_line(line).and_then(|l| l.amounts(input.currency).map_err(|e| e.to_string()))
-        {
+        match line_amounts(line, input.currency, input.prices_include_vat) {
             Ok(line_amounts) => amounts.push(line_amounts),
             Err(message) => errors.add(&field, message),
         }
@@ -488,8 +523,8 @@ async fn save_draft(
             "INSERT INTO purchase_invoices (id, supplier_id, supplier_invoice_no, import_file_id,
                                             invoice_date, due_date, received_on, currency, rate_try,
                                             eur_rate_try, net_amount, vat_amount, gross_amount,
-                                            notes, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                                            notes, created_by, prices_include_vat)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
         )
         .bind(id)
         .bind(input.supplier_id)
@@ -506,6 +541,7 @@ async fn save_draft(
         .bind(totals.gross.amount())
         .bind(&input.notes)
         .bind(user.id)
+        .bind(input.prices_include_vat)
         .execute(&mut *tx)
         .await?;
     } else {
@@ -514,7 +550,7 @@ async fn save_draft(
                 SET supplier_id = $2, supplier_invoice_no = $3, import_file_id = $4,
                     invoice_date = $5, due_date = $6, received_on = $7, currency = $8,
                     rate_try = $9, eur_rate_try = $10, net_amount = $11, vat_amount = $12,
-                    gross_amount = $13, notes = $14
+                    gross_amount = $13, notes = $14, prices_include_vat = $15
               WHERE id = $1",
         )
         .bind(id)
@@ -531,6 +567,7 @@ async fn save_draft(
         .bind(totals.vat.amount())
         .bind(totals.gross.amount())
         .bind(&input.notes)
+        .bind(input.prices_include_vat)
         .execute(&mut *tx)
         .await?;
         sqlx::query("DELETE FROM purchase_invoice_lines WHERE invoice_id = $1")
@@ -565,6 +602,7 @@ async fn save_draft(
         supplier_invoice_no: input.supplier_invoice_no.clone(),
         invoice_date: format::date(input.invoice_date),
         currency: input.currency,
+        unit_prices: unit_prices_text(input.prices_include_vat),
         lines: input.lines.len(),
         gross: totals.gross.amount().normalize(),
     };
@@ -573,6 +611,7 @@ async fn save_draft(
         supplier_invoice_no: o.supplier_invoice_no.clone(),
         invoice_date: format::date(o.invoice_date),
         currency: o.currency,
+        unit_prices: unit_prices_text(o.prices_include_vat),
         lines: o.lines.len(),
         gross: o.gross_amount.normalize(),
     });
@@ -701,8 +740,7 @@ pub async fn receive_lines(
     let received_on = invoice.received_on.unwrap_or(invoice.invoice_date);
     let mut posting = Vec::with_capacity(invoice.lines.len());
     for line in &invoice.lines {
-        let amounts = invoice_line(&line.input)
-            .and_then(|l| l.amounts(invoice.currency).map_err(|e| e.to_string()))
+        let amounts = line_amounts(&line.input, invoice.currency, invoice.prices_include_vat)
             .map_err(ApiError::internal)?;
         let quantity = Quantity::new(line.input.quantity).map_err(ApiError::internal)?;
         let total = rates
