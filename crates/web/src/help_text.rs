@@ -477,8 +477,8 @@ static EXPENSE_NEW: Topic = Topic {
         ),
     ],
     notes: &[
-        "Kesilen fişi değiştiremezsiniz. Fiş yanlışsa, fişi iptal edin. Sonra doğrusunu yeniden \
-         kesin.",
+        "Kesilen fişte bir alan yanlışsa, fişin sayfasında \"Düzelt\"e basın. Dirhem eski fişi \
+         iptal eder ve düzeltilmiş fişi keser.",
         "Ödenen hesabın para birimi giderin para birimiyle aynı olmalıdır. Para birimini \
          değiştirirseniz, hesabı yeniden seçin.",
         "Yalnız aktif kategorileri seçebilirsiniz.",
@@ -504,13 +504,21 @@ static EXPENSE: Topic = Topic {
         "Faturanın ya da fişin fotoğrafını eklemek için \"Fotoğraf ya da PDF ekle\"ye basın. \
          Telefonda kamera da açılır. Dosya en çok 15 MB olabilir.",
         "Ekli bir belgeyi açmak için belgenin adına basın.",
-        "Fiş yanlışsa, \"İptal et\"e basın. Başlığın altında bir bölüm açılır.",
+        "Fişte bir alan yanlışsa, \"Düzelt\"e basın. Form fişin değerleriyle açılır.",
+        "Yanlış alanı düzeltin. Örnek: tarih, tutar ya da kategori.",
+        "\"Düzeltilmiş fişi kes\"e basın. Dirhem eski fişi iptal eder ve yerine yenisini keser.",
+        "Gider hiç olmadıysa, \"İptal et\"e basın. Başlığın altında bir bölüm açılır.",
         "Bölüme iptalin nedenini yazın.",
         "\"Fişi iptal et\"e basın.",
-        "Doğru gideri yeni bir masraf fişiyle kaydedin.",
     ],
     terms: &[
         ("kesinleşti / iptal", "Fişin durumudur."),
+        (
+            "Düzelt",
+            "Kesinleşmiş fişi düzeltme formunda açar. Dirhem eski fişi iptal eder ve yerine \
+             düzeltilmiş fişi keser. Belge ekleri yeni fişe geçer. Eski fiş listede \"iptal\" \
+             olarak kalır.",
+        ),
         (
             "veresiye",
             "Ödenmemiş giderdir. Yanında borç yazılan tedarikçinin adı yazar.",
@@ -527,10 +535,11 @@ static EXPENSE: Topic = Topic {
     notes: &[
         "Dikkat: \"Fişi iptal et\"e basmadan önce fişi kontrol edin. İptal geri alınamaz. Dirhem \
          kaydı ters kayıtla geri alır. Fiş veresiyeyse, tedarikçiye yazılan borç düşer.",
-        "Fişi değiştiremezsiniz. Düzeltmek için fişi iptal edin. Sonra doğrusunu yeniden kesin.",
-        "İptal için rolünüzde \"Fatura iptali\" izni gerekir. İzniniz yoksa, \"İptal et\" düğmesi \
-         görünmez.",
-        "Kilitli dönemin fişini iptal edemezsiniz.",
+        "Kesinleşmiş fiş yerinde değişmez. \"Düzelt\" eski fişi iptal eder ve yenisini keser.",
+        "Düzeltme ve iptal için rolünüzde \"Fatura iptali\" izni gerekir. İzniniz yoksa, \
+         \"Düzelt\" ve \"İptal et\" düğmeleri görünmez.",
+        "Kilitli dönemin fişini düzeltemez ve iptal edemezsiniz.",
+        "Geçiş öncesinden gelen masrafta \"Düzelt\" düğmesi yoktur.",
     ],
     related: &[("Giderler", "/giderler"), ("Demirbaşlar", "/demirbaslar")],
 };

@@ -3,6 +3,10 @@
 //! Masraf fişi kaydedilince kesinleşir: gider hesabı (kategoriden) borç, 191 KDV borç, kasa/banka
 //! (peşin) ya da tedarikçi 320 (veresiye) alacak. Belgenin fotoğrafı ya da PDF'i `attachments`
 //! tablosuna `entity_type = 'expense'` ve masrafın kimliğiyle bağlanır.
+//!
+//! Kesinleşmiş fiş değişmez. Yanlış alan (tarih, tutar, kategori …) düzeltmeyle giderilir:
+//! `PUT /api/v1/expenses/{yeni}?replaces={eski}` eski fişi iptal eder ve yerine yenisini keser;
+//! ikisi tek işlemdedir.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -360,15 +364,26 @@ async fn list(
         .map(Json)
 }
 
+#[derive(Deserialize)]
+struct SaveQuery {
+    /// Düzeltme: bu fiş iptal edilir, yerine gövdedeki fiş kesilir.
+    replaces: Option<Uuid>,
+}
+
 /// Masraf fişini kaydeder ve kesinleştirir. Aynı kimlikle tekrar gelen istek ikinci fiş açmaz.
+/// `?replaces=` ile kesinleşmiş bir fişin düzeltilmişi kesilir ([`correct`]).
 async fn save(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
+    Query(query): Query<SaveQuery>,
     ApiJson(input): ApiJson<ExpenseInput>,
 ) -> Result<(StatusCode, Json<Expense>), ApiError> {
     let mut tx = state.db.begin().await?;
-    let (created, saved) = create(&state.db, &mut tx, &user, id, input, None).await?;
+    let (created, saved) = match query.replaces {
+        Some(old) => correct(&state.db, &mut tx, &user, old, id, input).await?,
+        None => create(&state.db, &mut tx, &user, id, input, None).await?,
+    };
     tx.commit().await?;
     let status = if created {
         StatusCode::CREATED
@@ -573,6 +588,132 @@ pub async fn create(
     Ok((true, saved))
 }
 
+/// Kesinleşmiş fişin düzeltilmesi: eski fiş iptal edilir (ters kayıt), yerine `id` ile yenisi
+/// kesilir. Çağıranın işlemi içindedir: yeni fiş kesilemezse eski fiş de iptal olmaz. Belge
+/// ekleri, demirbaş kartının bağı ve tekrarlayan giderin dönemi yeni fişe geçer. İptal izni ister.
+/// Aynı istek tekrar gelirse yeni fiş döner; eski fişe yeniden dokunulmaz.
+async fn correct(
+    db: &sqlx::PgPool,
+    tx: &mut PgConnection,
+    user: &CurrentUser,
+    old_id: Uuid,
+    id: Uuid,
+    input: ExpenseInput,
+) -> Result<(bool, Expense), ApiError> {
+    authz::require(user, Permission::InvoiceCancel)?;
+    if let Some(existing) = load(tx, id).await? {
+        return Ok((false, existing));
+    }
+    let row: Option<(String, Option<Uuid>, Option<Date>)> = sqlx::query_as(
+        "SELECT status, recurring_expense_id, recurring_period
+           FROM expenses WHERE id = $1 FOR UPDATE",
+    )
+    .bind(old_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((status, template, period)) = row else {
+        return Err(ApiError::NotFound);
+    };
+    let old = load(tx, old_id).await?.ok_or(ApiError::NotFound)?;
+    if status != "posted" {
+        return Err(ApiError::Conflict(
+            "Bu masraf fişi iptal edilmiş; düzeltilemez. Yeni bir fiş kesin.".to_owned(),
+        ));
+    }
+    if old.before_opening {
+        return Err(ApiError::Conflict(
+            "Geçiş öncesi masraf düzeltilemez: ödemesi açılış bakiyelerindedir.".to_owned(),
+        ));
+    }
+    let reason = format!(
+        "Düzeltildi: yerine {} tarihli yeni fiş kesildi",
+        format::date(input.expense_date)
+    );
+    cancel_posted(db, tx, user, &old, &reason).await?;
+    let recurring = template.zip(period).map(|(template_id, period)| Recurring {
+        template_id,
+        period,
+    });
+    create(db, tx, user, id, input, recurring).await?;
+    sqlx::query(
+        "UPDATE attachments SET entity_id = $2 WHERE entity_type = 'expense' AND entity_id = $1",
+    )
+    .bind(old_id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE fixed_assets SET expense_id = $2 WHERE expense_id = $1")
+        .bind(old_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        tx,
+        user,
+        audit::Entry {
+            action: "update",
+            entity_type: DOC,
+            entity_id: Some(id),
+            summary: format!(
+                "Düzeltme: {} tarihli, {} {} tutarlı fişin yerine kesildi",
+                format::date(old.input.expense_date),
+                format::decimal(old.gross_amount, 2),
+                old.input.currency
+            ),
+            changes: None,
+        },
+    )
+    .await?;
+    let corrected = load(tx, id).await?.ok_or(ApiError::NotFound)?;
+    Ok((true, corrected))
+}
+
+/// Kesinleşmiş fişi iptal eder: ters kayıt, durum ve iz. Fişin satırı çağıranın işleminde
+/// kilitlenmiş olmalıdır.
+async fn cancel_posted(
+    db: &sqlx::PgPool,
+    tx: &mut PgConnection,
+    user: &CurrentUser,
+    expense: &Expense,
+    reason: &str,
+) -> Result<(), ApiError> {
+    check_period(db, expense.input.expense_date).await?;
+    ledger::reverse_source(
+        tx,
+        user,
+        DOC,
+        expense.id,
+        &format!("İptal: masraf {} · {reason}", expense.input.description),
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE expenses
+            SET status = 'cancelled', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
+          WHERE id = $1",
+    )
+    .bind(expense.id)
+    .bind(user.id)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        tx,
+        user,
+        audit::Entry {
+            action: "cancel",
+            entity_type: DOC,
+            entity_id: Some(expense.id),
+            summary: format!(
+                "Masraf iptal edildi: {} · neden: {reason}",
+                expense.input.description
+            ),
+            changes: None,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 async fn cancel(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -590,40 +731,7 @@ async fn cancel(
     if status == "cancelled" {
         return Ok(Json(expense));
     }
-    check_period(&state.db, expense.input.expense_date).await?;
-    ledger::reverse_source(
-        &mut tx,
-        &user,
-        DOC,
-        id,
-        &format!("İptal: masraf {} · {reason}", expense.input.description),
-    )
-    .await?;
-    sqlx::query(
-        "UPDATE expenses
-            SET status = 'cancelled', cancelled_at = now(), cancelled_by = $2, cancel_reason = $3
-          WHERE id = $1",
-    )
-    .bind(id)
-    .bind(user.id)
-    .bind(&reason)
-    .execute(&mut *tx)
-    .await?;
-    audit::record(
-        &mut tx,
-        &user,
-        audit::Entry {
-            action: "cancel",
-            entity_type: DOC,
-            entity_id: Some(id),
-            summary: format!(
-                "Masraf iptal edildi: {} · neden: {reason}",
-                expense.input.description
-            ),
-            changes: None,
-        },
-    )
-    .await?;
+    cancel_posted(&state.db, &mut tx, &user, &expense, &reason).await?;
     let cancelled = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
     Ok(Json(cancelled))

@@ -397,7 +397,8 @@ fn ExpenseCard(expense: Expense) -> impl IntoView {
 // ---------------------------------------------------------------------------
 
 /// `/giderler/yeni` ya da `/giderler/{id}`. Adres yalnızca `/giderler/` ile başlıyorsa okunur:
-/// sayfa değişirken başka bir sayfanın kimliğini fiş sanmamak için.
+/// sayfa değişirken başka bir sayfanın kimliğini fiş sanmamak için. `/giderler/yeni?duzelt={id}`
+/// kesinleşmiş bir fişin düzeltme formudur.
 #[component]
 pub fn ExpensePage() -> impl IntoView {
     let location = use_location();
@@ -407,9 +408,16 @@ pub fn ExpensePage() -> impl IntoView {
                 .map(|rest| rest.trim_end_matches('/').to_owned())
         })
     });
+    let query = use_query_map();
+    let corrects = Memo::new(move |_| {
+        query.with(|q| q.get_str("duzelt").and_then(|id| id.parse::<Uuid>().ok()))
+    });
     move || match key.get() {
         None => ().into_any(),
-        Some(key) if key == "yeni" => view! { <ExpenseEditor /> }.into_any(),
+        Some(key) if key == "yeni" => match corrects.get() {
+            Some(id) => view! { <CorrectionLoader id /> }.into_any(),
+            None => view! { <ExpenseEditor /> }.into_any(),
+        },
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <ExpenseLoader id /> }.into_any(),
             Err(_) => view! {
@@ -449,8 +457,43 @@ fn ExpenseLoader(id: Uuid) -> impl IntoView {
     }
 }
 
-/// Kesinleşmiş ya da iptal edilmiş fiş: ayrıntı, belge ekleri, geçmiş; "İptal et" başlığın
-/// altında neden sorar.
+/// Düzeltilecek fişi yükler ve formu onun değerleriyle açar. Yalnız kesinleşmiş fiş düzeltilir.
+#[component]
+fn CorrectionLoader(id: Uuid) -> impl IntoView {
+    let state = RwSignal::new(None::<Result<Expense, String>>);
+    spawn_local(async move {
+        state.set(Some(api_money::expense(id).await.map_err(|e| e.message())));
+    });
+    move || {
+        match state.get() {
+        None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
+        Some(Err(message)) => view! {
+            <LoadError message />
+            <BackLink />
+        }
+        .into_any(),
+        Some(Ok(expense)) if correctable(&expense) => {
+            view! { <ExpenseEditor replaces=expense /> }.into_any()
+        }
+        Some(Ok(expense)) => view! {
+            <p class="text-slate-600">"Bu masraf fişi düzeltilemez: kesinleşmiş değil ya da geçiş öncesinden."</p>
+            <A href=format!("/giderler/{}", expense.id) attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
+                "← Masraf fişi"
+            </A>
+        }
+        .into_any(),
+    }
+    }
+}
+
+/// Fiş düzeltilebilir: kesinleşmiş ve geçiş öncesinden değil (onun ödemesi açılış
+/// bakiyelerindedir; ödendiği hesap ya da carisi yoktur).
+fn correctable(expense: &Expense) -> bool {
+    expense.status == DocumentStatus::Posted && !expense.before_opening
+}
+
+/// Kesinleşmiş ya da iptal edilmiş fiş: ayrıntı, belge ekleri, geçmiş; "Düzelt" fişi düzeltme
+/// formunda açar, "İptal et" başlığın altında neden sorar.
 #[component]
 fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
@@ -470,6 +513,7 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     let id = expense.id;
     let status = expense.status;
     let posted = status == DocumentStatus::Posted;
+    let can_correct = correctable(&expense);
     let code = expense.input.currency;
     let vat = expense.gross_amount - expense.input.net_amount;
     let cancelling = RwSignal::new(false);
@@ -510,6 +554,10 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
             <h1 class="text-xl font-semibold">"Masraf fişi" {status_badge(status)}</h1>
             <div class="flex flex-wrap items-center gap-3">
                 <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
+                // Düzeltme eski fişi iptal eder: iptal izni ister.
+                <Show when=move || can_correct && can_cancel.get()>
+                    <A href=format!("/giderler/yeni?duzelt={id}") attr:class=SECONDARY_BUTTON>"Düzelt"</A>
+                </Show>
                 <Show when=move || posted && can_cancel.get()>
                     <button
                         type="button"
@@ -528,7 +576,7 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
         <Show when=move || cancelling.get()>
             <ReasonPanel
                 title="Masraf fişi iptal edilsin mi?"
-                explanation="İptal geri alınamaz: fiş iptal olarak kalır, kaydı ters kayıtla geri alınır; veresiyeyse tedarikçiye yazılan borç düşer. Doğrusu yeni bir fişle girilir."
+                explanation="İptal geri alınamaz: fiş iptal olarak kalır, kaydı ters kayıtla geri alınır; veresiyeyse tedarikçiye yazılan borç düşer. Fişte yalnız bir alan yanlışsa iptal etmeyin; \"Düzelt\"e basın."
                 action="Fişi iptal et"
                 busy
                 error
@@ -622,8 +670,11 @@ fn vat_of(amount: Decimal, percent: Decimal, included: bool) -> Option<Decimal> 
 
 /// Yeni masraf fişi (`/giderler/yeni`). "Fişi kes" fişi kaydeder ve kesinleştirir; ardından
 /// fişin sayfası açılır (belge eki oradan eklenir).
+///
+/// `replaces`: düzeltme (`/giderler/yeni?duzelt={id}`). Form o fişin değerleriyle açılır;
+/// "Düzeltilmiş fişi kes" eski fişi iptal eder ve yerine bu fişi keser.
 #[component]
-fn ExpenseEditor() -> impl IntoView {
+fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let unsaved = expect_context::<Unsaved>();
     let navigate = use_navigate();
@@ -631,16 +682,28 @@ fn ExpenseEditor() -> impl IntoView {
     let accounts = LocalResource::new(|| api::money_accounts(false));
     let account_list =
         Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
-    let date = RwSignal::new(iso(today()));
-    let category = RwSignal::new(None::<Uuid>);
-    let description = RwSignal::new(String::new());
-    let document_no = RwSignal::new(String::new());
-    let on_credit = RwSignal::new(false);
-    let account = RwSignal::new(None::<Uuid>);
-    let supplier = RwSignal::new(None::<PartyChoice>);
-    let currency = RwSignal::new(Currency::Try);
-    // Para birimi etkin hesapların para birimiyle başlar; kullanıcı seçtiyse dokunulmaz.
-    let currency_chosen = RwSignal::new(false);
+    let old = replaces.as_ref();
+    let old_input = old.map(|e| &e.input);
+    let replaces_id = old.map(|e| e.id);
+    let correcting = replaces_id.is_some();
+    let text = |value: Option<&String>| value.cloned().unwrap_or_default();
+    let date = RwSignal::new(iso(old_input.map_or_else(today, |i| i.expense_date)));
+    let category = RwSignal::new(old_input.map(|i| i.category_id));
+    let description = RwSignal::new(text(old_input.map(|i| &i.description)));
+    let document_no = RwSignal::new(text(old_input.and_then(|i| i.document_no.as_ref())));
+    let on_credit = RwSignal::new(old_input.is_some_and(|i| i.payee_id.is_some()));
+    let account = RwSignal::new(old_input.and_then(|i| i.money_account_id));
+    let supplier = RwSignal::new(old.and_then(|e| {
+        Some(PartyChoice {
+            id: e.input.payee_id?,
+            name: e.payee_name.clone().unwrap_or_default(),
+            currency: None,
+        })
+    }));
+    let currency = RwSignal::new(old_input.map_or(Currency::Try, |i| i.currency));
+    // Para birimi etkin hesapların para birimiyle başlar; kullanıcı seçtiyse (ya da fişten
+    // geldiyse) dokunulmaz.
+    let currency_chosen = RwSignal::new(correcting);
     Effect::new(move |_| {
         let list = account_list.get();
         if !currency_chosen.get_untracked()
@@ -650,27 +713,46 @@ fn ExpenseEditor() -> impl IntoView {
         }
     });
     // Yazılan tutar: KDV dahilse faturanın genel toplamı (yekün), değilse KDV hariç tutar.
-    let amount_text = RwSignal::new(String::new());
+    // Düzeltmede fişin genel toplamı gelir. KDV tutarı yalnız elle yazılmışsa (oranla hesaplanandan
+    // farklıysa) kutuya gelir: boş kutu tutar değişince KDV'yi yeniden hesaplar.
+    let old_vat = old.map(|e| e.gross_amount - e.input.net_amount);
+    let typed_vat = old.zip(old_vat).and_then(|(e, vat)| {
+        (vat_of(e.gross_amount, e.input.vat_percent, true) != Some(vat)).then_some(vat)
+    });
+    let amount_text = RwSignal::new(
+        old.map(|e| format::decimal(e.gross_amount, 2))
+            .unwrap_or_default(),
+    );
     let vat_included = RwSignal::new(true);
-    let vat_percent = RwSignal::new(GENERAL_VAT_PERCENT.to_owned());
-    let vat_amount = RwSignal::new(String::new());
-    let vat_deductible = RwSignal::new(true);
-    let notes = RwSignal::new(String::new());
+    let vat_percent = RwSignal::new(old_input.map_or_else(
+        || GENERAL_VAT_PERCENT.to_owned(),
+        |i| format::percent(i.vat_percent),
+    ));
+    let vat_amount = RwSignal::new(
+        typed_vat
+            .map(|vat| format::decimal(vat, 2))
+            .unwrap_or_default(),
+    );
+    let vat_deductible = RwSignal::new(old_input.is_none_or(|i| i.vat_deductible));
+    let notes = RwSignal::new(text(old_input.and_then(|i| i.notes.as_ref())));
     let busy = RwSignal::new(false);
     let errors = FormErrors::new();
     let general = RwSignal::new(None::<String>);
     // Fişin kimliği sayfa açılırken bir kez üretilir: tekrar gönderim ikinci fiş açmaz.
     let id = Uuid::now_v7();
 
-    // Para birimi değişince başka para birimindeki hesap seçili kalmasın.
+    // Para birimi değişince başka para birimindeki hesap seçili kalmasın. Hesaplar yüklenmeden
+    // karar verilmez: düzeltmede hesap fişten seçili gelir.
     Effect::new(move || {
         let code = currency.get();
         let Some(chosen) = account.get_untracked() else {
             return;
         };
-        let fits = account_list.with_untracked(|list| {
-            list.iter()
-                .any(|a| a.id == chosen && a.fields.currency == code)
+        let fits = account_list.with(|list| {
+            list.is_empty()
+                || list
+                    .iter()
+                    .any(|a| a.id == chosen && a.fields.currency == code)
         });
         if !fits {
             account.set(None);
@@ -721,9 +803,32 @@ fn ExpenseEditor() -> impl IntoView {
             navigate(&format!("/giderler/{id}?kesildi=1"), options);
         })
     };
+    // Vazgeçince düzeltmede fişin sayfasına, yeni fişte listeye dönülür.
     let cancel = move |_| {
         unsaved.dirty.set(false);
-        navigate(LIST, Default::default());
+        match replaces_id {
+            Some(old) => navigate(&format!("/giderler/{old}"), Default::default()),
+            None => navigate(LIST, Default::default()),
+        }
+    };
+
+    // Düzeltmede hiçbir alan değişmediyse fiş kesilmez: eski fiş boşuna iptal olmasın.
+    let old_fields = old_input.cloned();
+    let unchanged = move |new: &ExpenseInput| {
+        old_fields.as_ref().is_some_and(|old| {
+            new.expense_date == old.expense_date
+                && new.category_id == old.category_id
+                && new.description == old.description
+                && new.document_no == old.document_no
+                && new.payee_id == old.payee_id
+                && new.money_account_id == old.money_account_id
+                && new.currency == old.currency
+                && new.net_amount == old.net_amount
+                && new.vat_percent == old.vat_percent
+                && new.vat_amount.is_none_or(|vat| Some(vat) == old.vat_amount)
+                && new.vat_deductible == old.vat_deductible
+                && new.notes == old.notes
+        })
     };
 
     let submit = move |event: leptos::ev::SubmitEvent| {
@@ -801,14 +906,26 @@ fn ExpenseEditor() -> impl IntoView {
             vat_deductible: vat_deductible.get_untracked(),
             notes: Some(notes.get_untracked().trim().to_owned()).filter(|n| !n.is_empty()),
         };
+        if unchanged(&input) {
+            errors.clear();
+            general.set(Some(
+                "Hiçbir alanı değiştirmediniz. Yanlış alanı düzeltin ya da \"Vazgeç\"e basın."
+                    .to_owned(),
+            ));
+            return;
+        }
         busy.set(true);
         errors.clear();
         general.set(None);
         spawn_local(async move {
-            match api_money::save_expense(id, &input).await {
+            match api_money::save_expense(id, &input, replaces_id).await {
                 Ok(expense) => {
                     unsaved.dirty.set(false);
-                    toasts.show("Masraf fişi kesildi.");
+                    toasts.show(if correcting {
+                        "Masraf fişi düzeltildi: eski fiş iptal edildi, yenisi kesildi."
+                    } else {
+                        "Masraf fişi kesildi."
+                    });
                     opened.run(expense.id);
                 }
                 Err(e) => {
@@ -822,11 +939,17 @@ fn ExpenseEditor() -> impl IntoView {
     view! {
         <UnsavedGuard>
             <div class="flex flex-wrap items-center justify-between gap-3">
-                <h1 class="text-xl font-semibold">"Yeni masraf fişi"</h1>
+                <h1 class="text-xl font-semibold">
+                    {if correcting { "Masraf fişini düzelt" } else { "Yeni masraf fişi" }}
+                </h1>
                 <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
             </div>
             <p class=LEAD>
-                "Fiş kesilince kesinleşir ve değiştirilemez; yanlışsa iptal edilip doğrusu yeniden girilir. \"Fişi kes\"ten sonra fişin sayfası açılır; faturanın ya da fişin fotoğrafını orada ekleyin."
+                {if correcting {
+                    "Yanlış alanı düzeltin, sonra \"Düzeltilmiş fişi kes\"e basın. Eski fiş iptal edilir ve yerine bu fiş kesilir; belge ekleri yeni fişe geçer."
+                } else {
+                    "Fiş kesilince kesinleşir. Yanlış yazdıysanız, fişin sayfasındaki \"Düzelt\" ile düzeltirsiniz. \"Fişi kes\"ten sonra fişin sayfası açılır; faturanın ya da fişin fotoğrafını orada ekleyin."
+                }}
             </p>
             <form novalidate on:submit=submit>
                 <section class="mt-4 grid max-w-3xl gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-2">
@@ -1001,7 +1124,11 @@ fn ExpenseEditor() -> impl IntoView {
                         "Vazgeç"
                     </button>
                     <button type="submit" class=PRIMARY_BUTTON disabled=move || busy.get()>
-                        {move || if busy.get() { "Kesiliyor…" } else { "Fişi kes" }}
+                        {move || match (busy.get(), correcting) {
+                            (true, _) => "Kesiliyor…",
+                            (false, true) => "Düzeltilmiş fişi kes",
+                            (false, false) => "Fişi kes",
+                        }}
                     </button>
                 </div>
             </form>

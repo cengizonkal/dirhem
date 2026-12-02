@@ -601,12 +601,45 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByRole('link', { name: 'kira-faturasi.pdf' }).waitFor();
     if (await page.getByRole('alert').filter({ hasText: 'not.txt' }).count()) throw new Error('eski ek hatası kalmış');
     await shot('14-gider-ek');
+    // Düzeltme: "Düzelt" formu fişin değerleriyle açar. Değişiklik yoksa fiş kesilmez. Tarih ve
+    // belge no düzeltilince eski fiş iptal olur, yerine yenisi kesilir; belge eki yeni fişe geçer.
+    const oldSlip = page.url().match(/giderler\/([0-9a-f-]{36})/)[1];
+    await page.getByRole('link', { name: 'Düzelt' }).click();
+    await page.waitForURL(`**/giderler/yeni?duzelt=${oldSlip}`);
+    await page.getByRole('heading', { name: 'Masraf fişini düzelt' }).waitFor();
+    const filled = { 'Açıklama': 'Kasım kirası', 'KDV %': '5' };
+    for (const [label, value] of Object.entries(filled)) {
+      if (await page.getByLabel(label).inputValue() !== value) throw new Error(`düzeltme formu: ${label} = ${await page.getByLabel(label).inputValue()}`);
+    }
+    if (await page.getByLabel('Tutar', { exact: true }).inputValue() !== '1.200,00') throw new Error('düzeltme formu: tutar');
+    await page.getByText('KDV hariç: 1.142,86 TRY · KDV: 57,14 TRY').waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('select')].some(s => s.selectedOptions[0]?.textContent.includes('Merkez kasa')));
+    await page.getByRole('button', { name: 'Düzeltilmiş fişi kes' }).click();
+    await page.getByRole('alert').getByText(/Hiçbir alanı değiştirmediniz\./).waitFor();
+    const monthStart = new Date().toLocaleDateString('sv-SE').slice(0, 8) + '01';
+    await page.getByLabel('Tarih').fill(monthStart);
+    await page.getByLabel('Belge no').fill('KR-11');
+    await shot('14b-gider-duzelt');
+    await page.getByRole('button', { name: 'Düzeltilmiş fişi kes' }).click();
+    await toast(/Masraf fişi düzeltildi/);
+    await page.waitForURL(url => /\/giderler\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.includes(oldSlip));
+    await page.getByText('Belge no: KR-11').waitFor();
+    await page.getByText(`Tarih: ${monthStart.split('-').reverse().join('.')}`).waitFor();
+    await page.getByText('Toplam: 1.200,00 TRY').waitFor();
+    await page.getByRole('link', { name: 'kira-faturasi.pdf' }).waitFor();
+    // Eski fiş iptal olarak kalır; nedeni düzeltmedir, belge eki artık yeni fiştedir.
+    await page.goto(BASE + '/giderler/' + oldSlip);
+    await page.getByText(/İptal nedeni: Düzeltildi: yerine \d{2}\.\d{2}\.\d{4} tarihli yeni fiş kesildi/).waitFor();
+    if (await page.getByRole('link', { name: 'Düzelt' }).count()) throw new Error('iptal edilmiş fişte Düzelt var');
+    if (await page.getByRole('link', { name: 'kira-faturasi.pdf' }).count()) throw new Error('belge eki eski fişte kaldı');
     await page.getByRole('link', { name: '← Giderler' }).click();
     await page.waitForURL(/\/giderler$/);
     const slips = page.getByRole('list', { name: 'Masraf fişleri' });
-    await slips.getByRole('link', { name: 'Kasım kirası' }).waitFor();
+    const kira = slips.getByRole('listitem').filter({ hasText: 'Kasım kirası' });
+    await kira.filter({ hasText: 'kesinleşti' }).getByRole('link', { name: 'Kasım kirası' }).waitFor();
+    await kira.filter({ hasText: 'iptal' }).getByRole('link', { name: 'Kasım kirası' }).waitFor();
     // Belge eki olan fişin kartında ataş var.
-    await slips.getByRole('listitem').filter({ hasText: 'Kasım kirası' }).getByText('belge eki var').waitFor({ state: 'attached' });
+    await kira.filter({ hasText: 'kesinleşti' }).getByText('belge eki var').waitFor({ state: 'attached' });
     await page.getByRole('button', { name: 'Yeni masraf fişi' }).click();
     await page.waitForURL('**/giderler/yeni');
     await page.getByLabel(/^Kategori/).locator('option').nth(3).waitFor({ state: 'attached' });
@@ -643,7 +676,7 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByText('Henüz tekrarlayan gider şablonu yok.').waitFor();
     await page.goBack();
     await page.waitForURL(/\/giderler$/);
-    await slips.getByRole('link', { name: 'Kasım kirası' }).waitFor();
+    await slips.getByRole('link', { name: 'Kasım kirası' }).first().waitFor();
     // Kategori formu satırın altında açılır; kullanım işareti "Aktif".
     await page.getByRole('button', { name: 'Gider kategorileri' }).click();
     await page.waitForURL('**/giderler?sekme=kategoriler');

@@ -308,8 +308,18 @@ pub async fn expense(id: Uuid) -> Result<Expense, ApiError> {
     get(&format!("/api/v1/expenses/{id}")).await
 }
 
-pub async fn save_expense(id: Uuid, input: &ExpenseInput) -> Result<Expense, ApiError> {
-    put(&format!("/api/v1/expenses/{id}"), input).await
+/// Masraf fişini keser. `replaces`: düzeltme; o fiş iptal edilir, yerine bu fiş kesilir (tek
+/// işlemde).
+pub async fn save_expense(
+    id: Uuid,
+    input: &ExpenseInput,
+    replaces: Option<Uuid>,
+) -> Result<Expense, ApiError> {
+    let url = match replaces {
+        Some(old) => format!("/api/v1/expenses/{id}?replaces={old}"),
+        None => format!("/api/v1/expenses/{id}"),
+    };
+    put(&url, input).await
 }
 
 pub async fn cancel_expense(id: Uuid, reason: String) -> Result<Expense, ApiError> {
