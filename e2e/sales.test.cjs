@@ -127,6 +127,33 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     if (result.status !== 200 || !result.type.startsWith('application/pdf') || result.magic !== '%PDF') throw new Error(JSON.stringify(result));
   });
 
+  // KDV'siz (%0) kalemi olan fatura onaysız kesilmez; onay "Faturayı kes" bölümündedir.
+  await step('vat-free-needs-approval', async () => {
+    await page.goto(BASE + '/satis/yeni');
+    await pickCustomer();
+    await productSearch().fill('DSH');
+    await productSearch().press('Enter');
+    await page.getByRole('textbox', { name: 'Birim fiyat' }).waitFor();
+    await page.getByLabel('KDV').first().selectOption({ label: '%0' });
+    await page.getByRole('button', { name: 'Faturayı kes…' }).click();
+    const dlg = page.getByRole('region', { name: 'Faturayı kes' });
+    await dlg.getByText("KDV'siz satış", { exact: true }).waitFor();
+    await dlg.getByText("Bu fatura KDV'siz (%0) kesilecek.").waitFor();
+    const cut = dlg.getByRole('button', { name: 'Faturayı kes' });
+    if (!(await cut.isDisabled())) throw new Error("KDV'siz satış onaysız kesilebiliyor");
+    const why = dlg.getByText("Kesmek için KDV'siz satışı onaylayın.");
+    await why.waitFor();
+    await page.screenshot({ path: `${out}/2b-kdvsiz-onay.png` });
+    await dlg.getByRole('checkbox', { name: "KDV'siz satışı onaylıyorum." }).check();
+    await why.waitFor({ state: 'detached' });
+    if (await cut.isDisabled()) throw new Error('onaydan sonra düğme kapalı');
+    // Kesilmez: taslak silinir, fatura numaraları sonraki adımlarda değişmesin.
+    await dlg.getByRole('button', { name: 'Vazgeç' }).click();
+    await page.getByRole('button', { name: 'Taslağı sil' }).click();
+    await page.getByRole('alertdialog', { name: 'Onay' }).getByRole('button', { name: 'Sil', exact: true }).click();
+    await page.waitForURL(/\/satis$/);
+  });
+
   // Stok yetmeyen fatura: PIP'ten 2 kaldı, 5 istenir.
   let secondUrl;
   await step('shortage-with-approval', async () => {

@@ -786,6 +786,8 @@ fn Editor(
                         .iter()
                         .map(|l| (l.id, l.label.clone()))
                         .collect();
+                    // Ön izleme kaydedilmiş taslağa göredir: kalemlerin KDV'si taslaktakiyle aynıdır.
+                    let vat_free = lines.with_untracked(|list| VatFree::of(list));
                     view! {
                         // Buradaki alanlar (matbu no, onay kutusu) taslağı değiştirmez.
                         <div data-no-dirty>
@@ -793,6 +795,7 @@ fn Editor(
                                 id
                                 preview=found
                                 labels
+                                vat_free
                                 can_pending
                                 on_close=Callback::new(move |()| preview.set(None))
                                 on_posted=posted
@@ -1986,11 +1989,36 @@ const REASONS: [(PendingReason, &str); 4] = [
     (PendingReason::Other, "Diğer"),
 ];
 
+/// Faturanın KDV'siz (%0) kalemleri. KDV'siz satış yanlışlıkla kesilmesin diye faturayı keserken
+/// onay istenir (ürün kartında oran yanlış olabilir).
+#[derive(Clone, Default, PartialEq)]
+struct VatFree {
+    /// KDV'siz kalemlerin adları ("ad · kod").
+    lines: Vec<String>,
+    /// Faturanın bütün kalemleri KDV'siz.
+    whole_invoice: bool,
+}
+
+impl VatFree {
+    fn of(lines: &[LineState]) -> Self {
+        let free: Vec<String> = lines
+            .iter()
+            .filter(|line| line.vat.get_untracked().is_zero())
+            .map(|line| line.label.clone())
+            .collect();
+        Self {
+            whole_invoice: free.len() == lines.len(),
+            lines: free,
+        }
+    }
+}
+
 #[component]
 fn PostPanel(
     id: Uuid,
     preview: PostPreview,
     labels: HashMap<Uuid, String>,
+    vat_free: VatFree,
     can_pending: Signal<bool>,
     on_close: Callback<()>,
     on_posted: Callback<SalesInvoice>,
@@ -2003,6 +2031,8 @@ fn PostPanel(
     let busy = RwSignal::new(false);
     let shortages = preview.shortages.clone();
     let has_shortage = !shortages.is_empty();
+    let has_vat_free = !vat_free.lines.is_empty();
+    let vat_free_confirmed = RwSignal::new(false);
     let rate_problem = preview.rate_problem.clone();
     // "Faturayı kes" kapalıysa nedeni; düğmenin altında yazar.
     let blocked_reason = {
@@ -2014,23 +2044,28 @@ fn PostPanel(
                     "Kur bulunmadan fatura kesilemez. Önce yukarıdaki kur sorununu giderin.",
                 );
             }
-            if shortages.is_empty() {
-                return None;
+            if !shortages.is_empty() {
+                if !can_pending.get() {
+                    return Some(
+                        "Stok yetmiyor. Miktarı azaltın ya da faturayı yöneticiye kestirin.",
+                    );
+                }
+                let missing = reasons.with(|r| {
+                    shortages
+                        .iter()
+                        .filter(|s| !r.contains_key(&s.line_id))
+                        .count()
+                });
+                match missing {
+                    0 => {}
+                    1 => return Some("Kesmek için eksik satırda neden seçin."),
+                    _ => return Some("Kesmek için eksik satırların her birinde neden seçin."),
+                }
             }
-            if !can_pending.get() {
-                return Some("Stok yetmiyor. Miktarı azaltın ya da faturayı yöneticiye kestirin.");
+            if has_vat_free && !vat_free_confirmed.get() {
+                return Some("Kesmek için KDV'siz satışı onaylayın.");
             }
-            let missing = reasons.with(|r| {
-                shortages
-                    .iter()
-                    .filter(|s| !r.contains_key(&s.line_id))
-                    .count()
-            });
-            match missing {
-                0 => None,
-                1 => Some("Kesmek için eksik satırda neden seçin."),
-                _ => Some("Kesmek için eksik satırların her birinde neden seçin."),
-            }
+            None
         }
     };
     let blocked = {
@@ -2181,6 +2216,35 @@ fn PostPanel(
                                     "Neden seçerek eksik kısmı \"stoğu bekleyen satış\" olarak onaylarsınız; mal gelince eşlenir."
                                 </p>
                             </Show>
+                        </div>
+                    }
+                })}
+
+                {has_vat_free.then(|| {
+                    let VatFree { lines, whole_invoice } = vat_free.clone();
+                    view! {
+                        <div class="space-y-2 rounded-lg bg-amber-50 p-3 text-amber-950">
+                            <p class="font-medium">"KDV'siz satış"</p>
+                            {if whole_invoice {
+                                view! { <p>"Bu fatura KDV'siz (%0) kesilecek."</p> }.into_any()
+                            } else {
+                                view! {
+                                    <p>"Bu kalemler KDV'siz (%0) kesilecek:"</p>
+                                    <ul class="list-disc pl-5">
+                                        {lines.into_iter().map(|label| view! { <li>{label}</li> }).collect_view()}
+                                    </ul>
+                                }
+                                .into_any()
+                            }}
+                            <label class="flex items-start gap-2">
+                                <input
+                                    type="checkbox"
+                                    class="mt-0.5 h-4 w-4 rounded border-slate-300"
+                                    prop:checked=move || vat_free_confirmed.get()
+                                    on:change=move |event| vat_free_confirmed.set(event_target_checked(&event))
+                                />
+                                <span>"KDV'siz satışı onaylıyorum."</span>
+                            </label>
                         </div>
                     }
                 })}

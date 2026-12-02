@@ -1141,6 +1141,7 @@ static SALES_INVOICE: Topic = Topic {
          açılır.",
         "Bölümde yazıcıdaki boş formun numarasını kontrol edin.",
         "Numara doğruysa, \"Yazıcıdaki boş formun numarası bu\" kutusunu işaretleyin.",
+        "Faturada KDV'siz kalem varsa, \"KDV'siz satışı onaylıyorum\" kutusunu işaretleyin.",
         "\"Faturayı kes\" düğmesine basın. Fatura numara alır ve mal stoktan düşer.",
         "Faturayı matbu forma basmak için \"Yazdır (PDF)\" düğmesine basın.",
         "Müşteri ödeyince, kesilen faturada \"Tahsilat gir\" düğmesine basın. Tahsilat sayfası \
@@ -1175,6 +1176,12 @@ static SALES_INVOICE: Topic = Topic {
             "Matbu no",
             "Yazıcıdaki boş formun üstünde basılı numara. Dirhem sıradaki numarayı önerir. \
              Formdaki numara farklıysa, formdaki numarayı yazın.",
+        ),
+        (
+            "KDV'siz satış",
+            "Faturada KDV'si %0 olan kalem varsa, \"Faturayı kes\" bölümünde görünür. Dirhem \
+             KDV'siz kalemleri yazar ve onay ister. Kutuyu işaretlemeden fatura kesilmez. KDV \
+             yanlışsa, \"Vazgeç\"e basın. Sonra kalemin KDV'sini düzeltin.",
         ),
         (
             "TL karşılığı",
