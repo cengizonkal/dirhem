@@ -97,6 +97,52 @@ pub struct OpeningItemsInput {
     pub items: Vec<OpeningItemInput>,
 }
 
+/// Yazılmış bir açık kalem: `GET /api/v1/opening/items/{id}`. Cari sayfasındaki "Son işlemler"
+/// bölümünden, ekstreden ve tahsilat/ödeme sayfasından açılır.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpeningItemDetail {
+    pub id: Uuid,
+    pub party_id: Uuid,
+    pub party_name: String,
+    pub direction: OpeningDirection,
+    pub doc_no: Option<String>,
+    pub doc_date: Date,
+    pub due_date: Date,
+    pub currency: Currency,
+    pub amount: Decimal,
+    /// Henüz kapanmamış kısım.
+    pub open_amount: Decimal,
+    /// Açılışın günü (geçiş günü): kalem bu günün kuruyla değerlenir. Açılış fişi bulunamazsa
+    /// boş.
+    pub opened_on: Option<Date>,
+    /// Kalemi kapatan kesinleşmiş tahsilat ve ödemeler (geri alınmamış eşleştirmeler). Biri
+    /// varsa para birimi ve tutar değişmez, kalem silinmez.
+    pub payments: Vec<OpeningItemPayment>,
+}
+
+/// Açık kalemi kapatan tahsilat ya da ödeme.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpeningItemPayment {
+    pub payment_id: Uuid,
+    pub payment_no: Option<String>,
+    pub payment_date: Date,
+    /// Kalemin para biriminde kapanan tutar.
+    pub settled_amount: Decimal,
+}
+
+/// Yazılmış açık kalemin düzeltmesi: `PUT /api/v1/opening/items/{id}`. Cari ve yön değişmez
+/// (yanlış cariye yazılan kalem silinir, doğrusu açılış sayfasından girilir). Para birimi ya da
+/// tutar değişirse fark açılış günü tarihli bir düzeltme fişiyle açılış hesabına yazılır.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpeningItemEdit {
+    #[serde(default)]
+    pub doc_no: Option<String>,
+    pub doc_date: Date,
+    pub due_date: Date,
+    pub currency: Currency,
+    pub amount: Decimal,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpeningMoneyBalance {
     pub money_account_id: Uuid,

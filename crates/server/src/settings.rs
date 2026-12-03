@@ -36,13 +36,19 @@ type Row = (
 
 /// Ayarlar; hiç kaydedilmediyse varsayılanlar (veritabanındaki varsayılanlarla aynı).
 pub async fn load(db: &sqlx::PgPool) -> Result<Settings, ApiError> {
+    load_in(&mut *db.acquire().await?).await
+}
+
+/// `load`, verilen bağlantıda. İşlem (transaction) açıkken kullanılır: havuzdan ikinci bir
+/// bağlantı istemez.
+pub async fn load_in(connection: &mut sqlx::PgConnection) -> Result<Settings, ApiError> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT legal_name, short_name, tax_office, tax_no, address, phone, email, invoice_prefix,
                 rate_kind, rate_date_rule, expiry_warn_days, invoice_max_lines, period_lock_date,
                 import_vat_deductible
            FROM company_settings",
     )
-    .fetch_optional(db)
+    .fetch_optional(&mut *connection)
     .await?;
     // Dirhem'deki ilk kayıt (ters kayıtlar sayılmaz); logo; bu yıl numara alan fatura (önek
     // yıl içinde değişmez).
@@ -57,7 +63,7 @@ pub async fn load(db: &sqlx::PgPool) -> Result<Settings, ApiError> {
                                            (SELECT timezone FROM company_settings),
                                            'Europe/Nicosia'))::date)",
         )
-        .fetch_one(db)
+        .fetch_one(&mut *connection)
         .await?;
     let Some((
         legal_name,
@@ -123,7 +129,7 @@ pub async fn load(db: &sqlx::PgPool) -> Result<Settings, ApiError> {
             invoice_max_lines: u32::try_from(invoice_max_lines)
                 .map_err(|_| corrupt("kalem sınırı"))?,
             import_vat_deductible,
-            reminders: reminders::rules(&mut *db.acquire().await?).await?,
+            reminders: reminders::rules(&mut *connection).await?,
         },
         period_lock_date,
         books_start,

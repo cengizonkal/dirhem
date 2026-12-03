@@ -209,7 +209,7 @@ fn source_label(source_type: &str) -> &'static str {
         "payment_out" => "Tediye",
         "payment_allocation" => "Eşleştirme",
         "cheque" => "Çek",
-        "opening" => "Açılış",
+        "opening" | "opening_item" => "Açılış",
         "import_cost" => "İthalat masrafı",
         "expense" => "Masraf",
         "payroll_accrual" => "Yazılan maaş",
@@ -770,7 +770,10 @@ struct OpenDoc {
 impl OpenDoc {
     fn cell(&self, side: Side) -> Cell {
         if self.kind == "opening" {
-            return Cell::text(format!("Açılış kalemi {}", self.document_no));
+            return Cell::link(
+                format!("Açılış kalemi {}", self.document_no),
+                format!("/acilis-kalemi/{}", self.id),
+            );
         }
         let path = match side {
             Side::Receivable => "satis",

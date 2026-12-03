@@ -534,6 +534,105 @@ async fn a_changed_opening_is_replaced_until_it_is_used(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn an_open_item_corrected_in_dirhem_keeps_the_file_from_replacing_the_opening(db: PgPool) {
+    use dirhem_api_types::{OpeningItemDetail, OpeningItemEdit};
+
+    rates(&db).await;
+    let admin = admin(&db).await;
+    import(&admin, template::workbook(&sample()).unwrap()).await;
+    let entries = opening_entries(&db).await;
+    let (id,): (uuid::Uuid,) =
+        sqlx::query_as("SELECT id FROM opening_items WHERE amount = 639.60 AND currency = 'EUR'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let item: OpeningItemDetail = admin
+        .get(&format!("/api/v1/opening/items/{id}"))
+        .await
+        .json();
+    // Tutar Dirhem'de düzeltildi: 639,60 → 600 EUR.
+    let reply = admin
+        .put(
+            &format!("/api/v1/opening/items/{id}"),
+            &OpeningItemEdit {
+                doc_no: item.doc_no.clone(),
+                doc_date: item.doc_date,
+                due_date: item.due_date,
+                currency: item.currency,
+                amount: dec!(600),
+            },
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+
+    // Aynı dosya: sayfa değişmedi, açılışa dokunulmaz.
+    let again = import(&admin, template::workbook(&sample()).unwrap()).await;
+    assert_eq!(sections(&again)["Açılış: açık kalemler"], (0, 0, 4, 0));
+
+    // Dosyada açık kalemler değişti: eski açılış geri alınamaz, düzeltme Dirhem'de yapılır.
+    let mut changed = sample();
+    changed.open_items[0].amount.0 -= dec!(1);
+    let bytes = template::workbook(&changed).unwrap();
+    let preview = check(&admin, bytes.clone()).await;
+    assert_eq!(preview.errors(), 1, "{:?}", preview.problems);
+    assert!(
+        preview
+            .problems
+            .iter()
+            .any(|p| p.message.contains("düzeltildi ya da silindi")),
+        "{:?}",
+        preview.problems
+    );
+    let reply = admin
+        .post_bytes("/api/v1/transfer/import", bytes.clone())
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(opening_entries(&db).await, entries);
+
+    // Silinen kalem de aynı kuralı işletir (düzeltme fişinin kalemi artık yoktur).
+    let (other,): (uuid::Uuid,) =
+        sqlx::query_as("SELECT id FROM opening_items WHERE id <> $1 ORDER BY amount LIMIT 1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        admin
+            .delete(&format!("/api/v1/opening/items/{other}"))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    // İlk düzeltme geri alınsa da (600 → 639,60) silinen kalem açılışı korur.
+    let reply = admin
+        .put(
+            &format!("/api/v1/opening/items/{id}"),
+            &OpeningItemEdit {
+                doc_no: item.doc_no,
+                doc_date: item.doc_date,
+                due_date: item.due_date,
+                currency: item.currency,
+                amount: dec!(639.60),
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let preview = check(&admin, bytes).await;
+    assert_eq!(preview.errors(), 1);
+    let unbalanced: rust_decimal::Decimal =
+        sqlx::query_scalar("SELECT coalesce(sum(debit_try - credit_try), 0) FROM journal_lines")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(unbalanced, dec!(0));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn cheques_loans_and_other_balances_open_and_keep_working(db: PgPool) {
     rates(&db).await;
     let admin = admin(&db).await;

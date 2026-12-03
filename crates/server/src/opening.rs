@@ -9,17 +9,21 @@
 //! Her biri ayrı bir açılış fişidir; karşı hesap `opening.equity`. İsteğin kimliği fişin
 //! kaynağıdır: aynı istek ikinci kez gelirse ikinci fiş yazılmaz.
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use dirhem_api_types::{
     CurrentUser, InvoiceSeriesInput, OpeningAmount, OpeningDirection, OpeningEntry,
-    OpeningItemsInput, OpeningKind, OpeningMoneyInput, OpeningMovementCount, OpeningStatus,
-    OpeningStockCost, OpeningStockInput, OpeningStockPreview, Permission,
+    OpeningItemDetail, OpeningItemEdit, OpeningItemPayment, OpeningItemsInput, OpeningKind,
+    OpeningMoneyInput, OpeningMovementCount, OpeningStatus, OpeningStockCost, OpeningStockInput,
+    OpeningStockPreview, Permission,
 };
 use dirhem_domain::amounts::Amounts;
 use dirhem_domain::distribution::{OpeningItem, opening_costs};
-use dirhem_domain::posting::{OpeningBalance, OpeningBalances, Post};
+use dirhem_domain::posting::{
+    OpeningBalance, OpeningBalances, OpeningItemChange, Post, RuleKey, Side,
+};
 use dirhem_domain::{Currency, Money, Quantity, format};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Deserialize;
@@ -31,6 +35,9 @@ use crate::error::{ApiError, ApiJson};
 use crate::{AppState, audit, authz, input, ledger, rates, settings};
 
 const SOURCE: &str = "opening";
+/// Yazılmış açık kalemin düzeltme fişinin kaynağı; kaynak kimliği kalemin kimliğidir. Değişiklik
+/// geçmişindeki kayıt türü de budur.
+pub(crate) const ITEM_SOURCE: &str = "opening_item";
 /// Numara devrinin değişiklik geçmişindeki kayıt türü; durum, devrin yapıldığı günü buradan okur.
 const SERIES_ENTITY: &str = "document_series";
 
@@ -40,6 +47,10 @@ pub fn protected_routes() -> Router<AppState> {
         .route("/api/v1/opening/stock/preview", post(preview_stock))
         .route("/api/v1/opening/stock", post(open_stock))
         .route("/api/v1/opening/items", post(open_items))
+        .route(
+            "/api/v1/opening/items/{id}",
+            get(item).put(edit_item).delete(remove_item),
+        )
         .route("/api/v1/opening/money", post(open_money))
         .route("/api/v1/opening/money-movements", get(money_movements))
         .route("/api/v1/opening/series", put(set_series))
@@ -553,7 +564,7 @@ async fn open_items(
         let mut balances = OpeningBalances::default();
         for item in &input.items {
             let (doc_rates, rate_try, _) =
-                rates::document_rates(&state.db, input.as_of, item.currency).await?;
+                rates::document_rates_in(&mut tx, input.as_of, item.currency).await?;
             let amounts = doc_rates
                 .amounts(money(item.amount, item.currency)?)
                 .map_err(internal)?;
@@ -622,6 +633,374 @@ async fn open_items(
     status(State(state), Extension(user)).await
 }
 
+// ---------------------------------------------------------------------------
+// Yazılmış açık kalem: bakma, düzeltme, silme
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct ItemRow {
+    party_id: Uuid,
+    party_name: String,
+    direction: String,
+    doc_no: Option<String>,
+    doc_date: Date,
+    due_date: Date,
+    currency: String,
+    amount: Decimal,
+}
+
+impl ItemRow {
+    fn receivable(&self) -> bool {
+        self.direction == "receivable"
+    }
+
+    fn currency(&self) -> Result<Currency, ApiError> {
+        self.currency.parse().map_err(internal)
+    }
+
+    /// "GEC-0042 · Lab Tedarik": fişin ve geçmişin cümlesindeki ad.
+    fn label(&self) -> String {
+        match &self.doc_no {
+            Some(no) => format!("{no} · {}", self.party_name),
+            None => self.party_name.clone(),
+        }
+    }
+}
+
+/// Kalemi okur; `lock` verilirse satırı kilitler (ödeme eşlemesi de aynı kilidi alır).
+async fn load_item(
+    connection: &mut PgConnection,
+    id: Uuid,
+    lock: bool,
+) -> Result<ItemRow, ApiError> {
+    let sql = format!(
+        "SELECT o.party_id, p.name AS party_name, o.direction, o.doc_no, o.doc_date, o.due_date,
+                o.currency, o.amount
+           FROM opening_items o JOIN parties p ON p.id = o.party_id
+          WHERE o.id = $1{}",
+        if lock { " FOR UPDATE OF o" } else { "" }
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(connection)
+        .await?
+        .ok_or(ApiError::NotFound)
+}
+
+/// Kalemin defterdeki cari satırı: açılış fişinde, kalem düzeltildiyse son düzeltme fişinde
+/// (aynı cari, para birimi, tutar ve taraf). Günü, TL ve EUR değeri.
+async fn book_line(
+    connection: &mut PgConnection,
+    item: &ItemRow,
+) -> Result<Option<(Date, Decimal, Decimal)>, ApiError> {
+    Ok(sqlx::query_as(
+        "SELECT e.entry_date, l.debit_try + l.credit_try, l.amount_eur
+           FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+          WHERE e.source_type IN ($1, $2) AND e.reverses_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.reverses_id = e.id)
+            AND l.party_id = $3 AND l.currency = $4 AND l.amount_orig = $5
+            AND CASE WHEN $6 THEN l.debit_try > 0 ELSE l.credit_try > 0 END
+          ORDER BY e.entry_date DESC, e.entry_no DESC
+          LIMIT 1",
+    )
+    .bind(SOURCE)
+    .bind(ITEM_SOURCE)
+    .bind(item.party_id)
+    .bind(&item.currency)
+    .bind(item.amount)
+    .bind(item.receivable())
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// Kalemi kapatan kesinleşmiş kayıtlar (geri alınmamış eşleştirmeler).
+async fn item_payments(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<Vec<OpeningItemPayment>, ApiError> {
+    let rows: Vec<(Uuid, Option<String>, Date, Decimal)> = sqlx::query_as(
+        "SELECT pay.id, pay.payment_no, pay.payment_date, sum(a.settled_amount)
+           FROM payment_allocations a JOIN payments pay ON pay.id = a.payment_id
+          WHERE a.opening_item_id = $1 AND a.voided_at IS NULL AND pay.status = 'posted'
+          GROUP BY pay.id ORDER BY pay.payment_date, pay.payment_no",
+    )
+    .bind(id)
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(payment_id, payment_no, payment_date, settled_amount)| OpeningItemPayment {
+                payment_id,
+                payment_no,
+                payment_date,
+                settled_amount,
+            },
+        )
+        .collect())
+}
+
+async fn item_detail(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<OpeningItemDetail, ApiError> {
+    let row = load_item(connection, id, false).await?;
+    let payments = item_payments(connection, id).await?;
+    let opened_on = book_line(connection, &row).await?.map(|(date, ..)| date);
+    let settled: Decimal = payments.iter().map(|p| p.settled_amount).sum();
+    Ok(OpeningItemDetail {
+        id,
+        party_id: row.party_id,
+        direction: if row.receivable() {
+            OpeningDirection::Receivable
+        } else {
+            OpeningDirection::Payable
+        },
+        currency: row.currency()?,
+        open_amount: row.amount - settled,
+        amount: row.amount,
+        party_name: row.party_name,
+        doc_no: row.doc_no,
+        doc_date: row.doc_date,
+        due_date: row.due_date,
+        opened_on,
+        payments,
+    })
+}
+
+/// Yazılmış açık kalem. Cari sayfasını gören herkes görür.
+async fn item(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<OpeningItemDetail>, ApiError> {
+    let mut connection = state.db.acquire().await?;
+    item_detail(&mut connection, id).await.map(Json)
+}
+
+/// Kalemin düzeltme fişi: eski cari satırı geri alınır, yeni değer (varsa) yazılır; fark açılış
+/// hesabına gider. Fiş açılışın gününü taşır; yeni değer o günün kuruyla hesaplanır.
+async fn write_item_change(
+    connection: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+    row: &ItemRow,
+    new: Option<(Currency, Decimal)>,
+    description: &str,
+) -> Result<Option<Decimal>, ApiError> {
+    let (date, book_try, book_eur) = book_line(connection, row).await?.ok_or_else(|| {
+        ApiError::Conflict(
+            "Bu kalemin açılış kaydı defterde bulunamadı. Kalem değiştirilemez.".to_owned(),
+        )
+    })?;
+    crate::payments::ensure_open_period_in(connection, date).await?;
+    let (new, rate_try) = match new {
+        Some((currency, amount)) => {
+            let (rates, rate_try, _) = rates::document_rates_in(connection, date, currency).await?;
+            let amounts = rates.amounts(money(amount, currency)?).map_err(internal)?;
+            (Some(amounts), Some(rate_try))
+        }
+        None => (None, None),
+    };
+    let entry = OpeningItemChange {
+        party_id: row.party_id,
+        account: if row.receivable() {
+            RuleKey::SalesReceivable
+        } else {
+            RuleKey::PurchasePayable
+        },
+        side: if row.receivable() {
+            Side::Debit
+        } else {
+            Side::Credit
+        },
+        old: Amounts {
+            original: money(row.amount, row.currency()?)?,
+            try_amount: money(book_try, Currency::Try)?,
+            eur_amount: money(book_eur, Currency::Eur)?,
+        },
+        new,
+    }
+    .post()
+    .map_err(internal)?;
+    ledger::write(
+        connection,
+        user,
+        ledger::Header {
+            date,
+            description,
+            source_type: ITEM_SOURCE,
+            source_id: id,
+        },
+        &entry,
+    )
+    .await?;
+    Ok(rate_try)
+}
+
+/// Kalemi düzeltir. Belge no, tarih ve vade her zaman değişir. Para birimi ve tutar, kaleme
+/// tahsilat ya da ödeme eşlenmemişse değişir: fark açılış günü tarihli fişle açılış hesabına
+/// yazılır. Cari ve yön değişmez.
+async fn edit_item(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    ApiJson(input): ApiJson<OpeningItemEdit>,
+) -> Result<Json<OpeningItemDetail>, ApiError> {
+    authz::require(&user, Permission::SettingsEdit)?;
+    let mut errors = input::Errors::default();
+    if input.amount <= Decimal::ZERO || input.amount.normalize().scale() > 2 {
+        errors.add("amount", "Tutar sıfırdan büyük, en çok iki ondalık olmalı.");
+    } else if input.amount >= input::amount_limit() {
+        errors.add("amount", "Tutar çok büyük.");
+    }
+    if input.due_date < input.doc_date {
+        errors.add("due_date", "Vade belge tarihinden önce olamaz.");
+    }
+    errors.finish()?;
+    let doc_no = input::optional(input.doc_no.clone());
+    let mut tx = state.db.begin().await?;
+    let row = load_item(&mut tx, id, true).await?;
+    let old_currency = row.currency()?;
+    let money_changed = old_currency != input.currency || row.amount != input.amount;
+    let before = OpeningItemEdit {
+        doc_no: row.doc_no.clone(),
+        doc_date: row.doc_date,
+        due_date: row.due_date,
+        currency: old_currency,
+        amount: row.amount,
+    };
+    let after = OpeningItemEdit {
+        doc_no: doc_no.clone(),
+        ..input.clone()
+    };
+    if before == after {
+        return item_detail(&mut tx, id).await.map(Json);
+    }
+    let mut rate_try = None;
+    let summary = if money_changed {
+        if let Some(payment) = item_payments(&mut tx, id).await?.first() {
+            return Err(ApiError::field(
+                "amount",
+                &format!(
+                    "Bu kalem {} kapatılmış: para birimi ve tutar değişmez. Önce o kaydın \
+                     eşleştirmesini geri alın ya da kaydı iptal edin.",
+                    match &payment.payment_no {
+                        Some(no) => format!("{no} numaralı kayıtla"),
+                        None => "bir kayıtla".to_owned(),
+                    }
+                ),
+            ));
+        }
+        let summary = format!(
+            "Açılış kalemi düzeltildi: {} · {} {} → {} {}",
+            row.label(),
+            format::decimal(row.amount, 2),
+            old_currency,
+            format::decimal(input.amount, 2),
+            input.currency
+        );
+        rate_try = write_item_change(
+            &mut tx,
+            &user,
+            id,
+            &row,
+            Some((input.currency, input.amount)),
+            &summary,
+        )
+        .await?;
+        summary
+    } else {
+        format!("Açılış kalemi düzeltildi: {}", row.label())
+    };
+    sqlx::query(
+        "UPDATE opening_items
+            SET doc_no = $2, doc_date = $3, due_date = $4, currency = $5, amount = $6,
+                rate_try = coalesce($7, rate_try)
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&doc_no)
+    .bind(input.doc_date)
+    .bind(input.due_date)
+    .bind(input.currency.code())
+    .bind(input.amount)
+    .bind(rate_try)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        &user,
+        audit::Entry {
+            action: "update",
+            entity_type: ITEM_SOURCE,
+            entity_id: Some(id),
+            summary,
+            changes: audit::diff(&before, &after),
+        },
+    )
+    .await?;
+    let detail = item_detail(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(detail))
+}
+
+/// Kalemi siler (ör. borç geçişten önce ödenmiş): cari satırı açılış günü tarihli fişle geri
+/// alınır. Bir tahsilat ya da ödeme kaydında geçen kalem silinmez.
+async fn remove_item(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    authz::require(&user, Permission::SettingsEdit)?;
+    let mut tx = state.db.begin().await?;
+    let row = load_item(&mut tx, id, true).await?;
+    // Geri alınmış eşleştirme ve taslak da kalemi gösterir: kayıt geçmişi bozulmasın.
+    let used: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT pay.payment_no
+           FROM payment_allocations a JOIN payments pay ON pay.id = a.payment_id
+          WHERE a.opening_item_id = $1
+          ORDER BY (pay.status = 'posted' AND a.voided_at IS NULL) DESC, pay.payment_no
+          LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((payment_no,)) = used {
+        return Err(ApiError::Conflict(format!(
+            "Bu kalem {} geçiyor: silinemez. Kalem yanlışsa para birimini ya da tutarını düzeltin.",
+            match payment_no {
+                Some(no) => format!("{no} numaralı kayıtta"),
+                None => "bir taslak tahsilat ya da ödemede".to_owned(),
+            }
+        )));
+    }
+    let summary = format!(
+        "Açılış kalemi silindi: {} · {} {}",
+        row.label(),
+        format::decimal(row.amount, 2),
+        row.currency
+    );
+    write_item_change(&mut tx, &user, id, &row, None, &summary).await?;
+    sqlx::query("DELETE FROM opening_items WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &user,
+        audit::Entry {
+            action: "delete",
+            entity_type: ITEM_SOURCE,
+            entity_id: Some(id),
+            summary,
+            changes: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn open_money(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
@@ -639,7 +1018,7 @@ async fn open_money(
                     .await?
                     .ok_or_else(|| ApiError::field("balances", "Kasa/banka hesabı bulunamadı."))?;
             let currency: Currency = currency.parse().map_err(internal)?;
-            let (doc_rates, ..) = rates::document_rates(&state.db, input.as_of, currency).await?;
+            let (doc_rates, ..) = rates::document_rates_in(&mut tx, input.as_of, currency).await?;
             if balance.amount.is_zero() {
                 continue;
             }

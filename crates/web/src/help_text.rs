@@ -135,6 +135,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["aktarim"] => &TRANSFER,
         ["eski-program"] => &OLD_PROGRAM,
         ["acilis"] => &OPENING,
+        ["acilis-kalemi", _] => &OPENING_ITEM,
         ["guncelleme"] => &UPDATE,
         ["yedek"] => &BACKUP,
         ["verileri-sil"] => &ERASE,
@@ -242,7 +243,12 @@ static PARTY: Topic = Topic {
          tedarikçide görünür.",
         "Her para biriminin hesabına hesap kutusunda bakın. Kutu bakiyeyi, açık alacağı ya da \
          borcu ve vadesi geçmiş kısmı gösterir. Vadesi geçmiş kısım kırmızıdır.",
-        "Son hareketlere \"Son işlemler\" bölümünde bakın.",
+        "Son hareketlere \"Son işlemler\" bölümünde bakın. Bir harekete basarsanız, belgenin \
+         sayfası açılır.",
+        "Açılış kalemi yanlışsa, \"Son işlemler\" bölümünde kaleme basın. Kalemin sayfası \
+         açılır ve kalemi orada düzeltirsiniz.",
+        "Açık tutarın hangi belgelerden geldiğini görmek için hesap kutusundaki açık tutara \
+         basın. Açık faturaların listesi açılır.",
         "Eşlenmemiş avansı bir faturaya eşlemek için \"Eşlenmemiş avans\" satırındaki kayda \
          basın. Kaydın sayfası açılır.",
         "Bütün hareketleri görmek için \"Tüm hareketler →\" bağlantısına basın. Ekstre açılır.",
@@ -1482,6 +1488,11 @@ static PAYMENT: Topic = Topic {
              kutunun altında ödemedeki karşılığı yazar.",
         ),
         (
+            "Toplam açık",
+            "Listedeki açık tutarların toplamıdır. Her para biriminin toplamı ayrı satırdadır. \
+             Satırın sağında o para biriminde yazdığınız \"Kapatılan\" tutarların toplamı yazar.",
+        ),
+        (
             "Çevirme kuru",
             "Fatura başka bir para birimindeyse görünür. Örneğin \"1 EUR = 50 TRY\" yazar. Dirhem \
              kutuya ödeme gününün kurunu yazar. Tarihi değiştirirseniz, kur da değişir. Kendi \
@@ -2600,8 +2611,11 @@ static DUES: Topic = Topic {
         "Vade listesinde kırmızı satırların vadesi geçmiştir.",
         "Açık faturalarda satırın rengi durumu gösterir: DİKKAT sarı, GECİKMİŞ turuncu, KRİTİK \
          kırmızı.",
-        "\"PDF olarak aç\" ekrandaki görünümü basar. \"Açık faturalar\" seçiliyse, PDF hesap \
+        "\"PDF olarak aç\" seçili görünümün PDF'ini açar. \"Açık faturalar\" seçiliyse, PDF hesap \
          bildirisidir.",
+        "Ekstrenin PDF'i açıklama yazmaz. Her belgenin numarasını, vadesini ve bekleme gününü \
+         yazar. Açılış kalemi eski faturanın tarihiyle görünür. Tablonun altındaki satır en eski \
+         ödenmemiş belgeyi gösterir.",
         "Liste boşsa, ödenmemiş fatura yoktur. \"Yalnızca vadesi gelen ve geçenler\" işaretliyken \
          liste boşsa, \"Süzgeci temizle\"ye basın. Liste vadesi ileride olan faturaları da \
          gösterir.",
@@ -3696,6 +3710,60 @@ static OLD_PROGRAM: Topic = Topic {
         ("Eski faturalar", "/eski-faturalar"),
         ("Ürünler", "/urunler"),
         ("Cariler", "/cariler"),
+    ],
+};
+
+static OPENING_ITEM: Topic = Topic {
+    title: "Açılış kalemi",
+    about: "Bu sayfa geçiş gününde devralınan bir açık alacağı ya da borcu gösterir. Kalem \
+            yanlışsa, bu sayfada düzeltirsiniz ya da silersiniz.",
+    steps: &[
+        "Kalemin carisini, türünü ve açık tutarını üstteki kutuda kontrol edin.",
+        "Para birimi yanlışsa, \"Para birimi\" kutusundan doğrusunu seçin.",
+        "Tutar yanlışsa, \"Tutar\" kutusuna doğru tutarı yazın.",
+        "Belge numarası, belge tarihi ya da vade yanlışsa, doğrusunu yazın.",
+        "\"Kaydet\"e basın. Carinin sayfası açılır ve hesap kutuları yeni bakiyeyi gösterir.",
+        "Kalem hiç olmamalıysa, \"Kalemi sil\"e basın. Dirhem önce onay ister.",
+    ],
+    terms: &[
+        (
+            "Tür",
+            "\"Alacağımız\" yazıyorsa, cari bize borçludur. \"Borcumuz\" yazıyorsa, biz cariye \
+             borçluyuz.",
+        ),
+        (
+            "Açık tutar",
+            "Kalemin henüz kapanmamış kısmıdır. Tahsilat ya da ödeme bu tutarı düşürür.",
+        ),
+        (
+            "Açılış günü",
+            "Geçiş günüdür. Dirhem kalemi bu günün kuruyla değerler.",
+        ),
+        (
+            "Bu kalemi kapatan kayıtlar",
+            "Kaleme eşlenen tahsilat ya da ödemelerdir. Kayda basarsanız, kaydın sayfası açılır.",
+        ),
+        (
+            "Kalemi sil",
+            "Kalemi siler. Carinin bakiyesi kalemin tutarı kadar değişir. Silme geri alınmaz.",
+        ),
+        ("Geçmiş", "Kalemi kimin, ne zaman değiştirdiğini gösterir."),
+    ],
+    notes: &[
+        "Dikkat: Para birimini ya da tutarı değiştirmeden önce eski belgeye bakın. Değişiklik \
+         carinin bakiyesini değiştirir.",
+        "Kalem bir tahsilat ya da ödemeyle kapatıldıysa, para birimi ve tutar değişmez. Önce o \
+         kaydın eşleştirmesini geri alın.",
+        "Bir tahsilat ya da ödeme kaydında geçen kalemi silemezsiniz.",
+        "Cari ya da tür yanlışsa, kalemi silin. Sonra doğru kalemi \"Açılış\" sayfasında yazın.",
+        "Açılış günü kilitli bir dönemdeyse, Dirhem para birimini ve tutarı değiştirmez.",
+        "Kalemi düzeltmek ve silmek için \"Firma ayarları\" izni gerekir. İzniniz yoksa, alanları \
+         yalnız okuyabilirsiniz.",
+    ],
+    related: &[
+        ("Cariler", "/cariler"),
+        ("Vade ve bakiyeler", "/vade"),
+        ("Açılış", "/acilis"),
     ],
 };
 

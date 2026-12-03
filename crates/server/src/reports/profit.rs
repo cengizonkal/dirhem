@@ -198,7 +198,7 @@ fn source_label(source_type: &str) -> &'static str {
         "payment" => "Tahsilat ve ödemeler",
         "cheque" => "Çekler",
         "production" => "Üretim",
-        "opening" => "Açılış",
+        "opening" | "opening_item" => "Açılış",
         "salary_payment" => "Maaş ödemeleri",
         "fx_revaluation" => "Kur değerlemesi",
         _ => "Diğer",

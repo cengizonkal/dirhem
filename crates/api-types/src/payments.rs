@@ -294,6 +294,23 @@ pub struct StatementLine {
     pub debit: Decimal,
     pub credit: Decimal,
     pub balance: Decimal,
+    /// Satır bir ters kayıttır: belge iptal edildi.
+    #[serde(default)]
+    pub reversal: bool,
+    /// Satırın belgesinin numarası (fatura, açılış kalemi, tahsilat, ödeme, çek, masraf);
+    /// belgesi ya da numarası yoksa boş.
+    #[serde(default)]
+    pub document_no: Option<String>,
+    /// Belgenin kendi tarihi. Açılış kaleminde eski faturanın tarihidir; satırın tarihi
+    /// (`date`) açılış günüdür.
+    #[serde(default)]
+    pub document_date: Option<Date>,
+    /// Fatura ya da açılış kaleminin vadesi.
+    #[serde(default)]
+    pub due_date: Option<Date>,
+    /// Belgenin bugün ödenmemiş kısmı varsa belge tarihinden bugüne geçen gün ("bekleme").
+    #[serde(default)]
+    pub waiting_days: Option<i32>,
 }
 
 /// Hesap bildirisi: carinin bugün açık faturaları, bekleme günü ve durumuyla.

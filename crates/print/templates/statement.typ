@@ -62,18 +62,23 @@
     #v(1mm)
   ]
   #table(
-    columns: (20mm, 34mm, 1fr, 25mm, 25mm, 27mm),
+    columns: (20mm, 27mm, 1fr, 20mm, 14mm, 22mm, 22mm, 25mm),
     stroke: (x, y) => if y == 0 { (bottom: 0.7pt + ink) } else { (bottom: 0.3pt + rgb("#d5d9e2")) },
     inset: (x: 1.5mm, y: 1.6mm),
     table.header(
-      [*Tarih*], [*Belge*], [*Açıklama*], money[*Borç*], money[*Alacak*], money[*Bakiye (#section.currency)*],
+      [*Tarih*], [*Belge*], [*Belge no*], [*Vade*], money[*Bekleme*], money[*Borç*], money[*Alacak*],
+      money[*Bakiye (#section.currency)*],
     ),
-    [], [], [_Devir_], [], [], money(section.opening),
+    [], [_Devir_], [], [], [], [], [], money(section.opening),
     ..section.lines.map(l => (
-      l.date, l.document, l.description, money(l.debit), money(l.credit), money(l.balance),
+      l.date, l.document, l.number, l.due, money(l.waiting), money(l.debit), money(l.credit), money(l.balance),
     )).flatten(),
-    table.cell(colspan: 3)[*Kapanış bakiyesi*], money[*#section.total_debit*], money[*#section.total_credit*], money[*#section.closing*],
+    table.cell(colspan: 5)[*Kapanış bakiyesi*], money[*#section.total_debit*], money[*#section.total_credit*], money[*#section.closing*],
   )
+  #if section.oldest != "" [
+    #v(1mm)
+    #text(weight: "bold")[#section.oldest]
+  ]
 ]
 
 #v(4mm)

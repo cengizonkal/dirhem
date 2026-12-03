@@ -1180,10 +1180,12 @@ async fn opening_items_are_open_and_close_with_an_exchange_difference(db: PgPool
     assert_eq!(
         rows,
         [
-            ("opening", dec!(4200.00), dec!(0)),
+            ("opening_item", dec!(4200.00), dec!(0)),
             ("payment", dec!(0), dec!(4200.00))
         ]
     );
+    // Satır kalemin sayfasını açar.
+    assert_eq!(statement.lines[0].source_id, receivable);
     assert!(
         statement.lines[0]
             .description
@@ -1232,6 +1234,582 @@ async fn opening_items_are_open_and_close_with_an_exchange_difference(db: PgPool
         open_items(&world.admin, "direction=payable").await[0].open_amount,
         dec!(1000)
     );
+}
+
+/// Basılı ekstre açıklama yerine belgenin numarasını, vadesini ve kaç gündür ödenmediğini
+/// yazar: satırlar bu bilgiyi taşır.
+#[sqlx::test(migrations = "../../migrations")]
+async fn statement_lines_carry_the_document_number_the_due_date_and_the_waiting_days(db: PgPool) {
+    use dirhem_api_types::{OpeningDirection, OpeningItemInput, OpeningItemsInput};
+
+    let world = world(&db).await;
+    let october = Date::from_calendar_date(2026, Month::October, 27).unwrap();
+    let item = Uuid::now_v7();
+    let reply = world
+        .admin
+        .post(
+            "/api/v1/opening/items",
+            &OpeningItemsInput {
+                id: Uuid::now_v7(),
+                as_of: day(24),
+                items: vec![OpeningItemInput {
+                    id: item,
+                    party_id: world.customer,
+                    direction: OpeningDirection::Receivable,
+                    doc_no: Some("GEC-0217".to_owned()),
+                    doc_date: october,
+                    due_date: october,
+                    currency: Currency::Eur,
+                    amount: dec!(2000),
+                }],
+            },
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    // 24.11 tarihli 1.050 EUR fatura; 500'ü tahsil edilir, 550'si açık kalır.
+    let invoice = invoice(&world, 1).await;
+    let mut part = transfer(&world, PaymentDirection::In, day(25), dec!(500));
+    part.allocations = vec![allocate(invoice, dec!(500))];
+    save_and_post(&world.admin, &part).await;
+    // Yanlış girilen tahsilat iptal edilir: ekstrede iki satırdır, ikincisi ters kayıttır.
+    let wrong = transfer(&world, PaymentDirection::In, day(26), dec!(70));
+    let (wrong, _) = save_and_post(&world.admin, &wrong).await;
+    let reply = world
+        .admin
+        .post(
+            &format!("/api/v1/payments/{wrong}/cancel"),
+            &CancelPayment {
+                reason: "yanlış cari".to_owned(),
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+
+    let today: Date = sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Europe/Nicosia')::date")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let days = |from: Date| Some((today - from).whole_days() as i32);
+    let statement = async || -> Statement {
+        world
+            .admin
+            .get(&format!(
+                "/api/v1/parties/{}/statement?currency=EUR",
+                world.customer
+            ))
+            .await
+            .json()
+    };
+    let found = statement().await;
+    let line = |source: &str, id: Uuid, reversal: bool| {
+        found
+            .lines
+            .iter()
+            .find(|l| l.source_type == source && l.source_id == id && l.reversal == reversal)
+            .unwrap_or_else(|| panic!("{source} satırı yok: {:?}", found.lines))
+    };
+    // Açılış kalemi: eski faturanın numarası, tarihi ve vadesi; ödenmediği için bekleme.
+    let opening = line("opening_item", item, false);
+    assert_eq!(opening.date, day(24));
+    assert_eq!(opening.document_no.as_deref(), Some("GEC-0217"));
+    assert_eq!(opening.document_date, Some(october));
+    assert_eq!(opening.due_date, Some(october));
+    assert_eq!(opening.waiting_days, days(october));
+    // Kısmen ödenen fatura hâlâ açıktır.
+    let sale = line("sales_invoice", invoice, false);
+    assert!(sale.document_no.is_some());
+    assert_eq!(sale.document_date, Some(day(24)));
+    assert_eq!(sale.due_date, Some(day(24) + time::Duration::days(30)));
+    assert_eq!(sale.waiting_days, days(day(24)));
+    // Tahsilat: numarası var; vadesi ve beklemesi yok. İptali ters kayıttır.
+    let collected = line("payment", wrong, false);
+    assert!(collected.document_no.is_some());
+    assert_eq!((collected.due_date, collected.waiting_days), (None, None));
+    assert_eq!(collected.credit, dec!(70.00));
+    let cancelled = line("payment", wrong, true);
+    assert_eq!(cancelled.debit, dec!(70.00));
+    assert_eq!(cancelled.document_no, collected.document_no);
+
+    // Fatura tamamen kapanınca beklemesi kalmaz; açılış kalemi açık kalır.
+    let mut rest = transfer(&world, PaymentDirection::In, day(26), dec!(550));
+    rest.allocations = vec![allocate(invoice, dec!(550))];
+    save_and_post(&world.admin, &rest).await;
+    let found = statement().await;
+    let waiting = |source: &str| {
+        found
+            .lines
+            .iter()
+            .find(|l| l.source_type == source)
+            .unwrap()
+            .waiting_days
+    };
+    assert_eq!(waiting("sales_invoice"), None);
+    assert_eq!(waiting("opening_item"), days(october));
+    assert_eq!(found.closing_balance, dec!(2000));
+
+    let pdf = world
+        .admin
+        .get(&format!("/api/v1/parties/{}/statement.pdf", world.customer))
+        .await;
+    assert_eq!(pdf.status, StatusCode::OK);
+    assert!(pdf.body.starts_with(b"%PDF"));
+}
+
+/// Tedarikçiye geçiş günü (24.11, kur 50) üç açılış borcu: 510,40 TRY (aslında EUR), 300 TRY,
+/// 100 EUR. Kalemlerin kimlikleri bu sırayla döner.
+async fn supplier_openings(world: &World) -> [Uuid; 3] {
+    use dirhem_api_types::{OpeningDirection, OpeningItemInput, OpeningItemsInput};
+
+    let ids = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+    let item = |id, no: &str, doc_day, currency, amount| OpeningItemInput {
+        id,
+        party_id: world.supplier,
+        direction: OpeningDirection::Payable,
+        doc_no: Some(no.to_owned()),
+        doc_date: day(doc_day),
+        due_date: day(doc_day),
+        currency,
+        amount,
+    };
+    let reply = world
+        .admin
+        .post(
+            "/api/v1/opening/items",
+            &OpeningItemsInput {
+                id: Uuid::now_v7(),
+                as_of: day(24),
+                items: vec![
+                    item(ids[0], "TD-1019", 19, Currency::Try, dec!(510.40)),
+                    item(ids[1], "TD-1021", 21, Currency::Try, dec!(300)),
+                    item(ids[2], "TD-1005", 5, Currency::Eur, dec!(100)),
+                ],
+            },
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    ids
+}
+
+/// Tedarikçinin ekstreleri: para birimi → (kaynak türü, açıklamanın başı, borç, alacak).
+async fn supplier_statements(
+    world: &World,
+) -> Vec<(Currency, Vec<(String, String, Decimal, Decimal)>)> {
+    let statements: Vec<Statement> = world
+        .admin
+        .get(&format!("/api/v1/parties/{}/statements", world.supplier))
+        .await
+        .json();
+    statements
+        .into_iter()
+        .map(|statement| {
+            (
+                statement.currency,
+                statement
+                    .lines
+                    .into_iter()
+                    .map(|line| {
+                        let head = line
+                            .description
+                            .split(" · ")
+                            .next()
+                            .unwrap_or_default()
+                            .to_owned();
+                        (line.source_type, head, line.debit, line.credit)
+                    })
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_corrected_opening_item_moves_to_its_currency_and_the_statement_shows_it_once(
+    db: PgPool,
+) {
+    use dirhem_api_types::{OpeningItemDetail, OpeningItemEdit};
+
+    let world = world(&db).await;
+    let [wrong, lira, euro] = supplier_openings(&world).await;
+    // 320: 510,40 + 300 + 100 × 50 = 5.810,40 TL alacak.
+    assert_eq!(account_balance(&db, "320").await, dec!(-5810.40));
+
+    let detail: OpeningItemDetail = world
+        .admin
+        .get(&format!("/api/v1/opening/items/{wrong}"))
+        .await
+        .json();
+    assert_eq!(
+        (detail.currency, detail.amount, detail.open_amount),
+        (Currency::Try, dec!(510.40), dec!(510.40))
+    );
+    assert_eq!(detail.opened_on, Some(day(24)));
+    assert_eq!(detail.party_id, world.supplier);
+    assert!(detail.payments.is_empty());
+
+    // Para birimi yanlış yazılmış: 510,40 EUR.
+    let edit = OpeningItemEdit {
+        doc_no: Some("TD-1019".to_owned()),
+        doc_date: day(19),
+        due_date: day(19),
+        currency: Currency::Eur,
+        amount: dec!(510.40),
+    };
+    let reply = world
+        .admin
+        .put(&format!("/api/v1/opening/items/{wrong}"), &edit)
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let detail: OpeningItemDetail = reply.json();
+    assert_eq!(
+        (detail.currency, detail.amount, detail.open_amount),
+        (Currency::Eur, dec!(510.40), dec!(510.40))
+    );
+    // Düzeltme fişi açılış günü tarihli: 320 TL satırı kapanır, EUR satırı günün kuruyla (50)
+    // açılır, fark açılış hesabına gider.
+    assert_eq!(
+        lines(&db, wrong).await,
+        [
+            ("320".to_owned(), dec!(510.40), dec!(0)),
+            ("320".to_owned(), dec!(0), dec!(25520.00)),
+            ("500".to_owned(), dec!(25009.60), dec!(0)),
+        ]
+    );
+    let entry_date: Date =
+        sqlx::query_scalar("SELECT entry_date FROM journal_entries WHERE source_id = $1")
+            .bind(wrong)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(entry_date, day(24));
+    // 300 TL + 610,40 EUR × 50.
+    assert_eq!(account_balance(&db, "320").await, dec!(-30820.00));
+    assert_eq!(account_balance(&db, "500").await, dec!(30820.00));
+
+    // Ekstre: TL'de yalnız 300; EUR'da iki kalem. Eski satır ve geri alma satırı görünmez.
+    let credit = |head: &str, amount| ("opening_item".to_owned(), head.to_owned(), dec!(0), amount);
+    assert_eq!(
+        supplier_statements(&world).await,
+        [
+            (
+                Currency::Eur,
+                vec![
+                    credit("Açılış kalemi TD-1005", dec!(100.00)),
+                    credit("Açılış kalemi TD-1019", dec!(510.40)),
+                ]
+            ),
+            (
+                Currency::Try,
+                vec![credit("Açılış kalemi TD-1021", dec!(300.00))]
+            ),
+        ]
+    );
+    let summary: PartySummary = world
+        .admin
+        .get(&format!("/api/v1/parties/{}/summary", world.supplier))
+        .await
+        .json();
+    let accounts: Vec<_> = summary
+        .accounts
+        .iter()
+        .map(|a| (a.currency, a.balance, a.payable_open))
+        .collect();
+    assert_eq!(
+        accounts,
+        [
+            (Currency::Eur, dec!(-610.40), dec!(610.40)),
+            (Currency::Try, dec!(-300.00), dec!(300.00)),
+        ]
+    );
+    // Son işlemler kalemin sayfasını açar.
+    let recent: Vec<_> = summary
+        .recent
+        .iter()
+        .map(|m| (m.source_type.as_str(), m.source_id))
+        .collect();
+    assert!(recent.contains(&("opening_item", wrong)), "{recent:?}");
+    assert_eq!(recent.len(), 3);
+
+    // Kalem EUR olarak, açılış günü değeriyle kapanır: 26.11 (kur 49) → 646 A 510,40.
+    let mut input = transfer(&world, PaymentDirection::Out, day(26), dec!(510.40));
+    input.allocations = vec![allocate(wrong, dec!(510.40))];
+    let (payment, reply) = save_and_post(&world.admin, &input).await;
+    assert_eq!(
+        reply.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    assert_eq!(
+        lines(&db, payment).await,
+        [
+            ("320".to_owned(), dec!(25520.00), dec!(0)),
+            ("102.01".to_owned(), dec!(0), dec!(25009.60)),
+            ("646".to_owned(), dec!(0), dec!(510.40)),
+        ]
+    );
+
+    // Ödenen kalemin para birimi ve tutarı değişmez; belge no ve vade değişir.
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/opening/items/{wrong}"),
+            &OpeningItemEdit {
+                amount: dec!(500),
+                ..edit.clone()
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        reply.problem().errors[0].message.contains("TD-2026-00001"),
+        "{:?}",
+        reply.problem()
+    );
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/opening/items/{wrong}"),
+            &OpeningItemEdit {
+                doc_no: Some("OA-19".to_owned()),
+                due_date: day(30),
+                ..edit.clone()
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let detail: OpeningItemDetail = reply.json();
+    assert_eq!(detail.doc_no.as_deref(), Some("OA-19"));
+    assert_eq!(detail.due_date, day(30));
+    assert_eq!(detail.open_amount, dec!(0.00));
+    assert_eq!(detail.payments.len(), 1);
+    assert_eq!(detail.payments[0].payment_id, payment);
+    // Yalnız belge bilgisi değişti: yeni fiş yok.
+    assert_eq!(lines(&db, wrong).await.len(), 3);
+    // Ödenen kalem silinmez.
+    let reply = world
+        .admin
+        .delete(&format!("/api/v1/opening/items/{wrong}"))
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+
+    // Tutar düzeltmesi: 300 TL → 250 TL. Öteki kalem yerinde.
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/opening/items/{lira}"),
+            &OpeningItemEdit {
+                doc_no: Some("TD-1021".to_owned()),
+                doc_date: day(21),
+                due_date: day(21),
+                currency: Currency::Try,
+                amount: dec!(250),
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(
+        lines(&db, lira).await,
+        [
+            ("320".to_owned(), dec!(300.00), dec!(0)),
+            ("320".to_owned(), dec!(0), dec!(250.00)),
+            ("500".to_owned(), dec!(0), dec!(50.00)),
+        ]
+    );
+    let open = open_items(&world.admin, "direction=payable").await;
+    let open: Vec<_> = open
+        .iter()
+        .map(|item| (item.document_id, item.currency, item.open_amount))
+        .collect();
+    assert_eq!(
+        open,
+        [
+            (euro, Currency::Eur, dec!(100.00)),
+            (lira, Currency::Try, dec!(250.00)),
+        ]
+    );
+
+    // Değişiklik geçmişi: iki para düzeltmesi, bir belge düzeltmesi.
+    let history: Vec<(String,)> = sqlx::query_as(
+        "SELECT summary FROM audit_log WHERE entity_type = 'opening_item' ORDER BY occurred_at, id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(
+        history[0].0,
+        "Açılış kalemi düzeltildi: TD-1019 · Lab Tedarik · 510,40 TRY → 510,40 EUR"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_removed_opening_item_leaves_the_ledger_and_the_statement(db: PgPool) {
+    use dirhem_api_types::OpeningItemEdit;
+
+    let world = world(&db).await;
+    let [wrong, lira, euro] = supplier_openings(&world).await;
+
+    // Yalnız ayarları değiştirebilen düzeltir ve siler; kalemi herkes görür.
+    let employee = Client::signed_in(&db, "ayse", "Çalışan").await;
+    assert_eq!(
+        employee
+            .get(&format!("/api/v1/opening/items/{wrong}"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        employee
+            .delete(&format!("/api/v1/opening/items/{wrong}"))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    let edit = OpeningItemEdit {
+        doc_no: None,
+        doc_date: day(19),
+        due_date: day(18),
+        currency: Currency::Try,
+        amount: dec!(0),
+    };
+    assert_eq!(
+        employee
+            .put(&format!("/api/v1/opening/items/{wrong}"), &edit)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    // Girdi denetimi: tutar ve vade.
+    let reply = world
+        .admin
+        .put(&format!("/api/v1/opening/items/{wrong}"), &edit)
+        .await;
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let fields: Vec<_> = reply
+        .problem()
+        .errors
+        .iter()
+        .map(|f| f.field.clone())
+        .collect();
+    assert_eq!(fields, ["amount", "due_date"]);
+
+    // Borç geçişten önce ödenmiş: kalem silinir.
+    let reply = world
+        .admin
+        .delete(&format!("/api/v1/opening/items/{wrong}"))
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    assert_eq!(
+        lines(&db, wrong).await,
+        [
+            ("320".to_owned(), dec!(510.40), dec!(0)),
+            ("500".to_owned(), dec!(0), dec!(510.40)),
+        ]
+    );
+    assert_eq!(account_balance(&db, "320").await, dec!(-5300.00));
+    assert_eq!(
+        world
+            .admin
+            .get(&format!("/api/v1/opening/items/{wrong}"))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        world
+            .admin
+            .delete(&format!("/api/v1/opening/items/{wrong}"))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let credit = |head: &str, amount| ("opening_item".to_owned(), head.to_owned(), dec!(0), amount);
+    assert_eq!(
+        supplier_statements(&world).await,
+        [
+            (
+                Currency::Eur,
+                vec![credit("Açılış kalemi TD-1005", dec!(100.00))]
+            ),
+            (
+                Currency::Try,
+                vec![credit("Açılış kalemi TD-1021", dec!(300.00))]
+            ),
+        ]
+    );
+    let open: Vec<_> = open_items(&world.admin, "direction=payable")
+        .await
+        .iter()
+        .map(|item| item.document_id)
+        .collect();
+    assert_eq!(open, [euro, lira]);
+
+    // Kalan TL kalemi de EUR'ya düzeltilince TL bölümü ekstreden kalkar.
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/opening/items/{lira}"),
+            &OpeningItemEdit {
+                doc_no: Some("TD-1021".to_owned()),
+                doc_date: day(21),
+                due_date: day(21),
+                currency: Currency::Eur,
+                amount: dec!(6),
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(
+        supplier_statements(&world).await,
+        [(
+            Currency::Eur,
+            vec![
+                credit("Açılış kalemi TD-1005", dec!(100.00)),
+                credit("Açılış kalemi TD-1021", dec!(6.00)),
+            ]
+        )]
+    );
+    let summary: PartySummary = world
+        .admin
+        .get(&format!("/api/v1/parties/{}/summary", world.supplier))
+        .await
+        .json();
+    assert_eq!(summary.accounts.len(), 1);
+    assert_eq!(summary.accounts[0].balance, dec!(-106.00));
+
+    // Dönem kilitliyse açılış günü tarihli düzeltme fişi yazılamaz.
+    sqlx::query(
+        "INSERT INTO company_settings (legal_name, period_lock_date) VALUES ('F', '2026-11-24')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let reply = world
+        .admin
+        .delete(&format!("/api/v1/opening/items/{lira}"))
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(open_items(&world.admin, "direction=payable").await.len(), 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

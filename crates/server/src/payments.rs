@@ -9,6 +9,8 @@
 //! gider. Eşleştirmenin geri alınması bu fişin tersidir; ödenen kısım yeniden eşlenmemiş
 //! (avans) olur. Ödemenin iptali bütün bu fişleri ve ödemenin fişini ters çevirir.
 
+use std::collections::HashMap;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -24,7 +26,7 @@ use dirhem_domain::posting::{
     AccountRef, ChequeReceipt, Direction, JournalEntry, JournalLine, PartyPayment, Post, RuleKey,
     Settlement, Side,
 };
-use dirhem_domain::{Currency, DocumentRates, ExchangeRate, Money, format};
+use dirhem_domain::{Currency, DocumentRates, ExchangeRate, Money, aging, format};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Deserialize;
 use sqlx::{AssertSqlSafe, PgConnection};
@@ -144,7 +146,15 @@ pub async fn today(connection: &mut PgConnection) -> Result<Date, ApiError> {
 
 /// Dönem kilidi: tarih kilit tarihine eşit ya da önceyse kayıt atılamaz.
 pub async fn ensure_open_period(db: &sqlx::PgPool, date: Date) -> Result<(), ApiError> {
-    if let Some(lock) = settings::load(db).await?.period_lock_date
+    ensure_open_period_in(&mut *db.acquire().await?, date).await
+}
+
+/// `ensure_open_period`, verilen bağlantıda: işlem açıkken havuzdan ikinci bir bağlantı istemez.
+pub async fn ensure_open_period_in(
+    connection: &mut PgConnection,
+    date: Date,
+) -> Result<(), ApiError> {
+    if let Some(lock) = settings::load_in(connection).await?.period_lock_date
         && date <= lock
     {
         return Err(ApiError::Conflict(format!(
@@ -280,8 +290,8 @@ pub async fn open_documents(
     .fetch_all(&mut *connection)
     .await?;
     // Açılış kaleminin defter değeri, açılış fişinde onun için yazılan cari satırıdır (kaynak
-    // `opening`; aynı cari, para birimi, tutar ve taraf). Aynı tutarlı iki kalemin satırları
-    // da aynı değerdedir.
+    // `opening`; kalem düzeltildiyse düzeltme fişindeki satır, kaynak `opening_item`; aynı cari,
+    // para birimi, tutar ve taraf). Aynı tutarlı iki kalemin satırları da aynı değerdedir.
     let openings: Vec<OpenRow> = sqlx::query_as(
         "SELECT o.id, o.party_id, p.name AS party_name,
                 coalesce(o.doc_no, 'Açılış') AS document_no, o.doc_date AS document_date,
@@ -297,7 +307,7 @@ pub async fn open_documents(
            LEFT JOIN LATERAL (
                 SELECT l.debit_try + l.credit_try AS book_try, l.amount_eur AS book_eur
                   FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
-                 WHERE e.source_type = 'opening' AND e.reverses_id IS NULL
+                 WHERE e.source_type IN ('opening', 'opening_item') AND e.reverses_id IS NULL
                    AND l.party_id = o.party_id AND l.currency = o.currency
                    AND l.amount_orig = o.amount
                    AND CASE WHEN o.direction = 'receivable' THEN l.debit_try > 0
@@ -2042,6 +2052,75 @@ struct StatementRequest {
     default_currency: Currency,
     from: Option<Date>,
     to: Option<Date>,
+    /// Carinin belgeleri, kaynak türü ve kimliğiyle: satırlara numara, vade ve bekleme yazar.
+    documents: HashMap<(String, Uuid), LineDocument>,
+}
+
+/// Ekstre satırının belgesi.
+struct LineDocument {
+    number: Option<String>,
+    date: Option<Date>,
+    due_date: Option<Date>,
+    /// Belgenin bugün ödenmemiş kısmı varsa belge tarihinden bugüne geçen gün.
+    waiting_days: Option<i32>,
+}
+
+/// Carinin ekstrede satırı olabilecek belgeleri: faturalar, açılış kalemleri, tahsilat ve
+/// ödemeler, çekler, masraf fişleri.
+async fn line_documents(
+    db: &sqlx::PgPool,
+    party_id: Uuid,
+) -> Result<HashMap<(String, Uuid), LineDocument>, ApiError> {
+    let mut connection = db.acquire().await?;
+    let today = today(&mut connection).await?;
+    let mut open = HashMap::new();
+    for direction in [PaymentDirection::In, PaymentDirection::Out] {
+        for document in
+            open_documents(&mut connection, direction, None, Some(party_id), false).await?
+        {
+            open.insert(
+                document.id,
+                aging::waiting_days(document.document_date, today),
+            );
+        }
+    }
+    #[allow(clippy::type_complexity)]
+    let rows: Vec<(String, Uuid, Option<String>, Option<Date>, Option<Date>)> = sqlx::query_as(
+        "SELECT 'sales_invoice', id, invoice_no, invoice_date, due_date
+           FROM sales_invoices WHERE customer_id = $1 AND status <> 'draft'
+         UNION ALL
+         SELECT 'purchase_invoice', id, supplier_invoice_no, invoice_date, due_date
+           FROM purchase_invoices WHERE supplier_id = $1 AND status <> 'draft'
+         UNION ALL
+         SELECT $2, id, doc_no, doc_date, due_date FROM opening_items WHERE party_id = $1
+         UNION ALL
+         SELECT 'payment', id, payment_no, payment_date, NULL
+           FROM payments WHERE party_id = $1 AND status <> 'draft'
+         UNION ALL
+         SELECT 'cheque', id, cheque_no, NULL, NULL FROM cheques WHERE party_id = $1
+         UNION ALL
+         SELECT 'expense', id, document_no, expense_date, NULL
+           FROM expenses WHERE payee_id = $1 AND status <> 'draft'",
+    )
+    .bind(party_id)
+    .bind(crate::opening::ITEM_SOURCE)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(kind, id, number, date, due_date)| {
+            let waiting_days = open.get(&id).copied();
+            (
+                (kind, id),
+                LineDocument {
+                    number: number.filter(|no| !no.trim().is_empty()),
+                    date,
+                    due_date,
+                    waiting_days,
+                },
+            )
+        })
+        .collect())
 }
 
 async fn statement_request(
@@ -2080,6 +2159,7 @@ async fn statement_request(
         default_currency,
         from,
         to,
+        documents: line_documents(db, party_id).await?,
     })
 }
 
@@ -2090,7 +2170,22 @@ async fn statement_in(
     request: &StatementRequest,
     currency: Currency,
 ) -> Result<Statement, ApiError> {
+    statement_and_use(db, party_id, request, currency)
+        .await
+        .map(|(statement, _)| statement)
+}
+
+/// Ekstre ve o para biriminin kullanılıp kullanılmadığı: `to`'ya kadar bir hareket ya da geçiş
+/// öncesi kayıt var mı. Açılış kalemi başka para birimine düzeltilince eski para biriminde
+/// görünen hareket kalmaz.
+async fn statement_and_use(
+    db: &sqlx::PgPool,
+    party_id: Uuid,
+    request: &StatementRequest,
+    currency: Currency,
+) -> Result<(Statement, bool), ApiError> {
     let moves = party_moves(db, party_id, currency, request.to).await?;
+    let mut used = !moves.is_empty();
     let mut opening = Decimal::ZERO;
     let mut balance = Decimal::ZERO;
     let mut lines = Vec::new();
@@ -2100,6 +2195,7 @@ async fn statement_in(
         source_id,
         description,
         net,
+        reversal,
         ..
     } in moves
     {
@@ -2109,28 +2205,39 @@ async fn statement_in(
             opening = balance;
             continue;
         }
+        let document = request.documents.get(&(source_type.clone(), source_id));
         lines.push(StatementLine {
             date,
-            source_type,
-            source_id,
             description,
             debit,
             credit,
             balance,
+            reversal,
+            document_no: document.and_then(|d| d.number.clone()),
+            document_date: document.and_then(|d| d.date),
+            due_date: document.and_then(|d| d.due_date),
+            // İptal satırı belgenin kendisi değildir: bekleme yazmaz.
+            waiting_days: document.filter(|_| !reversal).and_then(|d| d.waiting_days),
+            source_type,
+            source_id,
         });
     }
     let history = statement_history(db, party_id, currency, request).await?;
-    Ok(Statement {
-        party_id,
-        party_name: request.party_name.clone(),
-        currency,
-        from: request.from,
-        to: request.to,
-        opening_balance: opening,
-        lines,
-        closing_balance: balance,
-        history,
-    })
+    used |= !history.is_empty();
+    Ok((
+        Statement {
+            party_id,
+            party_name: request.party_name.clone(),
+            currency,
+            from: request.from,
+            to: request.to,
+            opening_balance: opening,
+            lines,
+            closing_balance: balance,
+            history,
+        },
+        used,
+    ))
 }
 
 /// Geçiş öncesi hareketler: eski faturalar (iptal edilmemiş, KDV dahil) ve aktarım dosyasının
@@ -2181,6 +2288,11 @@ async fn statement_history(
                     debit,
                     credit,
                     balance,
+                    reversal: false,
+                    document_no: None,
+                    document_date: None,
+                    due_date: None,
+                    waiting_days: None,
                 }
             },
         )
@@ -2246,9 +2358,20 @@ async fn all_statements(
             list
         }
     };
+    // Görünen hareketi kalmayan para birimi (ör. açılış kalemleri başka para birimine
+    // düzeltildi) boş bölüm olarak yazılmaz. Hiçbiri kalmazsa ilki (varsayılan) boş döner.
     let mut found = Vec::new();
+    let mut unused = Vec::new();
     for currency in currencies {
-        found.push(statement_in(db, party_id, &request, currency).await?);
+        let (statement, used) = statement_and_use(db, party_id, &request, currency).await?;
+        if used || query.currency.is_some() {
+            found.push(statement);
+        } else {
+            unused.push(statement);
+        }
+    }
+    if found.is_empty() {
+        found.extend(unused.into_iter().next());
     }
     Ok(found)
 }
@@ -2263,87 +2386,189 @@ struct PartyMove {
     description: String,
     /// Cariye borç artı, alacak eksi.
     net: Decimal,
+    /// Fiş bir ters kayıttır (belge iptal edildi).
+    reversal: bool,
 }
+
+/// Açılış fişlerinin ve açık kalem düzeltmelerinin kaynak türleri: cari satırları açık
+/// kalemlerle eşlenir.
+const OPENING_SOURCES: [&str; 2] = ["opening", crate::opening::ITEM_SOURCE];
+
+/// Açılış fişinin (ya da kalem düzeltmesinin) bir cari satırı.
+struct OpeningLine {
+    key: MoveKey,
+    account_id: Uuid,
+    is_debit: bool,
+    amount: Decimal,
+    source_id: Uuid,
+    description: String,
+}
+
+/// Hareketin ekstredeki sırası: tarih, fiş, satır.
+type MoveKey = (Date, i32, i32, i32);
 
 /// Carinin o para birimindeki hesap hareketleri (120, 159, 320, 335; `to`'ya kadar), fiş
 /// sırasıyla. Bir fişin aynı carideki satırları tek satıra netlenir: eşleştirme ve geri alma
 /// (avanstan alacağa aktarma) bakiyeyi değiştirmez, ekstreye girmez. Açılış fişinde her açık
 /// kalem ayrı satırdır. Ekstre ve cari özeti bunu kullanır.
+///
+/// Açılışın cari satırları açık kalemlerle eşlenir (aynı tutar ve taraftaki k. satır, k.
+/// kalem): ekstrede eski belgenin numarası ve vadesi görünür, satır kalemin sayfasını açar
+/// (kaynak `opening_item`, kimlik kalemin kimliği). Geri alınan satır görünmez: kalem
+/// düzeltilince ya da silinince eski satır ve onu geri alan satır (aynı gün, aynı hesap, aynı
+/// tutar, karşı taraf) birbirini götürür; ekstre açılışı baştan doğru yazılmış gibi gösterir.
+/// Geri alınan açılış fişi (aktarım dosyası yeniden yüklenince) de böyle kaybolur.
 async fn party_moves(
     db: &sqlx::PgPool,
     party_id: Uuid,
     currency: Currency,
     to: Option<Date>,
 ) -> Result<Vec<PartyMove>, ApiError> {
-    // Açılış fişinin cari satırları açık kalemlerle eşlenir (aynı tutar ve taraftaki k. satır,
-    // k. kalem): ekstrede eski belgenin numarası ve vadesi görünür. Satırın kendisi zaten
-    // carinin hareketidir; kalemler ayrıca sayılmaz.
     #[allow(clippy::type_complexity)]
-    let rows: Vec<(Uuid, i32, i32, Date, String, Uuid, String, Decimal, Decimal)> = sqlx::query_as(
-        "WITH moves AS (
-             SELECT e.id AS entry_id, e.entry_date, e.fiscal_year, e.entry_no, l.line_no, e.source_type,
-                    e.source_id, e.description, l.debit_try > 0 AS is_debit, l.amount_orig,
-                    row_number() OVER (PARTITION BY e.source_type, l.amount_orig, l.debit_try > 0
-                                       ORDER BY e.entry_date, e.entry_no, l.line_no) AS rn
-               FROM journal_lines l
-               JOIN journal_entries e ON e.id = l.entry_id
-               JOIN accounts a ON a.id = l.account_id
-              WHERE l.party_id = $1 AND l.currency = $2 AND a.requires_party
-                AND ($3::date IS NULL OR e.entry_date <= $3)
-         ),
-         items AS (
-             SELECT doc_no, doc_date, due_date, amount, direction = 'receivable' AS is_debit,
-                    row_number() OVER (PARTITION BY amount, direction ORDER BY doc_date, id) AS rn
-               FROM opening_items WHERE party_id = $1 AND currency = $2
-         )
-         SELECT m.entry_id, m.fiscal_year, m.entry_no, m.entry_date, m.source_type, m.source_id,
-                CASE WHEN i.amount IS NULL THEN m.description
-                     ELSE 'Açılış kalemi ' || coalesce(i.doc_no || ' · ', '')
-                          || to_char(i.doc_date, 'DD.MM.YYYY') || ' · vade '
-                          || to_char(i.due_date, 'DD.MM.YYYY')
-                END,
-                CASE WHEN m.is_debit THEN m.amount_orig ELSE 0 END,
-                CASE WHEN m.is_debit THEN 0 ELSE m.amount_orig END
-           FROM moves m
-           LEFT JOIN items i ON m.source_type = 'opening' AND i.amount = m.amount_orig
-                            AND i.is_debit = m.is_debit AND i.rn = m.rn
-          ORDER BY m.entry_date, m.fiscal_year, m.entry_no, m.line_no",
+    let rows: Vec<(
+        Uuid,
+        i32,
+        i32,
+        i32,
+        Date,
+        String,
+        Uuid,
+        String,
+        Uuid,
+        bool,
+        Decimal,
+        bool,
+    )> = sqlx::query_as(
+        "SELECT e.id, e.fiscal_year, e.entry_no, l.line_no, e.entry_date, e.source_type,
+                e.source_id, e.description, l.account_id, l.debit_try > 0, l.amount_orig,
+                e.reverses_id IS NOT NULL
+           FROM journal_lines l
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN accounts a ON a.id = l.account_id
+          WHERE l.party_id = $1 AND l.currency = $2 AND a.requires_party
+            AND ($3::date IS NULL OR e.entry_date <= $3)
+          ORDER BY e.entry_date, e.fiscal_year, e.entry_no, l.line_no",
     )
     .bind(party_id)
     .bind(currency.code())
     .bind(to)
     .fetch_all(db)
     .await?;
-    let mut moves: Vec<PartyMove> = Vec::new();
+    let mut moves: Vec<(MoveKey, PartyMove)> = Vec::new();
+    let mut openings: Vec<OpeningLine> = Vec::new();
     let mut last_entry = None;
     for (
         entry_id,
         fiscal_year,
         entry_no,
+        line_no,
         date,
         source_type,
         source_id,
         description,
-        debit,
-        credit,
+        account_id,
+        is_debit,
+        amount,
+        reversal,
     ) in rows
     {
-        match moves.last_mut() {
-            Some(last) if last_entry == Some(entry_id) && source_type != "opening" => {
-                last.net += debit - credit;
+        let key = (date, fiscal_year, entry_no, line_no);
+        if OPENING_SOURCES.contains(&source_type.as_str()) {
+            // Geri alma satırı, geri aldığı satırla birlikte düşer.
+            let undone = openings.iter().rposition(|line| {
+                line.key.0 == date
+                    && line.account_id == account_id
+                    && line.amount == amount
+                    && line.is_debit != is_debit
+            });
+            match undone {
+                Some(index) => {
+                    openings.remove(index);
+                }
+                None => openings.push(OpeningLine {
+                    key,
+                    account_id,
+                    is_debit,
+                    amount,
+                    source_id,
+                    description,
+                }),
             }
-            _ => moves.push(PartyMove {
-                date,
-                fiscal_year,
-                entry_no,
-                source_type,
-                source_id,
-                description,
-                net: debit - credit,
-            }),
+            last_entry = None;
+            continue;
+        }
+        let net = if is_debit { amount } else { -amount };
+        match moves.last_mut() {
+            Some((_, last)) if last_entry == Some(entry_id) => last.net += net,
+            _ => moves.push((
+                key,
+                PartyMove {
+                    date,
+                    fiscal_year,
+                    entry_no,
+                    source_type,
+                    source_id,
+                    description,
+                    net,
+                    reversal,
+                },
+            )),
         }
         last_entry = Some(entry_id);
     }
+    if !openings.is_empty() {
+        let mut items: Vec<(Uuid, Option<String>, Date, Date, Decimal, bool)> = sqlx::query_as(
+            "SELECT id, doc_no, doc_date, due_date, amount, direction = 'receivable'
+               FROM opening_items WHERE party_id = $1 AND currency = $2
+              ORDER BY doc_date, id",
+        )
+        .bind(party_id)
+        .bind(currency.code())
+        .fetch_all(db)
+        .await?;
+        for line in openings {
+            let (date, fiscal_year, entry_no, _) = line.key;
+            let net = if line.is_debit {
+                line.amount
+            } else {
+                -line.amount
+            };
+            let item = items
+                .iter()
+                .position(|(_, _, _, _, amount, is_debit)| {
+                    *amount == line.amount && *is_debit == line.is_debit
+                })
+                .map(|index| items.remove(index));
+            let (source_type, source_id, description) = match item {
+                Some((id, doc_no, doc_date, due_date, ..)) => (
+                    crate::opening::ITEM_SOURCE,
+                    id,
+                    format!(
+                        "Açılış kalemi {}{} · vade {}",
+                        doc_no.map(|no| format!("{no} · ")).unwrap_or_default(),
+                        format::date(doc_date),
+                        format::date(due_date)
+                    ),
+                ),
+                None => ("opening", line.source_id, line.description),
+            };
+            moves.push((
+                line.key,
+                PartyMove {
+                    date,
+                    fiscal_year,
+                    entry_no,
+                    source_type: source_type.to_owned(),
+                    source_id,
+                    description,
+                    net,
+                    reversal: false,
+                },
+            ));
+        }
+        moves.sort_by_key(|(key, _)| *key);
+    }
+    let mut moves: Vec<PartyMove> = moves.into_iter().map(|(_, movement)| movement).collect();
     moves.retain(|m| !m.net.is_zero());
     Ok(moves)
 }
@@ -2545,6 +2770,7 @@ async fn summary(
             source_id,
             description,
             net,
+            ..
         } in moves
         {
             let (debit, credit) = split_net(net);
@@ -2768,7 +2994,7 @@ fn source_label(source: &str, incoming: bool) -> &'static str {
         "payment" => "Ödeme",
         "payment_allocation" => "Eşleştirme",
         "cheque" => "Çek",
-        "opening" => "Açılış",
+        "opening" | "opening_item" => "Açılış",
         "import_cost" => "İthalat masrafı",
         "expense" => "Masraf",
         "payroll_accrual" => "Yazılan maaş",
@@ -2779,6 +3005,71 @@ fn source_label(source: &str, incoming: bool) -> &'static str {
     }
 }
 
+/// Basılı ekstredeki belge türü. Açılış kalemi devralınan faturadır: tarafına göre satış ya da
+/// alış faturası yazar. İptal satırı belgenin karşı tarafındadır ve "… iptali" yazar.
+fn printed_kind(line: &StatementLine) -> String {
+    let own_debit = line.debit.is_zero() == line.reversal;
+    let label = match line.source_type.as_str() {
+        crate::opening::ITEM_SOURCE if own_debit => "Satış faturası",
+        crate::opening::ITEM_SOURCE => "Alış faturası",
+        other => source_label(other, !own_debit),
+    };
+    if line.reversal {
+        format!("{label} iptali")
+    } else {
+        label.to_owned()
+    }
+}
+
+/// Basılı ekstrenin satırları: tarih, belge türü, numara, vade, bekleme ve tutarlar. Açıklama
+/// basılmaz. Açılış kaleminde tarih eski belgenin tarihidir (açılış günü değil); satırlar
+/// basılan tarihe göre sıralanır ve bakiye bu sırayla yeniden toplanır. Kapanış değişmez.
+fn printed_rows(statement: &Statement) -> Vec<dirhem_print::StatementRow> {
+    let amount = |value: Decimal| {
+        if value.is_zero() {
+            String::new()
+        } else {
+            format::decimal(value, 2)
+        }
+    };
+    let mut lines: Vec<(Date, &StatementLine)> = statement
+        .lines
+        .iter()
+        .map(|line| {
+            let date = match line.source_type.as_str() {
+                crate::opening::ITEM_SOURCE => line.document_date.unwrap_or(line.date),
+                _ => line.date,
+            };
+            (date, line)
+        })
+        .collect();
+    lines.sort_by_key(|(date, _)| *date);
+    let mut balance = statement.opening_balance;
+    lines
+        .into_iter()
+        .map(|(date, line)| {
+            balance += line.debit - line.credit;
+            dirhem_print::StatementRow {
+                date: format::date(date),
+                document: printed_kind(line),
+                number: line.document_no.clone().unwrap_or_default(),
+                due: line
+                    .due_date
+                    .filter(|_| !line.reversal)
+                    .map(format::date)
+                    .unwrap_or_default(),
+                waiting: line
+                    .waiting_days
+                    .map(|days| format!("{days} gün"))
+                    .unwrap_or_default(),
+                debit: amount(line.debit),
+                credit: amount(line.credit),
+                balance: format::decimal(balance, 2),
+            }
+        })
+        .collect()
+}
+
 /// Cari ekstresinin PDF'i (düz A4): müşteriye gönderilir ya da basılır.
 async fn statement_pdf(
     State(state): State<AppState>,
@@ -2787,7 +3078,7 @@ async fn statement_pdf(
 ) -> Result<axum::response::Response, ApiError> {
     use axum::response::IntoResponse;
     use dirhem_domain::format;
-    use dirhem_print::{Header, StatementDoc, StatementRow, StatementSection};
+    use dirhem_print::{Header, StatementDoc, StatementSection};
 
     // Para birimi verilmezse carinin bütün para birimleri, her biri kendi bölümünde.
     let statements = all_statements(&state.db, party_id, &query).await?;
@@ -2819,30 +3110,57 @@ async fn statement_pdf(
             .collect::<Vec<_>>()
             .join(" · ")
     };
-    let amount = |value: Decimal| {
-        if value.is_zero() {
-            String::new()
+    // Bakiyenin en eski ödenmemiş belgesi: bakiye artıysa carinin borcu (alacaklarımız),
+    // eksiyse bizim borcumuz. "Bakiye kaç gündür ödenmedi" sorusunun yanıtıdır.
+    let (today, receivable, payable) = {
+        let mut connection = state.db.acquire().await?;
+        let today = today(&mut connection).await?;
+        let receivable = open_documents(
+            &mut connection,
+            PaymentDirection::In,
+            None,
+            Some(party_id),
+            false,
+        )
+        .await?;
+        let payable = open_documents(
+            &mut connection,
+            PaymentDirection::Out,
+            None,
+            Some(party_id),
+            false,
+        )
+        .await?;
+        (today, receivable, payable)
+    };
+    let oldest = |statement: &Statement| {
+        let documents = if statement.closing_balance > Decimal::ZERO {
+            &receivable
+        } else if statement.closing_balance < Decimal::ZERO {
+            &payable
         } else {
-            format::decimal(value, 2)
-        }
+            return String::new();
+        };
+        documents
+            .iter()
+            .filter(|document| document.currency == statement.currency)
+            .min_by_key(|document| (document.document_date, document.due_date))
+            .map(|document| {
+                format!(
+                    "En eski ödenmemiş belge: {} · {} · {} gündür açık",
+                    document.document_no,
+                    format::date(document.document_date),
+                    aging::waiting_days(document.document_date, today)
+                )
+            })
+            .unwrap_or_default()
     };
     let sections = statements
         .iter()
         .map(|statement| StatementSection {
             currency: statement.currency.to_string(),
             opening: format::decimal(statement.opening_balance, 2),
-            lines: statement
-                .lines
-                .iter()
-                .map(|line| StatementRow {
-                    date: format::date(line.date),
-                    document: source_label(&line.source_type, !line.credit.is_zero()).to_owned(),
-                    description: line.description.clone(),
-                    debit: amount(line.debit),
-                    credit: amount(line.credit),
-                    balance: format::decimal(line.balance, 2),
-                })
-                .collect(),
+            lines: printed_rows(statement),
             total_debit: format::decimal(
                 statement.lines.iter().map(|l| l.debit).sum::<Decimal>(),
                 2,
@@ -2852,6 +3170,7 @@ async fn statement_pdf(
                 2,
             ),
             closing: format::decimal(statement.closing_balance, 2),
+            oldest: oldest(statement),
         })
         .collect::<Vec<_>>();
     let file_name = match statements.as_slice() {
@@ -2878,9 +3197,12 @@ async fn statement_pdf(
         },
         sections,
         printed_at,
-        note: "Artı bakiye carinin bize borcunu, eksi bakiye bizim cariye borcumuzu gösterir. \
-               Kur farkı kayıtları cari hesaba yazılmadığı için ekstrede yer almaz."
-            .to_owned(),
+        note: format!(
+            "Artı bakiye carinin bize borcunu, eksi bakiye bizim cariye borcumuzu gösterir. \
+             Bekleme, ödenmemiş belgenin tarihinden bugüne ({}) geçen gündür. Kur farkı \
+             kayıtları cari hesaba yazılmadığı için ekstrede yer almaz.",
+            format::date(today)
+        ),
     };
     let rendered = tokio::task::spawn_blocking(move || doc.render())
         .await
@@ -2900,4 +3222,128 @@ async fn statement_pdf(
         rendered.pdf,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_decimal::dec;
+    use time::Month;
+
+    use super::*;
+
+    fn on(month: Month, day: u8) -> Date {
+        Date::from_calendar_date(2026, month, day).unwrap()
+    }
+
+    fn line(source: &str, date: Date, debit: Decimal, credit: Decimal) -> StatementLine {
+        StatementLine {
+            date,
+            source_type: source.to_owned(),
+            source_id: Uuid::nil(),
+            description: "Basılmaz".to_owned(),
+            debit,
+            credit,
+            balance: Decimal::ZERO,
+            reversal: false,
+            document_no: None,
+            document_date: None,
+            due_date: None,
+            waiting_days: None,
+        }
+    }
+
+    #[test]
+    fn the_printed_statement_shows_each_document_on_its_own_date_with_number_and_waiting() {
+        let opened = on(Month::November, 27);
+        let statement = Statement {
+            party_id: Uuid::nil(),
+            party_name: "Klinik".to_owned(),
+            currency: Currency::Eur,
+            from: None,
+            to: None,
+            opening_balance: dec!(10),
+            lines: vec![
+                // Açılış gününden önce kesilmiş fatura: defterde açılış kalemlerinden öncedir.
+                StatementLine {
+                    document_no: Some("KM-3".to_owned()),
+                    document_date: Some(on(Month::November, 24)),
+                    due_date: Some(on(Month::December, 24)),
+                    waiting_days: Some(9),
+                    ..line("sales_invoice", on(Month::November, 24), dec!(100), dec!(0))
+                },
+                StatementLine {
+                    document_no: Some("KM-1".to_owned()),
+                    document_date: Some(on(Month::October, 27)),
+                    due_date: Some(on(Month::October, 27)),
+                    waiting_days: Some(37),
+                    ..line("opening_item", opened, dec!(2000), dec!(0))
+                },
+                StatementLine {
+                    document_no: Some("A-9".to_owned()),
+                    document_date: Some(on(Month::September, 1)),
+                    due_date: Some(on(Month::September, 30)),
+                    ..line("opening_item", opened, dec!(0), dec!(20))
+                },
+                StatementLine {
+                    document_no: Some("T-1".to_owned()),
+                    document_date: Some(on(Month::December, 1)),
+                    ..line("payment", on(Month::December, 1), dec!(0), dec!(50))
+                },
+                StatementLine {
+                    reversal: true,
+                    document_no: Some("T-1".to_owned()),
+                    ..line("payment", on(Month::December, 2), dec!(50), dec!(0))
+                },
+                line("opening", opened, dec!(0), dec!(5)),
+            ],
+            closing_balance: dec!(2085),
+            history: Vec::new(),
+        };
+        let rows = printed_rows(&statement);
+        let seen: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.date.as_str(),
+                    r.document.as_str(),
+                    r.number.as_str(),
+                    r.due.as_str(),
+                    r.waiting.as_str(),
+                    r.balance.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (
+                    "01.09.2026",
+                    "Alış faturası",
+                    "A-9",
+                    "30.09.2026",
+                    "",
+                    "-10,00"
+                ),
+                (
+                    "27.10.2026",
+                    "Satış faturası",
+                    "KM-1",
+                    "27.10.2026",
+                    "37 gün",
+                    "1.990,00"
+                ),
+                (
+                    "24.11.2026",
+                    "Satış faturası",
+                    "KM-3",
+                    "24.12.2026",
+                    "9 gün",
+                    "2.090,00"
+                ),
+                ("27.11.2026", "Açılış", "", "", "", "2.085,00"),
+                ("01.12.2026", "Tahsilat", "T-1", "", "", "2.035,00"),
+                ("02.12.2026", "Tahsilat iptali", "T-1", "", "", "2.085,00"),
+            ]
+        );
+    }
 }

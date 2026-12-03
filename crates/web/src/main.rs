@@ -31,6 +31,7 @@ mod money_accounts;
 mod money_ui;
 mod month_end_pages;
 mod old_program_page;
+mod opening_item_page;
 mod opening_page;
 mod parties;
 mod payments_page;

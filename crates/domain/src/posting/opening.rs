@@ -126,6 +126,46 @@ impl Post for OpeningBalances {
     }
 }
 
+/// Yazılmış bir açık kalemin düzeltmesi: kalemin para birimi ya da tutarı yanlış girilmiş, ya
+/// da kalem hiç olmamalıydı. Açılış fişi değişmez; bu fiş kalemin eski cari satırını ters
+/// tarafa yazar, yeni değeri kendi tarafına yazar. Fark açılış hesabına (`opening.equity`)
+/// gider: açılış baştan doğru yazılmış gibi olur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpeningItemChange {
+    pub party_id: Uuid,
+    /// Kalemin cari hesabı: alacakta `SalesReceivable`, borçta `PurchasePayable`.
+    pub account: RuleKey,
+    /// Kalemin hesaptaki tarafı: alacak kalemi borç, borç kalemi alacak.
+    pub side: Side,
+    /// Kalemin defterdeki eski değeri.
+    pub old: Amounts,
+    /// Yeni değeri; kalem siliniyorsa yok.
+    pub new: Option<Amounts>,
+}
+
+impl Post for OpeningItemChange {
+    fn post(&self) -> Result<JournalEntry, PostingError> {
+        let account = AccountRef::Rule(self.account);
+        let mut lines = Lines::default();
+        lines.push(
+            account,
+            self.side.opposite(),
+            self.old,
+            Some(self.party_id),
+            None,
+        )?;
+        if let Some(new) = self.new {
+            lines.push(account, self.side, new, Some(self.party_id), None)?;
+        }
+        if lines.0.is_empty() {
+            return Err(PostingError::NoLines);
+        }
+        let equity = AccountRef::Rule(RuleKey::OpeningEquity);
+        lines.balance_with(equity, equity)?;
+        lines.finish()
+    }
+}
+
 /// Geçiş öncesi kaydı (eski programdan): şirketin kuruluşundan geçiş gününe kadarki bir gelir
 /// tablosu kalemi (maaş, prim, masraf) eski tarihiyle deftere girer. Karşı hesap açılış hesabıdır
 /// (`opening.equity`): kaydın ödemesi kasa ve banka açılış bakiyelerinin içindedir, ödenmemişse
@@ -375,6 +415,71 @@ mod tests {
         assert_eq!(
             OpeningBalances::default().post(),
             Err(PostingError::NoLines)
+        );
+    }
+
+    #[test]
+    fn a_corrected_item_swaps_its_party_line_and_sends_the_difference_to_equity() {
+        // 510,40 "TRY" yazılmış borç aslında 510,40 EUR: 320 TL'de kapanır, EUR'da açılır.
+        let entry = OpeningItemChange {
+            party_id: id(4),
+            account: RuleKey::PurchasePayable,
+            side: Side::Credit,
+            old: at50(tl(dec!(510.40))),
+            new: Some(at50(eur(dec!(510.40)))),
+        }
+        .post()
+        .unwrap();
+        let payable = AccountRef::Rule(RuleKey::PurchasePayable);
+        assert_eq!(
+            summary(&entry),
+            vec![
+                (payable, Side::Debit, dec!(510.40), tl(dec!(510.40))),
+                (payable, Side::Credit, dec!(25520.00), eur(dec!(510.40))),
+                // 25.520,00 − 510,40
+                (
+                    AccountRef::Rule(RuleKey::OpeningEquity),
+                    Side::Debit,
+                    dec!(25009.60),
+                    tl(dec!(25009.60))
+                ),
+            ]
+        );
+        assert!(
+            entry.lines()[..2]
+                .iter()
+                .all(|line| line.party_id() == Some(id(4)))
+        );
+        assert_eq!(entry.total_debit(), entry.total_credit());
+    }
+
+    #[test]
+    fn a_removed_item_is_taken_back_against_equity() {
+        let entry = OpeningItemChange {
+            party_id: id(3),
+            account: RuleKey::SalesReceivable,
+            side: Side::Debit,
+            old: at50(eur(dec!(200))),
+            new: None,
+        }
+        .post()
+        .unwrap();
+        assert_eq!(
+            summary(&entry),
+            vec![
+                (
+                    AccountRef::Rule(RuleKey::SalesReceivable),
+                    Side::Credit,
+                    dec!(10000),
+                    eur(dec!(200))
+                ),
+                (
+                    AccountRef::Rule(RuleKey::OpeningEquity),
+                    Side::Debit,
+                    dec!(10000),
+                    tl(dec!(10000))
+                ),
+            ]
         );
     }
 

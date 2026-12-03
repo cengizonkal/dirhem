@@ -8,7 +8,7 @@
 //!
 //! Pencere (modal) yok: iptal bölümü başlığın altında, "Geri al" onayı satırında açılır.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use dirhem_api_types::{
     AllocationInput, ChequeInput, ChequeStatus, DocumentKind, DocumentStatus, FieldError,
@@ -1319,6 +1319,54 @@ fn Editor(
                                     .into_any()
                             }}
                         </tbody>
+                        // Para birimi başına toplam: açık tutarlar ve yazılan "Kapatılan"
+                        // tutarlar. Farklı para birimleri toplanmaz.
+                        <tfoot class="border-t border-slate-200">
+                            {move || {
+                                if party.with(Option::is_none) {
+                                    return ().into_any();
+                                }
+                                let Some(Ok(list)) = open_items.get() else {
+                                    return ().into_any();
+                                };
+                                if list.len() < 2 {
+                                    return ().into_any();
+                                }
+                                let mut totals: BTreeMap<&'static str, (Currency, Decimal, Decimal)> = BTreeMap::new();
+                                for item in &list {
+                                    let entry = totals
+                                        .entry(item.currency.code())
+                                        .or_insert((item.currency, Decimal::ZERO, Decimal::ZERO));
+                                    entry.1 += item.open_amount;
+                                    entry.2 += settle
+                                        .with(|s| s.get(&item.document_id).and_then(|t| amount(t)))
+                                        .unwrap_or_default();
+                                }
+                                totals
+                                    .into_values()
+                                    .map(|(code, open, settled)| {
+                                        view! {
+                                            <tr class="font-medium">
+                                                <td class=format!("{CTD} whitespace-nowrap")>
+                                                    {format!("Toplam açık · {code}")}
+                                                    <span class="block text-xs tabular-nums text-slate-600 sm:hidden">
+                                                        {money(open, code)}
+                                                    </span>
+                                                </td>
+                                                <td class=format!("hidden {CTD} sm:table-cell") colspan="2"></td>
+                                                <td class=format!("hidden {CTD} whitespace-nowrap text-right tabular-nums sm:table-cell")>
+                                                    {money(open, code)}
+                                                </td>
+                                                <td class=format!("{CTD} whitespace-nowrap text-right tabular-nums")>
+                                                    {(!settled.is_zero()).then(|| money(settled, code))}
+                                                </td>
+                                            </tr>
+                                        }
+                                    })
+                                    .collect_view()
+                                    .into_any()
+                            }}
+                        </tfoot>
                     </table>
                 </div>
                 <Show when=show_rate>
@@ -1640,7 +1688,12 @@ fn OpenItemRow(
                         }
                             .into_any()
                     }
-                    _ => view! { <span>{label}</span> }.into_any(),
+                    DocumentKind::Opening => {
+                        view! {
+                            <A href=format!("/acilis-kalemi/{id}") attr:class="text-sky-800 hover:underline">{label}</A>
+                        }
+                            .into_any()
+                    }
                 }}
                 // Telefonda vade ve açık tutar belgenin altında: kapatılan kutusu ekrana sığar.
                 <span class="block text-xs sm:hidden" class=("text-red-700", overdue)>
@@ -1917,7 +1970,9 @@ fn PaymentView(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView
                                     }
                                     .into_any(),
                                     DocumentKind::Opening => view! {
-                                        <span class="font-medium">{format!("{} (açılış)", a.document_no)}</span>
+                                        <A href=format!("/acilis-kalemi/{}", a.document_id) attr:class="font-medium text-sky-800 hover:underline">
+                                            {format!("{} (açılış)", a.document_no)}
+                                        </A>
                                     }
                                     .into_any(),
                                 };

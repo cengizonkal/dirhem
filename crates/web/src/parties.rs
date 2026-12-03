@@ -597,7 +597,7 @@ fn SummaryView(
             };
             let advance_in = advance(PaymentDirection::In);
             let advance_out = advance(PaymentDirection::Out);
-            view! { <AccountCard account limit advance_in advance_out /> }
+            view! { <AccountCard party=id account limit advance_in advance_out /> }
         })
         .collect_view();
 
@@ -748,6 +748,7 @@ fn SummaryView(
 /// risk limiti. Borç ve alacak toplamları müşavir satırındadır.
 #[component]
 fn AccountCard(
+    party: Uuid,
     account: PartyAccount,
     limit: Option<Decimal>,
     /// Carinin bize verdiği ve bizim cariye verdiğimiz, faturaya eşlenmemiş avans.
@@ -769,16 +770,25 @@ fn AccountCard(
             </dd>
         }
     };
+    // Açık tutar, onu oluşturan belgelerin listesini (hesap bildirisi) açar: "300,00 TRY
+    // nereden geliyor?" sorusunun cevabı oradadır; açılış kalemi oradan düzeltilir.
+    let open_row = move |label: &'static str, value: Decimal| {
+        view! {
+            <dt class="text-slate-500">{label}</dt>
+            <dd class="text-right tabular-nums">
+                <A
+                    href=format!("/vade?ekstre={party}&tur=acik")
+                    attr:class=LINK
+                    attr:aria-label=format!("{label} {} {currency}: açık belgeleri göster", amount(value))
+                >
+                    {amount(value)}
+                </A>
+            </dd>
+        }
+    };
     let mut rows: Vec<AnyView> = Vec::new();
     if !account.receivable_open.is_zero() {
-        rows.push(
-            row(
-                "Açık alacak".to_owned(),
-                amount(account.receivable_open),
-                false,
-            )
-            .into_any(),
-        );
+        rows.push(open_row("Açık alacak", account.receivable_open).into_any());
     }
     if !account.receivable_overdue.is_zero() {
         rows.push(
@@ -791,14 +801,7 @@ fn AccountCard(
         );
     }
     if !account.payable_open.is_zero() {
-        rows.push(
-            row(
-                "Açık borcumuz".to_owned(),
-                amount(account.payable_open),
-                false,
-            )
-            .into_any(),
-        );
+        rows.push(open_row("Açık borcumuz", account.payable_open).into_any());
     }
     if !account.payable_overdue.is_zero() {
         rows.push(

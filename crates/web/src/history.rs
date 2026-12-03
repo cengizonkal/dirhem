@@ -296,6 +296,7 @@ fn entity_link(entity_type: &str, id: Option<Uuid>) -> Option<String> {
         "employee" => format!("/personel/{id}"),
         "payroll_accrual" | "salary_payment" => "/personel".to_owned(),
         "legacy_invoice" => format!("/eski-faturalar/{id}"),
+        "opening_item" => format!("/acilis-kalemi/{id}"),
         // Anlaşmalı fiyatın kaydı müşterinin kimliğidir.
         "customer_price" => format!("/cariler/{id}"),
         "user" => format!("/kullanicilar/{id}"),

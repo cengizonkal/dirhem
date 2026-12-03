@@ -40,7 +40,8 @@ pub use import::{ImportCost, ImportReceipt, LotShare};
 pub use inventory::{CountDifference, StockWriteOff};
 pub use loan::{LoanDisbursement, LoanRepayment};
 pub use opening::{
-    BeforeOpening, OpeningAccount, OpeningBalance, OpeningBalances, SaleBeforeOpening,
+    BeforeOpening, OpeningAccount, OpeningBalance, OpeningBalances, OpeningItemChange,
+    SaleBeforeOpening,
 };
 pub use period_end::{
     ClosingEntries, CostTransfer, ForeignBalance, FxRevaluation, ResultBalance, Revalued,

@@ -1,11 +1,12 @@
 //! Açılış, ay sonu, matbu form ve baskı düzeni uçlarının istemcisi.
 
 use dirhem_api_types::{
-    FormNumberReport, FormStartInput, InvoiceFormLayout, InvoiceSeriesInput, OpeningItemsInput,
-    OpeningMoneyInput, OpeningMovementCount, OpeningProposal, OpeningStatus, OpeningStockInput,
-    OpeningStockPreview, PeriodLock, VatReport, VoidFormInput,
+    FormNumberReport, FormStartInput, InvoiceFormLayout, InvoiceSeriesInput, OpeningItemDetail,
+    OpeningItemEdit, OpeningItemsInput, OpeningMoneyInput, OpeningMovementCount, OpeningProposal,
+    OpeningStatus, OpeningStockInput, OpeningStockPreview, PeriodLock, VatReport, VoidFormInput,
 };
 use gloo_net::http::Request;
+use uuid::Uuid;
 
 use crate::api::{ApiError, empty, get, post, put, read};
 
@@ -30,6 +31,28 @@ pub async fn open_stock(input: &OpeningStockInput) -> Result<OpeningStatus, ApiE
 
 pub async fn open_items(input: &OpeningItemsInput) -> Result<OpeningStatus, ApiError> {
     post("/api/v1/opening/items", input).await
+}
+
+/// Yazılmış açık kalem.
+pub async fn opening_item(id: Uuid) -> Result<OpeningItemDetail, ApiError> {
+    get(&format!("/api/v1/opening/items/{id}")).await
+}
+
+/// Kalemi düzeltir (belge bilgisi, para birimi, tutar).
+pub async fn edit_opening_item(
+    id: Uuid,
+    input: &OpeningItemEdit,
+) -> Result<OpeningItemDetail, ApiError> {
+    put(&format!("/api/v1/opening/items/{id}"), input).await
+}
+
+pub async fn delete_opening_item(id: Uuid) -> Result<(), ApiError> {
+    empty(
+        Request::delete(&format!("/api/v1/opening/items/{id}"))
+            .send()
+            .await?,
+    )
+    .await
 }
 
 pub async fn open_money(input: &OpeningMoneyInput) -> Result<OpeningStatus, ApiError> {

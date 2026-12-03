@@ -345,7 +345,16 @@ pub async fn rate_for(
     date: Date,
     currency: Currency,
 ) -> Result<RateForDate, ApiError> {
-    let settings = settings::load(db).await?.fields;
+    rate_for_in(&mut *db.acquire().await?, date, currency).await
+}
+
+/// `rate_for`, verilen bağlantıda: işlem açıkken havuzdan ikinci bir bağlantı istemez.
+pub async fn rate_for_in(
+    connection: &mut sqlx::PgConnection,
+    date: Date,
+    currency: Currency,
+) -> Result<RateForDate, ApiError> {
+    let settings = settings::load_in(connection).await?.fields;
     let kind = settings.rate_kind;
     if currency == Currency::Try {
         return Ok(RateForDate {
@@ -365,7 +374,7 @@ pub async fn rate_for(
     .bind(currency.code())
     .bind(kind.as_str())
     .bind(latest_allowed)
-    .fetch_optional(db)
+    .fetch_optional(&mut *connection)
     .await?;
     let (rate_date, rate) = found.ok_or_else(|| {
         ApiError::Conflict(format!(
@@ -408,11 +417,20 @@ pub async fn document_rates(
     date: Date,
     currency: Currency,
 ) -> Result<(DocumentRates, Decimal, Decimal), ApiError> {
-    let eur = rate_for(db, date, Currency::Eur).await?;
+    document_rates_in(&mut *db.acquire().await?, date, currency).await
+}
+
+/// `document_rates`, verilen bağlantıda: işlem açıkken havuzdan ikinci bir bağlantı istemez.
+pub async fn document_rates_in(
+    connection: &mut sqlx::PgConnection,
+    date: Date,
+    currency: Currency,
+) -> Result<(DocumentRates, Decimal, Decimal), ApiError> {
+    let eur = rate_for_in(connection, date, Currency::Eur).await?;
     let rate = match currency {
         Currency::Try => Decimal::ONE,
         Currency::Eur => eur.rate,
-        other => rate_for(db, date, other).await?.rate,
+        other => rate_for_in(connection, date, other).await?.rate,
     };
     let document = DocumentRates::new(currency, rate, eur.rate)
         .map_err(|e| ApiError::internal(e.to_string()))?;

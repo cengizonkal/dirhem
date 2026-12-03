@@ -7,7 +7,8 @@
 //! fiş ters kayıtla kapanır, eski açık kalemler ve çekler silinir, eski partilerin stoğu
 //! sıfırlanır, eski kredi kullandırımı iptal edilir ve yenisi yazılır. İşlem görmüşse (açık
 //! kaleme tahsilat ya da ödeme eşlenmiş, partiden mal çıkmış, çek tahsil ya da ciro edilmiş,
-//! krediye ödeme girilmiş) açılış değişmez: düzeltme Dirhem'de yapılır. Kasa, banka ve öteki
+//! krediye ödeme girilmiş; açık kalem Dirhem'de düzeltilmiş ya da silinmiş) açılış değişmez:
+//! düzeltme Dirhem'de yapılır. Kasa, banka ve öteki
 //! hesapların bakiyesi her zaman değişebilir; sonraki hareketler yerinde kalır. Boş sayfa
 //! açılışa dokunmaz.
 
@@ -333,6 +334,33 @@ impl Apply<'_> {
                     "Açık kalemler değişti, ama aktarılan açık kalemlerden en az biri Dirhem'de \
                      tahsil edildi ya da ödendi. Açık kalemler dosyayla değişmez. Düzeltmeyi \
                      Dirhem'de yapın ve bu sayfayı eski haline getirin.",
+                );
+                return Ok(());
+            }
+            // Kalem Dirhem'de düzeltildiyse düzeltme fişi vardır; silindiyse açılış fişindeki
+            // cari satırı kalem sayısından fazladır. Eski açılışı geri almak bu düzeltmeleri
+            // karşılıksız bırakır.
+            let corrected: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM journal_entries e
+                                  JOIN opening_items o ON o.id = e.source_id
+                                 WHERE e.source_type = $2 AND o.source_id = $1)
+                     OR (SELECT count(*) FROM opening_items WHERE source_id = $1)
+                        <> (SELECT count(*) FROM journal_lines l
+                              JOIN journal_entries e ON e.id = l.entry_id
+                             WHERE e.source_type = $3 AND e.source_id = $1
+                               AND e.reverses_id IS NULL AND l.party_id IS NOT NULL)",
+            )
+            .bind(old)
+            .bind(crate::opening::ITEM_SOURCE)
+            .bind(SOURCE)
+            .fetch_one(&mut *tx)
+            .await?;
+            if corrected {
+                self.problems.error(
+                    At::sheet(OpenItem::TITLE),
+                    "Açık kalemler değişti, ama aktarılan açık kalemlerden en az biri Dirhem'de \
+                     düzeltildi ya da silindi. Açık kalemler dosyayla değişmez. Öteki \
+                     düzeltmeleri de Dirhem'de yapın ve bu sayfayı eski haline getirin.",
                 );
                 return Ok(());
             }

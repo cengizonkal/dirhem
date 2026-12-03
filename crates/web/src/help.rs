@@ -331,6 +331,7 @@ mod tests {
         "/aktarim",
         "/eski-program",
         "/acilis",
+        "/acilis-kalemi/0190",
         "/guncelleme",
         "/yedek",
         "/baski-denemesi",

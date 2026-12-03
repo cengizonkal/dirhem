@@ -667,7 +667,7 @@ fn OpenStatementTable(section: OpenStatementSection) -> impl IntoView {
                         let link = match item.document_kind {
                             DocumentKind::SalesInvoice => source_link("sales_invoice", item.document_id),
                             DocumentKind::PurchaseInvoice => source_link("purchase_invoice", item.document_id),
-                            DocumentKind::Opening => None,
+                            DocumentKind::Opening => source_link("opening_item", item.document_id),
                         };
                         let number = item.document_no.clone();
                         view! {

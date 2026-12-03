@@ -23,6 +23,7 @@ use crate::login::{FirstAdmin, Login};
 use crate::money_accounts::{MoneyAccountPage, MoneyAccounts};
 use crate::month_end_pages::{FormsPage, VatPage};
 use crate::old_program_page::OldProgramPage;
+use crate::opening_item_page::OpeningItemPage;
 use crate::opening_page::OpeningPage;
 use crate::parties::{Parties, PartyPage};
 use crate::payments_page::{CollectionsPage, DisbursementsPage, PaymentPage};
@@ -182,6 +183,7 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("odeme/:id") view=PaymentPage />
                                     <Route path=path!("cekler") view=ChequesPage />
                                     <Route path=path!("vade") view=DuesPage />
+                                    <Route path=path!("acilis-kalemi/:id") view=OpeningItemPage />
                                     <Route path=path!("hatirlatmalar") view=RemindersPage />
                                     <Route path=path!("hesap-hareketleri/:id") view=AccountMovementsPage />
                                     <Route path=path!("giderler") view=ExpensesPage />

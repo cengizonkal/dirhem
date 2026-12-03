@@ -367,11 +367,11 @@ fn OverdueCard() -> impl IntoView {
                                 .into_iter()
                                 .take(6)
                                 .map(|item| {
-                                    // Satış faturası kendi sayfasında, açılış kalemi carinin
-                                    // ekstresinde açılır.
+                                    // Satış faturası da açılış kalemi de kendi sayfasında açılır.
                                     let document = match item.document_kind {
                                         DocumentKind::SalesInvoice => format!("/satis/{}", item.document_id),
-                                        _ => format!("/vade?ekstre={}", item.party_id),
+                                        DocumentKind::Opening => format!("/acilis-kalemi/{}", item.document_id),
+                                        DocumentKind::PurchaseInvoice => format!("/vade?ekstre={}", item.party_id),
                                     };
                                     view! {
                                         <li class="flex justify-between gap-3 py-1.5">

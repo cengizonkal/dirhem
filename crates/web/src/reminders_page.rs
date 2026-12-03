@@ -115,6 +115,9 @@ fn source_href(reminder: &Reminder) -> Option<String> {
         (ReminderKind::Receivable, Some(DocumentKind::SalesInvoice)) => {
             Some(format!("/satis/{}", reminder.source_id))
         }
+        (ReminderKind::Receivable, Some(DocumentKind::Opening)) => {
+            Some(format!("/acilis-kalemi/{}", reminder.source_id))
+        }
         (ReminderKind::Receivable, _) => reminder
             .party_id
             .map(|party| format!("/vade?ekstre={party}")),

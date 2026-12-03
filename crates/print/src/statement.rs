@@ -45,6 +45,9 @@ pub struct StatementSection {
     pub total_debit: String,
     pub total_credit: String,
     pub closing: String,
+    /// Tablonun altındaki satır: bakiyenin en eski ödenmemiş belgesi ve kaç gündür açık
+    /// olduğu. Açık belge yoksa boş.
+    pub oldest: String,
 }
 
 /// Firma ya da cari başlığı.
@@ -60,8 +63,14 @@ pub struct Header {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatementRow {
     pub date: String,
+    /// Belge türü: "Satış faturası", "Tahsilat".
     pub document: String,
-    pub description: String,
+    /// Belge numarası; yoksa boş.
+    pub number: String,
+    /// Vade (fatura satırında); yoksa boş.
+    pub due: String,
+    /// Bekleme: belge ödenmediyse "37 gün"; ödendiyse boş.
+    pub waiting: String,
     pub debit: String,
     pub credit: String,
     pub balance: String,
@@ -113,8 +122,10 @@ mod tests {
     fn row(n: usize) -> StatementRow {
         StatementRow {
             date: "24.11.2026".to_owned(),
-            document: format!("KM-2026-{n:05}"),
-            description: "Satış faturası · uzun bir açıklama metni, sayfaya sığmalı".to_owned(),
+            document: "Satış faturası".to_owned(),
+            number: format!("KM-2026-{n:05}"),
+            due: "24.12.2026".to_owned(),
+            waiting: "37 gün".to_owned(),
             debit: "1.050,00".to_owned(),
             credit: String::new(),
             balance: format!("{}.050,00", n + 1),
@@ -129,6 +140,8 @@ mod tests {
             total_debit: "1.050,00".to_owned(),
             total_credit: "0,00".to_owned(),
             closing: "1.050,00".to_owned(),
+            oldest: "En eski ödenmemiş belge: KM-2026-00000 · 24.11.2026 · 37 gündür açık"
+                .to_owned(),
         }
     }
 

@@ -106,7 +106,7 @@ pub fn source_label(source_type: &str) -> &'static str {
         "expense" => "Masraf fişi",
         "payroll" | "payroll_accrual" => "Yazılan maaş",
         "salary_payment" => "Maaş ödemesi",
-        "opening" => "Açılış",
+        "opening" | "opening_item" => "Açılış",
         "import_cost" => "İthalat masrafı",
         "loan_disbursement" => "Kredi kullandırımı",
         "loan_payment" => "Kredi ödemesi",
@@ -131,6 +131,8 @@ pub fn source_link(source_type: &str, id: Uuid) -> Option<String> {
         "legacy_invoice" => format!("/eski-faturalar/{id}"),
         "purchase_invoice" => format!("/alis/{id}"),
         "payment" => format!("/odeme/{id}"),
+        // Geçişte devralınan açık kalem: kendi sayfasında kontrol edilir ve düzeltilir.
+        "opening_item" => format!("/acilis-kalemi/{id}"),
         "expense" => format!("/giderler/{id}"),
         "cheque" => "/cekler".to_owned(),
         "money_transfer" | "owner_movement" => "/kasa-banka".to_owned(),
