@@ -2123,6 +2123,30 @@ async fn line_documents(
         .collect())
 }
 
+/// Müşterinin elindeki fatura numaraları, belge kimliğiyle. Matbu forma program numarası
+/// basılmaz: müşteri faturayı matbu numarasıyla bilir. Satış faturasında matbu numara; eski
+/// programdan devralınan açılış kaleminde aynı numaralı eski faturanın matbu numarası.
+/// Müşteriye giden çıktılar (ekstre, hesap bildirisi) belge numarası yerine bunu basar.
+/// Burada olmayan belgenin numarası değişmez.
+pub async fn form_numbers(
+    connection: &mut PgConnection,
+    party_id: Uuid,
+) -> Result<HashMap<Uuid, String>, ApiError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, form_no::text FROM sales_invoices
+          WHERE customer_id = $1 AND status <> 'draft' AND form_no IS NOT NULL
+         UNION ALL
+         SELECT o.id, l.form_no::text
+           FROM opening_items o
+           JOIN legacy_invoices l ON l.legacy_no = btrim(o.doc_no) AND l.customer_id = o.party_id
+          WHERE o.party_id = $1 AND o.direction = 'receivable' AND l.form_no IS NOT NULL",
+    )
+    .bind(party_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 async fn statement_request(
     db: &sqlx::PgPool,
     party_id: Uuid,
@@ -3024,7 +3048,11 @@ fn printed_kind(line: &StatementLine) -> String {
 /// Basılı ekstrenin satırları: tarih, belge türü, numara, vade, bekleme ve tutarlar. Açıklama
 /// basılmaz. Açılış kaleminde tarih eski belgenin tarihidir (açılış günü değil); satırlar
 /// basılan tarihe göre sıralanır ve bakiye bu sırayla yeniden toplanır. Kapanış değişmez.
-fn printed_rows(statement: &Statement) -> Vec<dirhem_print::StatementRow> {
+/// Satış faturasının numarası matbu numaradır (`form_numbers`).
+fn printed_rows(
+    statement: &Statement,
+    form_numbers: &HashMap<Uuid, String>,
+) -> Vec<dirhem_print::StatementRow> {
     let amount = |value: Decimal| {
         if value.is_zero() {
             String::new()
@@ -3052,7 +3080,11 @@ fn printed_rows(statement: &Statement) -> Vec<dirhem_print::StatementRow> {
             dirhem_print::StatementRow {
                 date: format::date(date),
                 document: printed_kind(line),
-                number: line.document_no.clone().unwrap_or_default(),
+                number: form_numbers
+                    .get(&line.source_id)
+                    .or(line.document_no.as_ref())
+                    .cloned()
+                    .unwrap_or_default(),
                 due: line
                     .due_date
                     .filter(|_| !line.reversal)
@@ -3112,9 +3144,10 @@ async fn statement_pdf(
     };
     // Bakiyenin en eski ödenmemiş belgesi: bakiye artıysa carinin borcu (alacaklarımız),
     // eksiyse bizim borcumuz. "Bakiye kaç gündür ödenmedi" sorusunun yanıtıdır.
-    let (today, receivable, payable) = {
+    let (today, receivable, payable, form_numbers) = {
         let mut connection = state.db.acquire().await?;
         let today = today(&mut connection).await?;
+        let form_numbers = form_numbers(&mut connection, party_id).await?;
         let receivable = open_documents(
             &mut connection,
             PaymentDirection::In,
@@ -3131,7 +3164,7 @@ async fn statement_pdf(
             false,
         )
         .await?;
-        (today, receivable, payable)
+        (today, receivable, payable, form_numbers)
     };
     let oldest = |statement: &Statement| {
         let documents = if statement.closing_balance > Decimal::ZERO {
@@ -3148,7 +3181,9 @@ async fn statement_pdf(
             .map(|document| {
                 format!(
                     "En eski ödenmemiş belge: {} · {} · {} gündür açık",
-                    document.document_no,
+                    form_numbers
+                        .get(&document.id)
+                        .unwrap_or(&document.document_no),
                     format::date(document.document_date),
                     aging::waiting_days(document.document_date, today)
                 )
@@ -3160,7 +3195,7 @@ async fn statement_pdf(
         .map(|statement| StatementSection {
             currency: statement.currency.to_string(),
             opening: format::decimal(statement.opening_balance, 2),
-            lines: printed_rows(statement),
+            lines: printed_rows(statement, &form_numbers),
             total_debit: format::decimal(
                 statement.lines.iter().map(|l| l.debit).sum::<Decimal>(),
                 2,
@@ -3255,6 +3290,10 @@ mod tests {
     #[test]
     fn the_printed_statement_shows_each_document_on_its_own_date_with_number_and_waiting() {
         let opened = on(Month::November, 27);
+        // Faturanın ve eski faturanın matbu numarası bilinir; ötekilerin numarası değişmez.
+        let (invoice, old_invoice) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let form_numbers =
+            HashMap::from([(invoice, "228".to_owned()), (old_invoice, "218".to_owned())]);
         let statement = Statement {
             party_id: Uuid::nil(),
             party_name: "Klinik".to_owned(),
@@ -3265,6 +3304,7 @@ mod tests {
             lines: vec![
                 // Açılış gününden önce kesilmiş fatura: defterde açılış kalemlerinden öncedir.
                 StatementLine {
+                    source_id: invoice,
                     document_no: Some("KM-3".to_owned()),
                     document_date: Some(on(Month::November, 24)),
                     due_date: Some(on(Month::December, 24)),
@@ -3272,6 +3312,7 @@ mod tests {
                     ..line("sales_invoice", on(Month::November, 24), dec!(100), dec!(0))
                 },
                 StatementLine {
+                    source_id: old_invoice,
                     document_no: Some("KM-1".to_owned()),
                     document_date: Some(on(Month::October, 27)),
                     due_date: Some(on(Month::October, 27)),
@@ -3299,7 +3340,7 @@ mod tests {
             closing_balance: dec!(2085),
             history: Vec::new(),
         };
-        let rows = printed_rows(&statement);
+        let rows = printed_rows(&statement, &form_numbers);
         let seen: Vec<_> = rows
             .iter()
             .map(|r| {
@@ -3327,7 +3368,7 @@ mod tests {
                 (
                     "27.10.2026",
                     "Satış faturası",
-                    "KM-1",
+                    "218",
                     "27.10.2026",
                     "37 gün",
                     "1.990,00"
@@ -3335,7 +3376,7 @@ mod tests {
                 (
                     "24.11.2026",
                     "Satış faturası",
-                    "KM-3",
+                    "228",
                     "24.12.2026",
                     "9 gün",
                     "2.090,00"

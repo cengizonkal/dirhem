@@ -2616,6 +2616,9 @@ static DUES: Topic = Topic {
         "Ekstrenin PDF'i açıklama yazmaz. Her belgenin numarasını, vadesini ve bekleme gününü \
          yazar. Açılış kalemi eski faturanın tarihiyle görünür. Tablonun altındaki satır en eski \
          ödenmemiş belgeyi gösterir.",
+        "Ekstrenin ve hesap bildirisinin PDF'i satış faturasını matbu no ile gösterir. Müşterinin \
+         elindeki faturada bu numara yazar. Ekrandaki listeler Dirhem'in fatura numarasını \
+         gösterir.",
         "Liste boşsa, ödenmemiş fatura yoktur. \"Yalnızca vadesi gelen ve geçenler\" işaretliyken \
          liste boşsa, \"Süzgeci temizle\"ye basın. Liste vadesi ileride olan faturaları da \
          gösterir.",

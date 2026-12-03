@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use axum::http::StatusCode;
 use common::Client;
 use dirhem_api_types::{
@@ -1352,12 +1354,45 @@ async fn statement_lines_carry_the_document_number_the_due_date_and_the_waiting_
     assert_eq!(waiting("opening_item"), days(october));
     assert_eq!(found.closing_balance, dec!(2000));
 
-    let pdf = world
-        .admin
-        .get(&format!("/api/v1/parties/{}/statement.pdf", world.customer))
-        .await;
-    assert_eq!(pdf.status, StatusCode::OK);
-    assert!(pdf.body.starts_with(b"%PDF"));
+    // Müşteri faturayı matbu numarasıyla bilir; ekstrenin ve hesap bildirisinin PDF'i onu basar.
+    // Faturada kendi matbu numarası, açılış kaleminde aynı numaralı eski faturanınki. Eski
+    // fatura başka carininse kalemin numarası değişmez.
+    let numbers = async || {
+        let mut connection = db.acquire().await.unwrap();
+        dirhem_server::payments::form_numbers(&mut connection, world.customer)
+            .await
+            .unwrap()
+    };
+    assert_eq!(numbers().await, HashMap::from([(invoice, "1".to_owned())]));
+    sqlx::query(
+        "INSERT INTO legacy_invoices (id, legacy_no, form_no, customer_id, customer_name,
+                                      invoice_date, currency, gross_amount)
+         VALUES ($1, 'GEC-0217', 218, $2, 'X Tüp Bebek', $3, 'EUR', 2000)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(world.customer)
+    .bind(october)
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        numbers().await,
+        HashMap::from([(invoice, "1".to_owned()), (item, "218".to_owned())])
+    );
+    for path in ["statement.pdf", "open-statement.pdf"] {
+        let pdf = world
+            .admin
+            .get(&format!("/api/v1/parties/{}/{path}", world.customer))
+            .await;
+        assert_eq!(pdf.status, StatusCode::OK);
+        assert!(pdf.body.starts_with(b"%PDF"));
+    }
+    sqlx::query("UPDATE legacy_invoices SET customer_id = $1")
+        .bind(world.supplier)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(numbers().await, HashMap::from([(invoice, "1".to_owned())]));
 }
 
 /// Tedarikçiye geçiş günü (24.11, kur 50) üç açılış borcu: 510,40 TRY (aslında EUR), 300 TRY,

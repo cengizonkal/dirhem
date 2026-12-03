@@ -217,6 +217,11 @@ async fn open_statement_pdf(
 
     let party = party_card(&state.db, party_id).await?;
     let statement = build(&state.db, party_id, &party, query.currency).await?;
+    // Müşteri faturayı matbu numarasıyla bilir: çıktı program numarası yerine onu basar.
+    let form_numbers = {
+        let mut connection = state.db.acquire().await?;
+        payments::form_numbers(&mut connection, party_id).await?
+    };
     let company = settings::load(&state.db).await?.fields;
     let printed_at: String = sqlx::query_scalar(
         "SELECT to_char(now() AT TIME ZONE coalesce((SELECT timezone FROM company_settings), 'Europe/Nicosia'),
@@ -248,7 +253,10 @@ async fn open_statement_pdf(
                     .iter()
                     .map(|item| OpenStatementRow {
                         date: format::date(item.document_date),
-                        document: item.document_no.clone(),
+                        document: form_numbers
+                            .get(&item.document_id)
+                            .unwrap_or(&item.document_no)
+                            .clone(),
                         due: format::date(item.due_date),
                         amount: format::decimal(item.gross_amount, 2),
                         open: format::decimal(item.open_amount, 2),
