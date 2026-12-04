@@ -464,6 +464,7 @@ async fn expense(
                 vat_amount: None,
                 vat_deductible: true,
                 notes: None,
+                employee_id: None,
             },
         )
         .await;
@@ -627,9 +628,10 @@ async fn expenses_by_category_and_personnel_cost(db: PgPool) {
     );
     assert_eq!(total(&personnel, 1), Some(dec!(36000.00)));
     assert!(
-        personnel.notes.iter().any(
-            |n| n == "Personel maliyetine sayılan gider kategorileri: Sosyal sigorta primleri."
-        )
+        personnel.notes.iter().any(|n| n
+            == "Personel maliyetine sayılan gider kategorileri: İhtiyat sandığı primleri, Sosyal sigorta primleri."),
+        "{:#?}",
+        personnel.notes
     );
     let monthly = report(admin, "personnel-cost", &format!("{NOVEMBER}&by=month")).await;
     assert_eq!(

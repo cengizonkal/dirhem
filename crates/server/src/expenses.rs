@@ -252,6 +252,8 @@ struct ExpenseRow {
     payee_name: Option<String>,
     money_account_id: Option<Uuid>,
     money_account_name: Option<String>,
+    employee_id: Option<Uuid>,
+    employee_name: Option<String>,
     currency: String,
     net_amount: Decimal,
     vat_percent: Decimal,
@@ -270,7 +272,8 @@ macro_rules! expense_select {
     () => {
         "SELECT e.id, e.status, e.expense_date, e.category_id, c.name AS category_name,
                 e.description, e.document_no, e.payee_id, p.name AS payee_name, e.money_account_id,
-                m.name AS money_account_name, e.currency, e.net_amount, e.vat_percent, e.vat_amount,
+                m.name AS money_account_name, e.employee_id, w.name AS employee_name,
+                e.currency, e.net_amount, e.vat_percent, e.vat_amount,
                 e.vat_deductible, e.gross_amount, e.gross_try, e.gross_eur, e.notes, e.cancel_reason,
                 e.before_opening,
                 (SELECT count(*) FROM attachments a
@@ -278,7 +281,8 @@ macro_rules! expense_select {
            FROM expenses e
            JOIN expense_categories c ON c.id = e.category_id
            LEFT JOIN parties p ON p.id = e.payee_id
-           LEFT JOIN money_accounts m ON m.id = e.money_account_id"
+           LEFT JOIN money_accounts m ON m.id = e.money_account_id
+           LEFT JOIN parties w ON w.id = e.employee_id"
     };
 }
 
@@ -299,10 +303,12 @@ fn view(row: ExpenseRow) -> Result<Expense, ApiError> {
             vat_amount: Some(row.vat_amount),
             vat_deductible: row.vat_deductible,
             notes: row.notes,
+            employee_id: row.employee_id,
         },
         category_name: row.category_name,
         payee_name: row.payee_name,
         money_account_name: row.money_account_name,
+        employee_name: row.employee_name,
         gross_amount: row.gross_amount,
         gross_try: row.gross_try,
         gross_eur: row.gross_eur,
@@ -336,6 +342,10 @@ struct ListQuery {
     from: Option<String>,
     to: Option<String>,
     category_id: Option<Uuid>,
+    /// Yalnız personel maliyetine sayılan kategorilerin (primler) fişleri.
+    personnel_cost: Option<bool>,
+    /// Yalnız bu personele bağlı fişler (personelin sayfasındaki "Primler").
+    employee_id: Option<Uuid>,
 }
 
 async fn list(
@@ -351,11 +361,15 @@ async fn list(
         " WHERE ($1::date IS NULL OR e.expense_date >= $1)
             AND ($2::date IS NULL OR e.expense_date <= $2)
             AND ($3::uuid IS NULL OR e.category_id = $3)
+            AND ($4::bool IS NULL OR c.personnel_cost = $4)
+            AND ($5::uuid IS NULL OR e.employee_id = $5)
           ORDER BY e.expense_date DESC, e.created_at DESC LIMIT 500"
     ))
     .bind(from)
     .bind(to)
     .bind(query.category_id)
+    .bind(query.personnel_cost)
+    .bind(query.employee_id)
     .fetch_all(&state.db)
     .await?;
     rows.into_iter()
@@ -454,17 +468,36 @@ pub async fn create(
     if let Some(existing) = load(tx, id).await? {
         return Ok((false, existing));
     }
-    let category: Option<(String, Uuid, bool)> =
-        sqlx::query_as("SELECT name, account_id, is_active FROM expense_categories WHERE id = $1")
-            .bind(input.category_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some((category_name, expense_account, true)) = category else {
+    let category: Option<(String, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT name, account_id, is_active, personnel_cost FROM expense_categories WHERE id = $1",
+    )
+    .bind(input.category_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((category_name, expense_account, true, personnel_cost)) = category else {
         return Err(ApiError::field(
             "category_id",
             "Etkin bir gider kategorisi seçin.",
         ));
     };
+    // Personel yalnız prim fişine (personel maliyetine sayılan kategori) bağlanır.
+    if let Some(employee) = input.employee_id {
+        let known: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM parties WHERE id = $1 AND is_employee)",
+        )
+        .bind(employee)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            return Err(ApiError::field("employee_id", "Personel bulunamadı."));
+        }
+        if !personnel_cost {
+            return Err(ApiError::field(
+                "employee_id",
+                "Personel yalnız prim fişinde seçilir. Kategoriyi değiştirin ya da personeli boş bırakın.",
+            ));
+        }
+    }
     let paid_with = match (input.payee_id, input.money_account_id) {
         (Some(payee), _) => {
             let ok: bool = sqlx::query_scalar(
@@ -527,9 +560,9 @@ pub async fn create(
                                payee_id, money_account_id, currency, net_amount, vat_percent,
                                vat_amount, gross_amount, rate_try, eur_rate_try, gross_try, gross_eur,
                                vat_deductible, notes, created_by, recurring_expense_id,
-                               recurring_period)
+                               recurring_period, employee_id)
          VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, $20, $21)",
+                 $17, $18, $19, $20, $21, $22)",
     )
     .bind(id)
     .bind(input.expense_date)
@@ -552,6 +585,7 @@ pub async fn create(
     .bind(user.id)
     .bind(recurring.map(|r| r.template_id))
     .bind(recurring.map(|r| r.period))
+    .bind(input.employee_id)
     .execute(&mut *tx)
     .await?;
     let description = format!(

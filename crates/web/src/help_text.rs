@@ -172,6 +172,8 @@ pub static GENERAL: Topic = Topic {
          okunur kalır.",
         "Taslak belgeyi değiştirebilir ve silebilirsiniz. Kesinleşen belgeyi değiştiremezsiniz. \
          Kesinleşen belge yanlışsa, belgeyi iptal edin. Sonra doğrusunu yeniden kesin.",
+        "\"İşlemler\": Sayfanın sağ üstündeki menüdür. Sayfada birden çok işlem varsa, işlemler bu \
+         menüdedir. Tek işlem varsa, menü yerine o işlemin düğmesi görünür.",
         "Silen ya da geri alınamayan bir işi yapan düğme önce bir pencerede onay ister. \
          \"Vazgeç\" düğmesi ve Esc tuşu hiçbir şeyi değiştirmez.",
         "Ay sonu kilidi bir dönemi kilitler. Kilitli döneme kayıt ekleyemezsiniz. O dönemin \
@@ -394,6 +396,11 @@ static EXPENSES: Topic = Topic {
              seçemezsiniz. Dirhem pasif şablonu hatırlatmaz.",
         ),
         (
+            "Primler (personel maliyeti)",
+            "\"Kategori\" kutusundaki bu seçenek bütün prim kategorilerinin fişlerini gösterir. \
+             Prim kategorisi, \"Personel maliyetine sayılır\" işareti olan kategoridir.",
+        ),
+        (
             "Süzgeci temizle",
             "Tarih ve kategori süzgecini kaldırır. Bütün fişler görünür.",
         ),
@@ -404,7 +411,7 @@ static EXPENSES: Topic = Topic {
     ],
     notes: &[
         "Liste bu ayın fişleriyle açılır. Bu ayda fiş yoksa, liste bütün fişleri gösterir.",
-        "Kesinleşen fişi değiştiremezsiniz. Fiş yanlışsa, fişin sayfasında \"İptal et\"e basın. \
+        "Kesinleşen fişi değiştiremezsiniz. Fiş yanlışsa, fişin sayfasında \"İşlemler\" menüsünden \"İptal et\"i seçin. \
          Açılan bölüme iptalin nedenini yazın. Sonra doğru fişi yeniden kesin.",
         "Sayfa ilk açılışta bu ayın fişlerini gösterir. Önceki aylar için \"Başlangıç\" tarihini \
          değiştirin. Alttaki toplam iptal edilen fişleri saymaz.",
@@ -416,6 +423,9 @@ static EXPENSES: Topic = Topic {
          gelir.",
         "Demirbaş alımını da bu sayfada, \"Demirbaş alımı\" kategorisiyle kaydedin. Demirbaşın \
          kartını sonra \"Demirbaşlar\" sayfasında açın.",
+        "Sigorta ve ihtiyat sandığı primlerini de bu sayfada kaydedin. Kategori \"Sosyal sigorta \
+         primleri\" ya da \"İhtiyat sandığı primleri\"dir. \"Personel\" sayfasındaki prim \
+         düğmeleri aynı fişi açar.",
         "Bir şablondan her dönem için yalnız bir fiş kesebilirsiniz. O dönemin fişi iptal \
          edilirse, fişi yeniden kesebilirsiniz.",
         "Şablon eklemek ve değiştirmek için rolünüzde \"Kart ekleme ve değiştirme\" izni gerekir.",
@@ -438,6 +448,7 @@ static EXPENSE_NEW: Topic = Topic {
     steps: &[
         "Tarihi yazın.",
         "Kategoriyi seçin. KDV oranı kategoriden gelir.",
+        "Kategori bir prim kategorisiyse, \"Personel\" kutusundan primin personelini seçin.",
         "Açıklamayı yazın. Örnek: \"Kasım kirası\".",
         "Ödemeyi seçin. Seçenekler \"Peşin (kasa/banka)\" ve \"Veresiye (tedarikçiye borç)\" \
          ödemesidir.",
@@ -478,13 +489,26 @@ static EXPENSE_NEW: Topic = Topic {
             "Faturanın ya da fişin üstündeki numaradır. Bu alan isteğe bağlıdır.",
         ),
         (
+            "Personel",
+            "Primin kimin için olduğunu gösterir. Fiş o personelin sayfasındaki \"Primler\" \
+             listesinde de görünür. Kutu yalnız prim kategorisinde çıkar ve isteğe bağlıdır.",
+        ),
+        (
+            "Yeni prim fişi",
+            "\"Personel\" sayfasındaki prim düğmesi masraf fişini bu adla açar. Kategori seçili \
+             gelir. Para birimi TL ile başlar.",
+        ),
+        (
             "Vazgeç",
             "Fişi kesmeden listeye döner. Yazdıklarınız silinir.",
         ),
     ],
     notes: &[
-        "Kesilen fişte bir alan yanlışsa, fişin sayfasında \"Düzelt\"e basın. Dirhem eski fişi \
-         iptal eder ve düzeltilmiş fişi keser.",
+        "Kesilen fişte bir alan yanlışsa, fişin sayfasında \"İşlemler\" menüsünden \"Düzelt\"i \
+         seçin. Dirhem eski fişi iptal eder ve düzeltilmiş fişi keser.",
+        "Prim kategorisi, \"Personel maliyetine sayılır\" işareti olan kategoridir. Birkaç kişinin \
+         primi tek fişteyse, \"Personel\" kutusunu boş bırakın.",
+        "\"Personel\" kutusunu yalnız \"Personel ve maaş\" izni olan kullanıcılar görür.",
         "Ödenen hesabın para birimi giderin para birimiyle aynı olmalıdır. Para birimini \
          değiştirirseniz, hesabı yeniden seçin.",
         "Yalnız aktif kategorileri seçebilirsiniz.",
@@ -510,10 +534,12 @@ static EXPENSE: Topic = Topic {
         "Faturanın ya da fişin fotoğrafını eklemek için \"Fotoğraf ya da PDF ekle\"ye basın. \
          Telefonda kamera da açılır. Dosya en çok 15 MB olabilir.",
         "Ekli bir belgeyi açmak için belgenin adına basın.",
-        "Fişte bir alan yanlışsa, \"Düzelt\"e basın. Form fişin değerleriyle açılır.",
+        "Fişte bir alan yanlışsa, \"İşlemler\" menüsünden \"Düzelt\"i seçin. Form fişin değerleriyle \
+         açılır.",
         "Yanlış alanı düzeltin. Örnek: tarih, tutar ya da kategori.",
         "\"Düzeltilmiş fişi kes\"e basın. Dirhem eski fişi iptal eder ve yerine yenisini keser.",
-        "Gider hiç olmadıysa, \"İptal et\"e basın. Başlığın altında bir bölüm açılır.",
+        "Gider hiç olmadıysa, \"İşlemler\" menüsünden \"İptal et\"i seçin. Başlığın altında bir bölüm \
+         açılır.",
         "Bölüme iptalin nedenini yazın.",
         "\"Fişi iptal et\"e basın.",
     ],
@@ -543,28 +569,29 @@ static EXPENSE: Topic = Topic {
          kaydı ters kayıtla geri alır. Fiş veresiyeyse, tedarikçiye yazılan borç düşer.",
         "Kesinleşmiş fiş yerinde değişmez. \"Düzelt\" eski fişi iptal eder ve yenisini keser.",
         "Düzeltme ve iptal için rolünüzde \"Fatura iptali\" izni gerekir. İzniniz yoksa, \
-         \"Düzelt\" ve \"İptal et\" düğmeleri görünmez.",
+         \"Düzelt\" ve \"İptal et\" işlemleri görünmez.",
         "Kilitli dönemin fişini düzeltemez ve iptal edemezsiniz.",
-        "Geçiş öncesinden gelen masrafta \"Düzelt\" düğmesi yoktur.",
+        "Geçiş öncesinden gelen masrafta \"Düzelt\" işlemi yoktur.",
     ],
     related: &[("Giderler", "/giderler"), ("Demirbaşlar", "/demirbaslar")],
 };
 
 static PAYROLL: Topic = Topic {
     title: "Personel",
-    about: "Bu sayfa personel kartlarını, her ay yazılan maaşları ve maaş ödemelerini gösterir. \
-            Ödenmemiş maaş, personelin kartında \"Ödenecek\" diye yazar.",
+    about: "Bu sayfa personel kartlarını, her ay yazılan maaşları, maaş ödemelerini ve girilen \
+            primleri gösterir. Ödenmemiş maaş, personelin kartında \"Ödenecek\" diye yazar.",
     steps: &[
-        "Yeni personel için \"Yeni personel\"e basın.",
+        "Yeni personel için \"İşlemler\" menüsünden \"Yeni personel\"i seçin.",
         "Kartın sayfasında ad soyadı, görevi ve net maaşı yazın.",
-        "Her ay \"Ayın maaşlarını yaz\"a basın. Düğmelerin altında bir bölüm açılır.",
+        "Her ay \"İşlemler\" menüsünden \"Ayın maaşlarını yaz\"ı seçin. Başlığın altında bir bölüm \
+         açılır.",
         "Bölümde dönemi seçin.",
         "O ay maaş alacak personeli işaretleyin.",
         "Gerekiyorsa, net maaşı düzeltin ya da bir ek tutar yazın. Ek tutar prim ya da mesai \
          olabilir.",
         "\"Maaşları yaz\"a basın. Bir satırda sorun varsa, nedeni o satırın altında yazar.",
-        "Maaşı ödediğinizde, personelin kartındaki \"Öde\"ye basın. Üstteki \"Maaş öde\" düğmesi \
-         de aynı bölümü açar.",
+        "Maaşı ödediğinizde, personelin kartındaki \"Öde\"ye basın. \"İşlemler\" menüsündeki \
+         \"Maaş öde\" de aynı bölümü açar.",
         "Açılan bölümde ödenen hesabı seçin.",
         "Ödenen tutarı yazın.",
         "\"Öde\"ye basın. Dirhem ödemeyi kaydeder.",
@@ -572,8 +599,29 @@ static PAYROLL: Topic = Topic {
          simgesine basın. Kart bilgilerini de bu sayfada değiştirebilirsiniz.",
         "Yanlış yazılan bir maaşı ya da ödemeyi geri almak için alttaki listede satırın \"İptal \
          et\" düğmesine basın. Dirhem iptalin nedenini satırın altında sorar.",
+        "Sigorta primi için \"İşlemler\" menüsünden \"Sosyal sigorta primi gir\"i seçin. Prim fişinin \
+         sayfası açılır.",
+        "İhtiyat sandığı primi için \"İşlemler\" menüsünden \"İhtiyat sandığı primi gir\"i \
+         seçin.",
+        "Prim fişinde tutarı yazın. Sonra \"Fişi kes\"e basın.",
+        "Kaydedilen primlere sayfanın altındaki \"Girilen primler\" listesinde bakın.",
     ],
     terms: &[
+        (
+            "Sosyal sigorta primi gir / İhtiyat sandığı primi gir",
+            "Primi masraf fişiyle kaydedersiniz. Bu işlem fişi kendi kategorisi seçili açar. Fişte \
+             \"Personel\" kutusundan primin personelini seçin. Aynı işlemler personelin kendi \
+             sayfasında da vardır.",
+        ),
+        (
+            "Girilen primler",
+            "Prim fişlerinin listesidir. En yeni fiş üsttedir. Fişi açmak için satırdaki \
+             kategori adına basın.",
+        ),
+        (
+            "Tümü Giderler'de",
+            "\"Giderler\" sayfasını açar. Liste yalnız prim fişlerini gösterir.",
+        ),
         (
             "Ayın maaşlarını yaz",
             "Dirhem o ayın maaşını personele borç yazar. Kasadan para çıkmaz. Muhasebede bu işin \
@@ -603,25 +651,44 @@ static PAYROLL: Topic = Topic {
         "Bir kişinin bir ayın maaşını yalnız bir kez yazabilirsiniz. Düzeltmek için önce yazılan \
          maaşı iptal edin.",
         "Ödenecek tutardan fazlasını ödeyemezsiniz. Maaş avansı yoktur.",
-        "Listeler son 40 yazılan maaşı ve ödemeyi gösterir. Eskileri personelin ekstresindedir.",
+        "Listeler son 40 yazılan maaşı, ödemeyi ve prim fişini gösterir. Eski maaşlar ve \
+         ödemeler personelin ekstresindedir.",
         "\"Geçiş öncesi\" yazan maaş eski programdan gelir. Bu maaş ödendi. Personelin \
          bakiyesine ve ekstresine girmez.",
+        "Prim fişini fişin kendi sayfasında düzeltir ya da iptal edersiniz.",
+        "Prim kategorisi, \"Personel maliyetine sayılır\" işareti olan gider kategorisidir. \
+         Kategorileri \"Giderler\" sayfasında düzenlersiniz.",
+        "Maaşların ve primlerin toplamı \"Raporlar\" sayfasındaki \"Personel maliyeti\" \
+         raporundadır.",
         "Bu sayfayı yalnız \"Personel ve maaş\" izni olan kullanıcılar görür.",
     ],
-    related: &[("Kasa ve banka", "/kasa-banka"), ("Raporlar", "/raporlar")],
+    related: &[
+        ("Giderler", "/giderler"),
+        ("Kasa ve banka", "/kasa-banka"),
+        ("Raporlar", "/raporlar"),
+    ],
 };
 
 static EMPLOYEE: Topic = Topic {
     title: "Personel kartı",
-    about: "Bu sayfa bir personeli gösterir: ödenecek maaşı, ekstresi ve kart bilgileri. Ekstre \
-            yazılan maaşları ve ödemeleri listeler. Yeni personeli de bu formla açarsınız.",
+    about: "Bu sayfa bir personeli gösterir: ödenecek maaşı, ekstresi, primleri ve kart bilgileri. \
+            Ekstre yazılan maaşları ve ödemeleri listeler. Yeni personeli de bu formla açarsınız.",
     steps: &[
         "Yeni personel için ad soyadı ve net maaşı yazın.",
         "\"Kaydet\"e basın.",
         "Var olan personelde net maaşa ve ödenecek tutara sayfanın üstünde bakın.",
-        "Ödenecek maaş varsa, \"Maaş öde\"ye basın. Ödeme bölümü hemen altında açılır.",
+        "Bu personelin ayın maaşını yazmak için \"İşlemler\" menüsünden \"Ayın maaşını yaz\"ı \
+         seçin.",
+        "Maaşı ödemek için \"İşlemler\" menüsünden \"Maaş öde\"yi seçin. Ödeme bölümü özetin altında \
+         açılır.",
         "Yazılan maaşlara, ödemelere ve her satırdan sonra kalan bakiyeye \"Ekstre\" bölümünde \
          bakın.",
+        "Bu personelin sigorta primi için \"İşlemler\" menüsünden \"Sosyal sigorta primi gir\"i \
+         seçin. Prim fişi bu personel seçili açılır.",
+        "Bu personelin ihtiyat sandığı primi için \"İşlemler\" menüsünden \"İhtiyat sandığı primi \
+         gir\"i seçin.",
+        "Prim fişinde tutarı yazın. Sonra \"Fişi kes\"e basın.",
+        "Bu personelin primlerine \"Primler\" bölümünde bakın.",
         "Kart bilgilerini \"Kart bilgileri\" bölümünde değiştirin.",
         "\"Kaydet\"e basın.",
     ],
@@ -633,6 +700,16 @@ static EMPLOYEE: Topic = Topic {
         ),
         ("Ödenecek", "Yazılan ama henüz ödenmeyen maaştır."),
         (
+            "Ayın maaşını yaz",
+            "Dirhem o ayın maaşını bu personele borç yazar. Kasadan para çıkmaz. Bu işlem ayrılan \
+             personelde görünmez.",
+        ),
+        (
+            "Maaş öde",
+            "Ödeme bölümünü açar. Ödenecek maaş yoksa, bölüm bunu yazar. O durumda önce ayın \
+             maaşını yazın.",
+        ),
+        (
             "Fazla ödenen",
             "Ekstrede bakiye eksiye düşmüştür. Maaş, ayın son günü yazılan maaştan önce \
              ödenmiştir. O ayın maaş satırı bakiyeyi kapatır.",
@@ -642,17 +719,36 @@ static EMPLOYEE: Topic = Topic {
             "İşareti kaldırılan personel ayrılmış sayılır. \"Ayın maaşlarını yaz\" bölümünde \
              görünmez. Kalan alacağını ödeyebilirsiniz.",
         ),
+        (
+            "Sosyal sigorta primi gir / İhtiyat sandığı primi gir",
+            "Primi masraf fişiyle kaydedersiniz. Bu işlem fişi kendi kategorisi ve bu personel \
+             seçili açar.",
+        ),
+        (
+            "Primler",
+            "Bu personele bağlı prim fişlerinin listesidir. En yeni fiş üsttedir. Fişi açmak için \
+             satırdaki kategori adına basın.",
+        ),
         ("Geçmiş", "Kartı kimin, ne zaman değiştirdiğini gösterir."),
     ],
     notes: &[
         "Personel kartını silemezsiniz. Personel ayrılınca, kartındaki \"Aktif\" işaretini \
          kaldırın.",
-        "Ayın maaşını ve iptalleri Personel sayfasında yazarsınız.",
+        "Prim fişini fişin kendi sayfasında düzeltir ya da iptal edersiniz. Primler ekstreye ve \
+         ödenecek tutara girmez.",
+        "Personeli seçilmeyen prim fişi bu sayfada görünmez. O fiş \"Personel\" sayfasındaki \
+         \"Girilen primler\" listesindedir.",
+        "Ödenecek tutardan fazlasını ödeyemezsiniz. Maaş avansı yoktur.",
+        "Yazılan maaşı ve ödemeyi \"Personel\" sayfasındaki listelerde iptal edersiniz.",
         "Görev, kimlik no, telefon, işe giriş ve IBAN isteğe bağlıdır.",
         "IBAN'ı boşluklu yazabilirsiniz. IBAN geçersizse, alanın altında bir uyarı çıkar.",
         "Bu sayfayı yalnız \"Personel ve maaş\" izni olan kullanıcılar görür.",
     ],
-    related: &[("Personel", "/personel"), ("Kasa ve banka", "/kasa-banka")],
+    related: &[
+        ("Personel", "/personel"),
+        ("Giderler", "/giderler"),
+        ("Kasa ve banka", "/kasa-banka"),
+    ],
 };
 
 static FIXED_ASSETS: Topic = Topic {
@@ -1158,8 +1254,8 @@ static SALES_INVOICE: Topic = Topic {
         "Numara doğruysa, \"Yazıcıdaki boş formun numarası bu\" kutusunu işaretleyin.",
         "Faturada KDV'siz kalem varsa, \"KDV'siz satışı onaylıyorum\" kutusunu işaretleyin.",
         "\"Faturayı kes\" düğmesine basın. Fatura numara alır ve mal stoktan düşer.",
-        "Faturayı matbu forma basmak için \"Yazdır (PDF)\" düğmesine basın.",
-        "Müşteri ödeyince, kesilen faturada \"Tahsilat gir\" düğmesine basın. Tahsilat sayfası \
+        "Faturayı matbu forma basmak için \"İşlemler\" menüsünden \"Yazdır (PDF)\"yi seçin.",
+        "Müşteri ödeyince, kesilen faturada \"İşlemler\" menüsünden \"Tahsilat gir\"i seçin. Tahsilat sayfası \
          müşteri ve fatura seçili olarak açılır.",
     ],
     terms: &[
@@ -1606,9 +1702,10 @@ static PICKING: Topic = Topic {
         "Malı satırda yazan partiden alın. Satırda partinin SKT'si ve varsa lot no yazar, \
          örneğin \"lot 123\".",
         "Aldığınız satırın kutusunu işaretleyin. İşaret yalnız toplarken yardım eder.",
-        "Kâğıtla çalışacaksanız, \"Yazdır\" düğmesine basın. Kâğıdın altında hazırlayan, teslim \
-         eden ve teslim alan için imza yeri vardır.",
-        "Mal teslim edilince, \"Teslim edildi\" düğmesine basın. Bir onay penceresi açılır.",
+        "Kâğıtla çalışacaksanız, \"İşlemler\" menüsünden \"Yazdır\"ı seçin. Kâğıdın altında hazırlayan, \
+         teslim eden ve teslim alan için imza yeri vardır.",
+        "Mal teslim edilince, \"İşlemler\" menüsünden \"Teslim edildi\"yi seçin. Bir onay penceresi \
+         açılır.",
         "Penceredeki \"Teslim edildi olarak işaretle\" düğmesine basın.",
     ],
     terms: &[
@@ -2050,8 +2147,8 @@ static PRODUCTS: Topic = Topic {
     steps: &[
         "Bir ürünü bulmak için adını, markasını ya da stok kodunu kutuya yazın.",
         "Ürünün stoğunu ve partilerini görmek için adına basın.",
-        "Mal geldiyse, \"Alış faturası gir\"e basın. Yeni alış faturası açılır.",
-        "Ürünün kartı yoksa, önce \"Yeni ürün\"e basın. Kart formu açılır.",
+        "Mal geldiyse, \"İşlemler\" menüsünden \"Alış faturası gir\"i seçin. Yeni alış faturası açılır.",
+        "Ürünün kartı yoksa, önce \"İşlemler\" menüsünden \"Yeni ürün\"ü seçin. Kart formu açılır.",
         "Kartı kaydettikten sonra ürünü alış faturasına ekleyin.",
         "Kartı değiştirmek için sağdaki kaleme basın.",
     ],
@@ -2431,8 +2528,8 @@ static PRODUCTION_ENTRY: Topic = Topic {
          açılır.",
         "Bu bölümde iptalin nedenini yazın.",
         "\"Üretimi iptal et\"e basın.",
-        "Giriş taslaksa, partiyi stoğa almak için \"Kesinleştir\"e basın.",
-        "Taslağı silmek için \"Taslağı sil\"e basın.",
+        "Giriş taslaksa, partiyi stoğa almak için \"İşlemler\" menüsünden \"Kesinleştir\"i seçin.",
+        "Taslağı silmek için \"İşlemler\" menüsünden \"Taslağı sil\"i seçin.",
     ],
     terms: &[
         (

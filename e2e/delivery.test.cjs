@@ -4,7 +4,7 @@
 // sayfalar telefonda da kullanılır.
 // Veri: e2e/seed.sql, e2e/delivery.seed.sql (bir partinin lot no'su) ve betiğin API ile açtığı
 // kayıtlar (kasa, çalışan, iki fatura).
-const { chromium, exe, BASE, out } = require('./lib.cjs');
+const { chromium, exe, BASE, out, action, hasAction, actionNames } = require('./lib.cjs');
 
 const DAY = 86400000;
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -109,6 +109,16 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
     await emp.getByRole('link', { name: 'Hazırlık listesi' }).tap();
     await emp.waitForURL(`**/hazirlik/${ids.second.id}`);
     await emp.getByRole('heading', { name: 'Hazırlık listesi' }).waitFor();
+    // Sağ üstte iki işlem var: "İşlemler" menüsündedir. "Teslim edildi" önce onay ister; "Vazgeç"
+    // faturayı işaretlemez.
+    const pickingActions = (await actionNames(emp)).join(' | ');
+    if (pickingActions !== 'Yazdır | Teslim edildi') throw new Error('hazırlık işlemleri: ' + pickingActions);
+    await (await action(emp, 'Teslim edildi')).tap();
+    const sure = emp.getByRole('alertdialog', { name: 'Onay' });
+    await sure.getByText(`${ids.second.no} numaralı fatura`, { exact: false }).waitFor();
+    await sure.getByRole('button', { name: 'Vazgeç' }).tap();
+    await sure.waitFor({ state: 'detached' });
+    if ((await actionNames(emp)).join(' | ') !== 'Yazdır | Teslim edildi') throw new Error('vazgeçince fatura işaretlendi');
     const skt = d => { const [y, m, dd] = daysFromToday(d).split('-'); return `SKT ${dd}.${m}.${y}`; };
     await emp.getByText(skt(40)).waitFor();
     await emp.getByText(skt(400)).waitFor();
@@ -288,7 +298,7 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
     // Faturanın sayfasında da ödendi yazar, tahsilat düğmesi yoktur.
     await page.goto(`${BASE}/satis/${id}`);
     await page.getByRole('heading').getByText('ödendi', { exact: true }).waitFor();
-    if (await page.getByRole('link', { name: 'Tahsilat gir' }).count()) throw new Error('fatura sayfasında "Tahsilat gir" var');
+    if (await hasAction(page, 'Tahsilat gir')) throw new Error('fatura sayfasında "Tahsilat gir" var');
   });
 
   // Hazırlık listesinin kâğıt hali: bilgisayardan yazdırılır; menü ve üst çubuk basılmaz.

@@ -663,6 +663,7 @@ async fn costs_in_group_7_reach_the_income_statement_at_year_end(db: PgPool) {
                 vat_amount: None,
                 vat_deductible: true,
                 notes: None,
+                employee_id: None,
             },
         )
         .await);

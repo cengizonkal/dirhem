@@ -31,8 +31,8 @@ use crate::history::CardHistory;
 use crate::sales_list::{payment_badge, status_badge};
 use crate::ui::{
     ACTION_BAR, Badge, Confirm, ConfirmButton, DANGER_BUTTON, ErrorAlert, Field, INPUT,
-    PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone, Unsaved, UnsavedGuard,
-    can, sized_input,
+    PRIMARY_BUTTON, PageAction, PageActions, Panel, SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone,
+    Unsaved, UnsavedGuard, can, sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -2315,7 +2315,7 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
         .filter(|open| *open > Decimal::ZERO)
         .map(|_| format!("/tahsilat/yeni?cari={}&fatura={id}", invoice.customer_id));
 
-    let reissue = move |_| {
+    let reissue = Callback::new(move |()| {
         let new_id = Uuid::now_v7();
         let navigate = navigate.clone();
         spawn_local(async move {
@@ -2327,6 +2327,31 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
                 Err(error) => problem.set(Some(error.message())),
             }
         });
+    });
+    // Sağ üstteki işlemler. Kesilen fatura: yazdırma, tahsilat (açık tutar varsa), iptal (izin
+    // varsa). İptal edilen fatura: düzelterek yeniden kesme.
+    let start_cancel = Callback::new(move |()| cancelling.set(true));
+    let actions = {
+        let collect_href = collect_href.clone();
+        Signal::derive(move || {
+            let mut list = Vec::new();
+            if status == DocumentStatus::Posted {
+                list.push(PageAction::external(
+                    "Yazdır (PDF)",
+                    format!("/api/v1/sales-invoices/{id}/pdf"),
+                ));
+            }
+            if let Some(href) = collect_href.clone() {
+                list.push(PageAction::link("Tahsilat gir", href));
+            }
+            if status == DocumentStatus::Posted && can_cancel.get() {
+                list.push(PageAction::run("İptal et", start_cancel).danger());
+            }
+            if status == DocumentStatus::Cancelled {
+                list.push(PageAction::run("Düzelterek yeniden kes", reissue));
+            }
+            list
+        })
     };
 
     // KDV oranlara göre (kalemlerden).
@@ -2351,36 +2376,10 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             </h1>
             <div class="flex flex-wrap items-center gap-3">
                 <A href="/satis" attr:class="text-sm text-sky-800 hover:underline">"← Satış faturaları"</A>
-                <Show when=move || status == DocumentStatus::Posted>
-                    <a
-                        href=format!("/api/v1/sales-invoices/{id}/pdf")
-                        target="_blank"
-                        rel="noopener"
-                        class=PRIMARY_BUTTON
-                    >
-                        "Yazdır (PDF)"
-                    </a>
-                </Show>
-                {collect_href.clone().map(|href| view! {
-                    <A href attr:class=SECONDARY_BUTTON>"Tahsilat gir"</A>
-                })}
-                <Show when=move || status == DocumentStatus::Posted && can_cancel.get()>
-                    <button
-                        type="button"
-                        class="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-                        on:click=move |_| cancelling.set(true)
-                    >
-                        "İptal et"
-                    </button>
-                </Show>
-                <Show when=move || status == DocumentStatus::Cancelled>
-                    <button type="button" class=PRIMARY_BUTTON on:click=reissue.clone()>
-                        "Düzelterek yeniden kes"
-                    </button>
-                </Show>
+                <PageActions actions />
             </div>
         </div>
-        // İptal bölümü sayfanın içinde, düğmenin altında açılır.
+        // İptal bölümü sayfanın içinde, başlığın altında açılır.
         <Show when=move || cancelling.get()>
             <CancelPanel
                 id

@@ -150,6 +150,7 @@ async fn add_expenses(world: &OneMonth) {
             vat_amount: None,
             vat_deductible: true,
             notes: None,
+            employee_id: None,
         },
         ExpenseInput {
             expense_date: day(21),
@@ -164,6 +165,7 @@ async fn add_expenses(world: &OneMonth) {
             vat_amount: None,
             vat_deductible: false,
             notes: None,
+            employee_id: None,
         },
     ] {
         let reply = world

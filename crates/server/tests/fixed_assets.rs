@@ -105,6 +105,7 @@ fn expense(world: &World, category: Uuid, net: Decimal) -> ExpenseInput {
         vat_amount: None,
         vat_deductible: true,
         notes: None,
+        employee_id: None,
     }
 }
 

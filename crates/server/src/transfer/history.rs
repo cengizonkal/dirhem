@@ -699,9 +699,10 @@ impl Apply<'_> {
         .fetch_one(&mut *tx)
         .await?;
         let id = Uuid::now_v7();
+        // Personel maliyeti kategorisi primdir: KDV'sizdir, oranı %0 açılır.
         sqlx::query(
-            "INSERT INTO expense_categories (id, name, account_id, personnel_cost)
-             VALUES ($1, $2, $3, $4)",
+            "INSERT INTO expense_categories (id, name, account_id, personnel_cost, vat_percent)
+             VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN 0 END)",
         )
         .bind(id)
         .bind(name.trim())
@@ -777,6 +778,14 @@ impl Apply<'_> {
         .post()
         .map_err(internal)?;
         let amounts = entry.lines()[0].amounts();
+        // Primin personeli (`expenses.employee_id`): fiş personelin sayfasında da görünür.
+        let employee = match expense.kind {
+            ExpenseKind::SocialSecurity | ExpenseKind::Provident => expense
+                .employee
+                .as_deref()
+                .and_then(|text| self.employee(text)),
+            ExpenseKind::Expense | ExpenseKind::Salary => None,
+        };
         let mut notes = NOTE.to_owned();
         if let Some(vat) = expense.vat.filter(|vat| !vat.0.is_zero()) {
             notes.push_str(&format!(
@@ -790,9 +799,9 @@ impl Apply<'_> {
             "INSERT INTO expenses (id, status, expense_date, category_id, description, document_no,
                                    currency, net_amount, vat_percent, vat_amount, gross_amount,
                                    rate_try, eur_rate_try, gross_try, gross_eur, vat_deductible,
-                                   notes, created_by, before_opening)
+                                   notes, created_by, before_opening, employee_id)
              VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, 0, 0, $7, $8, $9, $10, $11, true, $12,
-                     $13, true)",
+                     $13, true, $14)",
         )
         .bind(id)
         .bind(expense.date)
@@ -807,6 +816,7 @@ impl Apply<'_> {
         .bind(amounts.eur_amount.amount())
         .bind(&notes)
         .bind(self.user.id)
+        .bind(employee)
         .execute(&mut *tx)
         .await?;
         ledger::write(

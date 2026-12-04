@@ -71,6 +71,9 @@ pub struct ExpenseInput {
     pub vat_deductible: bool,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Prim fişinin personeli (isteğe bağlı): fiş personelin sayfasında da görünür.
+    #[serde(default)]
+    pub employee_id: Option<Uuid>,
 }
 
 fn yes() -> bool {
@@ -86,6 +89,8 @@ pub struct Expense {
     pub category_name: String,
     pub payee_name: Option<String>,
     pub money_account_name: Option<String>,
+    #[serde(default)]
+    pub employee_name: Option<String>,
     pub gross_amount: Decimal,
     pub gross_try: Decimal,
     pub gross_eur: Decimal,

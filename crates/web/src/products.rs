@@ -25,7 +25,7 @@ use crate::buying_ui::{expiry_thresholds, expiry_warning, fix_summary, lot_title
 use crate::history::CardHistory;
 use crate::ui::{
     ActionIcon, Badge, CARD_LINK, EmptyState, ErrorAlert, Field, INPUT, IconLink, LEAD, LoadError,
-    NOTE_BOX, PRIMARY_BUTTON, SECONDARY_BUTTON, Toasts, can,
+    NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
 };
 
 /// Sunucunun tek seferde döndürdüğü en çok kayıt.
@@ -66,7 +66,6 @@ const LINK: &str = "text-sky-800 hover:underline";
 #[component]
 pub fn Products() -> impl IntoView {
     let can_edit = can(Permission::CardWrite);
-    let navigate = use_navigate();
 
     let start = FILTER.with(|f| f.borrow().clone());
     let search = RwSignal::new(start.search);
@@ -97,25 +96,19 @@ pub fn Products() -> impl IntoView {
         })
     });
 
+    // Sağ üstteki işlemler. Mal stoğa alış faturasıyla girer: kısa yol yeni alış faturasını açar.
+    let actions = Signal::derive(move || {
+        let mut list = vec![PageAction::link("Alış faturası gir", "/alis/yeni")];
+        if can_edit.get() {
+            list.push(PageAction::link("Yeni ürün", "/urunler/yeni"));
+        }
+        list
+    });
+
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Ürünler"</h1>
-            <div class="flex flex-wrap gap-2">
-                // Mal stoğa alış faturasıyla girer; kısa yol yeni alış faturasını açar.
-                <A href="/alis/yeni" attr:class=SECONDARY_BUTTON>"Alış faturası gir"</A>
-                <Show when=move || can_edit.get()>
-                    <button
-                        type="button"
-                        class=PRIMARY_BUTTON
-                        on:click={
-                            let navigate = navigate.clone();
-                            move |_| navigate("/urunler/yeni", Default::default())
-                        }
-                    >
-                        "Yeni ürün"
-                    </button>
-                </Show>
-            </div>
+            <PageActions actions />
         </div>
         <p class=LEAD>
             "Mal ve hizmet kartları, eldeki stokla. Karta basınca ürünün sayfası açılır. Mal \

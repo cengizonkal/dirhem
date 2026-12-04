@@ -75,4 +75,58 @@ const overflow = page => page.evaluate(() => {
   return { extra, widest };
 });
 
-module.exports = { chromium, exe, BASE, out, PAGES, overflow };
+// Sayfanın sağ üstündeki işlemler (`ui::PageActions`). Tek işlem düğme olarak durur; birden çok
+// işlem "İşlemler" menüsündedir. Menü açıkken sayfanın kalanına basılamaz (basış menüyü kapatır):
+// bu yüzden yardımcılar yalnız bakıyorsa menüyü kapatıp döner. `scope` sayfa ya da bir bölümdür.
+const actionsMenu = scope => scope.getByRole('button', { name: 'İşlemler', exact: true });
+const actionItem = (scope, name) =>
+  scope.getByRole('button', { name, exact: true }).or(scope.getByRole('link', { name, exact: true }));
+const menuIsOpen = async menu => (await menu.count()) > 0 && (await menu.getAttribute('aria-expanded')) === 'true';
+// İşlemin düğmesi ya da bağlantısı; menüdeyse menüyü açar. Basmak için: (await action(p, ad)).click().
+const action = async (scope, name) => {
+  const menu = actionsMenu(scope);
+  await menu.or(actionItem(scope, name)).first().waitFor();
+  if ((await menu.count()) && !(await menuIsOpen(menu))) await menu.click();
+  return actionItem(scope, name).first();
+};
+// Açık menüyü kapatır (Esc).
+const closeActions = async scope => {
+  const menu = actionsMenu(scope);
+  if (await menuIsOpen(menu)) await menu.press('Escape');
+};
+// İşlem var mı? Beklemez: sayfa yüklendikten sonra sorulur. Menüyü açtıysa kapatır.
+const hasAction = async (scope, name) => {
+  const menu = actionsMenu(scope);
+  const opened = (await menu.count()) > 0 && !(await menuIsOpen(menu));
+  if (opened) await menu.click();
+  const found = (await actionItem(scope, name).count()) > 0;
+  if (opened) await closeActions(scope);
+  return found;
+};
+// Menüdeki işlemlerin adları, sırasıyla (menü yoksa boş liste). Menüyü kapatıp döner.
+const actionNames = async scope => {
+  const menu = actionsMenu(scope);
+  if (!(await menu.count())) return [];
+  if (!(await menuIsOpen(menu))) await menu.click();
+  const names = (await scope.locator('#islemler-menusu li').allTextContents()).map(t => t.trim());
+  await closeActions(scope);
+  return names;
+};
+// Bağlantı olan işlemin adresi. İşlemi bekler; menüyü kapatıp döner.
+const actionHref = async (scope, name) => {
+  const href = await (await action(scope, name)).getAttribute('href');
+  await closeActions(scope);
+  return href;
+};
+// "İşlemler" menüsü açıkken ekrana sığıyor mu? Menü yoksa ya da sığıyorsa null; taşıyorsa menünün
+// kutusu. Menüyü kapatıp döner.
+const actionsMenuOutside = async page => {
+  const menu = actionsMenu(page);
+  if (!(await menu.count())) return null;
+  if (!(await menuIsOpen(menu))) await menu.click();
+  const box = await page.locator('#islemler-menusu').boundingBox();
+  await closeActions(page);
+  return box && box.x >= 0 && box.x + box.width <= page.viewportSize().width + 1 ? null : box;
+};
+
+module.exports = { chromium, exe, BASE, out, PAGES, overflow, action, closeActions, hasAction, actionNames, actionHref, actionsMenuOutside };

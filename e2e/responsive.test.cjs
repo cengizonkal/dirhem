@@ -2,7 +2,7 @@
 // kaymaz. Geniş tablolar kendi kutusunda kayabilir; sayfanın kendisi ekrana sığmalıdır.
 // Telefona özel ekran gerekmez (25.11.2026 kararı); normal web arayüzü duyarlıdır.
 // Veri: e2e/seed.sql.
-const { chromium, exe, BASE, out, PAGES, overflow: overflowOf } = require('./lib.cjs');
+const { chromium, exe, BASE, out, PAGES, overflow: overflowOf, actionsMenuOutside } = require('./lib.cjs');
 
 const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
@@ -40,6 +40,9 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
       const name = url === '/' ? 'ana' : url.slice(1).replace(/[/?=&]/g, '-');
       await page.screenshot({ path: `${out}/mobil-${name}.png`, fullPage: true });
       if (found) throw new Error(`sayfa ${found.extra} px taşıyor: ${JSON.stringify(found.widest)}`);
+      // Sağ üstteki "İşlemler" menüsü (varsa) açılınca ekranın içinde kalır.
+      const outside = await actionsMenuOutside(page);
+      if (outside) throw new Error(`"İşlemler" menüsü ekrandan taşıyor: ${JSON.stringify(outside)}`);
       // Yardım paneli açıkken de sayfa ekrana sığar.
       await page.getByRole('button', { name: 'Yardım', exact: true }).click();
       await page.locator('#yardim').waitFor();

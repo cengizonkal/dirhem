@@ -735,6 +735,219 @@ pub fn PageHeader(
     }
 }
 
+/// Sayfanın sağ üstündeki bir işlem: bağlantı (başka sayfayı açar) ya da düğme (sayfada bir bölüm
+/// açar ya da bir işi yapar).
+#[derive(Clone)]
+pub struct PageAction {
+    label: String,
+    target: ActionTarget,
+    danger: bool,
+    /// Onay sorusu ve onay düğmesinin metni: işlem onay penceresinden sonra yapılır.
+    confirm: Option<(String, &'static str)>,
+}
+
+#[derive(Clone)]
+enum ActionTarget {
+    Link(String),
+    /// Uygulamanın dışındaki adres (PDF gibi): yeni sekmede açılır.
+    External(String),
+    Run(Callback<()>),
+}
+
+impl PageAction {
+    fn new(label: impl Into<String>, target: ActionTarget) -> Self {
+        Self {
+            label: label.into(),
+            target,
+            danger: false,
+            confirm: None,
+        }
+    }
+
+    pub fn link(label: impl Into<String>, href: impl Into<String>) -> Self {
+        Self::new(label, ActionTarget::Link(href.into()))
+    }
+
+    /// Yeni sekmede açılan bağlantı (sunucunun ürettiği PDF gibi).
+    pub fn external(label: impl Into<String>, href: impl Into<String>) -> Self {
+        Self::new(label, ActionTarget::External(href.into()))
+    }
+
+    pub fn run(label: impl Into<String>, on_click: Callback<()>) -> Self {
+        Self::new(label, ActionTarget::Run(on_click))
+    }
+
+    /// Geri alınamayan işlem (iptal, silme): kırmızı yazar.
+    #[must_use]
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// İşlem onay penceresiyle sorulur (`Confirm`); `confirm` onay düğmesinin metnidir.
+    #[must_use]
+    pub fn confirm(mut self, question: impl Into<String>, confirm: &'static str) -> Self {
+        self.confirm = Some((question.into(), confirm));
+        self
+    }
+}
+
+/// "İşlemler" menüsünün sağa hizalı açılması için düğmenin sağ kenarının solunda gereken yer
+/// (px): menünün en dar hali (`min-w-56`, 224 px) ve sayfa kenarı.
+const MENU_ROOM: f64 = 240.0;
+
+/// Tek başına duran, geri alınamayan işlemin düğmesi ("İptal et"): kırmızı çerçeveli.
+const CANCEL_ACTION: &str = "rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50";
+
+/// "İşlemler" menüsündeki satır.
+const MENU_ITEM: &str = "block w-full px-4 py-2.5 text-left text-sm font-medium hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none";
+
+/// Sayfanın sağ üstündeki işlemler. Tek işlem düğme olarak durur; birden çok işlem "İşlemler"
+/// menüsünde toplanır (sayfa başlığı düğmeyle dolmasın, telefonda da tek satır kalsın). Menü
+/// pencere değildir: düğmenin altında açılır; dışına basınca, Esc ile ya da bir işlem seçilince
+/// kapanır. Bir sayfada tek `PageActions` olur (menünün kimliği sabittir).
+#[component]
+pub fn PageActions(#[prop(into)] actions: Signal<Vec<PageAction>>) -> impl IntoView {
+    let open = RwSignal::new(false);
+    // Menü düğmenin sağ kenarına hizalanır. Telefonda başlık alt satıra kayınca düğme solda
+    // kalabilir: sağa hizalı menü ekranın solundan taşar. O zaman menü sol kenara hizalanır.
+    let align_left = RwSignal::new(false);
+    // Onayı beklenen işlem (`PageAction::confirm`).
+    let asking = RwSignal::new(None::<PageAction>);
+    let toggle = NodeRef::<html::Button>::new();
+    let item = move |action: PageAction, class: String| match action.target.clone() {
+        ActionTarget::Link(href) => {
+            view! { <A href attr:class=class>{action.label}</A> }.into_any()
+        }
+        ActionTarget::External(href) => view! {
+            <a href=href target="_blank" rel="noopener" class=class>
+                {action.label}
+            </a>
+        }
+        .into_any(),
+        ActionTarget::Run(on_click) => {
+            let label = action.label.clone();
+            view! {
+                <button
+                    type="button"
+                    class=class
+                    on:click=move |_| {
+                        if action.confirm.is_some() {
+                            asking.set(Some(action.clone()));
+                        } else {
+                            on_click.run(());
+                        }
+                    }
+                >
+                    {label}
+                </button>
+            }
+            .into_any()
+        }
+    };
+    view! {
+        {move || {
+            let list = actions.get();
+            match list.as_slice() {
+                [] => ().into_any(),
+                [only] => {
+                    let class = if only.danger { CANCEL_ACTION } else { PRIMARY_BUTTON };
+                    item(only.clone(), class.to_owned())
+                }
+                _ => {
+                    view! {
+                        <div
+                            class="relative ml-auto"
+                            on:keydown=move |event| {
+                                if event.key() == "Escape" && open.get_untracked() {
+                                    open.set(false);
+                                    if let Some(button) = toggle.get_untracked() {
+                                        let _ = button.focus();
+                                    }
+                                }
+                            }
+                        >
+                            <button
+                                type="button"
+                                node_ref=toggle
+                                class=PRIMARY_BUTTON
+                                aria-expanded=move || open.get().to_string()
+                                aria-controls="islemler-menusu"
+                                on:click=move |_| {
+                                    if !open.get_untracked()
+                                        && let Some(button) = toggle.get_untracked()
+                                    {
+                                        let right = button.get_bounding_client_rect().right();
+                                        align_left.set(right < MENU_ROOM);
+                                    }
+                                    open.update(|open| *open = !*open);
+                                }
+                            >
+                                "İşlemler"
+                                <span aria-hidden="true">" ▾"</span>
+                            </button>
+                            <Show when=move || open.get()>
+                                // Menünün dışına basınca kapanır.
+                                <div class="fixed inset-0 z-30" on:click=move |_| open.set(false)></div>
+                                <ul
+                                    id="islemler-menusu"
+                                    class="absolute z-40 mt-1 min-w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+                                    class=("right-0", move || !align_left.get())
+                                    class=("left-0", move || align_left.get())
+                                >
+                                    {list
+                                        .clone()
+                                        .into_iter()
+                                        .map(|action| {
+                                            let color = if action.danger {
+                                                "text-red-700"
+                                            } else {
+                                                "text-slate-800"
+                                            };
+                                            // İşlem seçilince menü kapanır (basış satırdan yukarı çıkar).
+                                            view! {
+                                                <li on:click=move |_| open.set(false)>
+                                                    {item(action, format!("{MENU_ITEM} {color}"))}
+                                                </li>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </ul>
+                            </Show>
+                        </div>
+                    }
+                        .into_any()
+                }
+            }
+        }}
+        // Onay penceresi menünün dışındadır: menü kapanınca pencere kalır.
+        {move || {
+            asking
+                .get()
+                .and_then(|action| {
+                    let (question, confirm) = action.confirm.clone()?;
+                    let ActionTarget::Run(on_click) = action.target else {
+                        return None;
+                    };
+                    Some(
+                        view! {
+                            <Confirm
+                                question=question
+                                confirm=confirm
+                                danger=action.danger
+                                on_confirm=Callback::new(move |()| {
+                                    asking.set(None);
+                                    on_click.run(());
+                                })
+                                on_cancel=Callback::new(move |()| asking.set(None))
+                            />
+                        },
+                    )
+                })
+        }}
+    }
+}
+
 /// Tablonun tek hücrelik bilgi satırı ("Yükleniyor…", "Henüz kayıt yok.").
 pub fn message_row(text: String, columns: u32) -> AnyView {
     view! {

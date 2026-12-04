@@ -23,16 +23,16 @@ use uuid::Uuid;
 use crate::api;
 use crate::api_ops;
 use crate::buying_ui::{
-    CANCEL_BUTTON, SECTION, SMALL_BUTTON, document_badge, failure_text, fix_summary, iso, lot_text,
-    mark_invalid, parse_iso, product_label, today,
+    SECTION, SMALL_BUTTON, document_badge, failure_text, fix_summary, iso, lot_text, mark_invalid,
+    parse_iso, product_label, today,
 };
 use crate::history::CardHistory;
 use crate::money_ui::{CurrencySelect, ReasonPanel};
 use crate::sales_invoice::ProductPicker;
 use crate::ui::{
     ACTION_BAR, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert, Field,
-    FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader,
-    SECONDARY_BUTTON, Toasts, Unsaved, UnsavedGuard, can, sized_input,
+    FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction,
+    PageActions, PageHeader, SECONDARY_BUTTON, Toasts, Unsaved, UnsavedGuard, can, sized_input,
 };
 
 /// Listenin adresi.
@@ -695,7 +695,7 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
             busy.set(false);
         });
     });
-    let post_draft = move |_| {
+    let post_draft = Callback::new(move |()| {
         if busy.get_untracked() {
             return;
         }
@@ -711,7 +711,7 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
             }
             busy.set(false);
         });
-    };
+    });
     let delete_draft = Callback::new(move |()| {
         busy.set(true);
         problem.set(None);
@@ -728,6 +728,29 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
         });
     });
     let label = "text-slate-500";
+    // Sağ üstteki işlemler. Kesinleşen giriş: iptal (izin varsa). Taslak: kesinleştirme ve silme.
+    let start_cancel = Callback::new(move |()| {
+        cancel_error.set(None);
+        cancelling.set(true);
+    });
+    let actions = Signal::derive(move || {
+        let mut list = Vec::new();
+        if draft {
+            list.push(PageAction::run("Kesinleştir", post_draft));
+            list.push(
+                PageAction::run("Taslağı sil", delete_draft)
+                    .danger()
+                    .confirm(
+                        "Bu üretim taslağı silinecek. Kesinleşmediği için stoğa etkisi yok.",
+                        "Sil",
+                    ),
+            );
+        }
+        if posted && can_cancel.get() {
+            list.push(PageAction::run("İptal et", start_cancel).danger());
+        }
+        list
+    });
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
@@ -736,34 +759,10 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
             </h1>
             <div class="flex flex-wrap items-center gap-3">
                 <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Üretim"</A>
-                <Show when=move || posted && can_cancel.get()>
-                    <button
-                        type="button"
-                        class=CANCEL_BUTTON
-                        on:click=move |_| {
-                            cancel_error.set(None);
-                            cancelling.set(true);
-                        }
-                    >
-                        "İptal et"
-                    </button>
-                </Show>
-                <Show when=move || draft>
-                    <ConfirmButton
-                        label="Taslağı sil"
-                        question="Bu üretim taslağı silinecek. Kesinleşmediği için stoğa etkisi yok."
-                        confirm="Sil"
-                        danger=true
-                        disabled=busy
-                        on_confirm=delete_draft
-                    />
-                    <button type="button" class=PRIMARY_BUTTON disabled=move || busy.get() on:click=post_draft>
-                        "Kesinleştir"
-                    </button>
-                </Show>
+                <PageActions actions />
             </div>
         </div>
-        // İptal bölümü sayfanın içinde, düğmenin altında açılır.
+        // İptal bölümü sayfanın içinde, başlığın altında açılır.
         <Show when=move || cancelling.get()>
             <ReasonPanel
                 title="Üretim iptal edilsin mi?"
@@ -777,7 +776,7 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
         </Show>
         {draft.then(|| view! {
             <p class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                "Bu giriş kaydedildi ama kesinleşmedi: parti henüz stoğa girmedi. \"Kesinleştir\" ile stoğa alın ya da taslağı silin."
+                "Bu giriş kaydedildi ama kesinleşmedi: parti henüz stoğa girmedi. \"İşlemler\" menüsündeki \"Kesinleştir\" ile stoğa alın ya da taslağı silin."
             </p>
         })}
         <div class="mt-3 empty:hidden"><ErrorAlert message=problem /></div>

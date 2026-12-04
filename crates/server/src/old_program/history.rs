@@ -102,6 +102,8 @@ struct PriorExpense {
     currency: Currency,
     amount: Decimal,
     notes: String,
+    /// Primin personeli (`expenses.employee_id`).
+    employee: Option<Uuid>,
 }
 
 /// Aktarılmayan kayıtların listesi; notta ilk [`SHOWN`] tanesi yazar.
@@ -493,7 +495,7 @@ impl Import<'_> {
             Left::default(),
         );
         for premium in rows {
-            let Some((_, name)) = staff.get(&premium.staff_id) else {
+            let Some((employee, name)) = staff.get(&premium.staff_id) else {
                 section.skipped += 1;
                 no_card.push(format!(
                     "personel {} · {} · {}",
@@ -557,6 +559,7 @@ impl Import<'_> {
                         currency,
                         amount,
                         notes: notes.join(" "),
+                        employee: Some(*employee),
                     },
                 )
                 .await?;
@@ -723,6 +726,7 @@ impl Import<'_> {
                         currency,
                         amount,
                         notes: notes.join(" "),
+                        employee: None,
                     },
                 )
                 .await?;
@@ -1104,9 +1108,11 @@ impl Import<'_> {
             return Ok(found);
         }
         let id = Uuid::now_v7();
+        // Personel maliyeti kategorisi primdir (sosyal sigorta, ihtiyat sandığı): KDV'sizdir,
+        // oranı %0 açılır. Ötekilerin oranı boş kalır (masraf fişi genel oranla açılır).
         sqlx::query(
-            "INSERT INTO expense_categories (id, name, account_id, personnel_cost)
-             VALUES ($1, $2, $3, $4)",
+            "INSERT INTO expense_categories (id, name, account_id, personnel_cost, vat_percent)
+             VALUES ($1, $2, $3, $4, CASE WHEN $4 THEN 0 END)",
         )
         .bind(id)
         .bind(name)
@@ -1182,9 +1188,9 @@ impl Import<'_> {
             "INSERT INTO expenses (id, status, expense_date, category_id, description, document_no,
                                    currency, net_amount, vat_percent, vat_amount, gross_amount,
                                    rate_try, eur_rate_try, gross_try, gross_eur, vat_deductible,
-                                   notes, created_by, before_opening)
+                                   notes, created_by, before_opening, employee_id)
              VALUES ($1, 'posted', $2, $3, $4, $5, $6, $7, 0, 0, $7, $8, $9, $10, $11, true, $12,
-                     $13, true)",
+                     $13, true, $14)",
         )
         .bind(id)
         .bind(expense.date)
@@ -1199,6 +1205,7 @@ impl Import<'_> {
         .bind(amounts.eur_amount.amount())
         .bind(&expense.notes)
         .bind(self.user.id)
+        .bind(expense.employee)
         .execute(&mut *tx)
         .await?;
         let description = format!(

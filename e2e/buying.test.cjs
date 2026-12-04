@@ -2,7 +2,7 @@
 // (Faz 2 3.5–3.10). Kendi ürün ve carilerini API ile kurar; e2e/seed.sql verisine dokunmaz.
 const path = require('path');
 const fs = require('fs');
-const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
+const { chromium, exe, BASE, out, overflow, action, hasAction, actionHref, actionsMenuOutside } = require('./lib.cjs');
 
 (async () => {
   const browser = await chromium.launch({ executablePath: exe });
@@ -197,7 +197,7 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await page.getByText('kesinleşti', { exact: true }).waitFor();
     // Ödeme durumu: henüz ödenmedi; "Ödeme gir" ödeme sayfasını bu fatura seçili açar.
     await page.getByText('ödenmedi', { exact: true }).waitFor();
-    const pay = await page.getByRole('link', { name: 'Ödeme gir' }).getAttribute('href');
+    const pay = await actionHref(page, 'Ödeme gir');
     if (!/^\/odemeler\/yeni\?cari=[0-9a-f-]{36}&fatura=[0-9a-f-]{36}$/.test(pay)) throw new Error('ödeme bağlantısı: ' + pay);
     // EUR alışta kur bir kez yazılır.
     await page.getByText('1 EUR = 50,0000 TL', { exact: true }).waitFor();
@@ -238,7 +238,7 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
   await page.screenshot({ path: `${out}/buying-2b-alis-liste.png`, fullPage: true });
   await step('alis-iptal', async () => {
     await purchaseCard('Deneme Tedarik').getByRole('link', { name: 'Deneme Tedarik' }).click();
-    await page.getByRole('button', { name: 'İptal et', exact: true }).click();
+    await (await action(page, 'İptal et')).click();
     // İptal bölümü başlığın altında açılır; hangi durumda iptal edilemeyeceğini söyler.
     const panel = page.getByRole('region', { name: 'Alış iptal edilsin mi?' });
     await panel.getByText(/satış, hediye, imha ya da sayım farkı/).waitFor();
@@ -250,7 +250,7 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await panel.getByRole('button', { name: 'Alışı iptal et' }).click();
     await page.getByText('Alış iptal edildi; partiler stoktan çıktı.').waitFor();
     await page.getByText('İptal nedeni: yanlış tedarikçi').waitFor();
-    if (await page.getByRole('button', { name: 'İptal et', exact: true }).count()) throw new Error('iptal edilmiş alışta İptal et görünüyor');
+    if (await hasAction(page, 'İptal et')) throw new Error('iptal edilmiş alışta İptal et görünüyor');
   });
   await step('alis-taslak-sil', async () => {
     // Kaydedilmiş taslak onayla silinir ve listeye dönülür.
@@ -433,7 +433,7 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await page.getByText('Ödenen', { exact: true }).waitFor();
     await page.getByText('20,00 EUR', { exact: true }).waitFor();
     await page.getByText('32,50 EUR', { exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Ödeme gir' }).waitFor();
+    if (!(await actionHref(page, 'Ödeme gir'))) throw new Error('"Ödeme gir" yok');
   });
   await step('alis-son-fiyat', async () => {
     // Yeni alışta ürünün son alış fiyatı birim fiyatın altında yazar ve boş kutuya gelir.
@@ -626,7 +626,7 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
     await emp.goto(BASE + '/alis');
     await emp.getByRole('list', { name: 'Alış faturaları' }).getByRole('listitem').filter({ hasText: 'Fatura no INV-9' }).getByRole('link', { name: 'Deneme Tedarik' }).click();
     await emp.getByText('kesinleşti', { exact: true }).waitFor();
-    if (await emp.getByRole('button', { name: 'İptal et' }).count()) throw new Error('çalışan İptal et görüyor');
+    if (await hasAction(emp, 'İptal et')) throw new Error('çalışan İptal et görüyor');
     await emp.close();
   });
 
@@ -655,6 +655,10 @@ const { chromium, exe, BASE, out, overflow } = require('./lib.cjs');
       await phone.screenshot({ path: `${out}/buying-8-telefon-${index}.png`, fullPage: true });
       const found = await overflow(phone);
       if (found) throw new Error(`${url} ${found.extra} px taşıyor: ${JSON.stringify(found.widest)}`);
+      // "İşlemler" menüsü (alış faturasında başlık alt satıra kayar, düğme solda kalır) ekranın
+      // içinde açılır.
+      const outside = await actionsMenuOutside(phone);
+      if (outside) throw new Error(`${url} "İşlemler" menüsü ekrandan taşıyor: ${JSON.stringify(outside)}`);
     }
     // Açılan bölümler de sığar: iptal bölümü (çıkış kartı) ve yeni sayım.
     await phone.goto(BASE + '/sayim');

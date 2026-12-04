@@ -3,7 +3,7 @@
 // betiğin API ile açtığı kayıtlar (tedarikçiler, kasa/banka hesapları, faturalar, ithalat dosyası).
 // Para sayfalarında pencere yoktur: formlar düğmenin ya da kartın altında açılan bölümlerdir
 // (`region`), hesap formu kendi sayfasındadır, silme ve geri alma onay penceresiyle sorulur.
-const { chromium, exe, BASE, out } = require('./lib.cjs');
+const { chromium, exe, BASE, out, action, hasAction, actionNames } = require('./lib.cjs');
 
 const DAY = 86400000;
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -604,7 +604,7 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     // Düzeltme: "Düzelt" formu fişin değerleriyle açar. Değişiklik yoksa fiş kesilmez. Tarih ve
     // belge no düzeltilince eski fiş iptal olur, yerine yenisi kesilir; belge eki yeni fişe geçer.
     const oldSlip = page.url().match(/giderler\/([0-9a-f-]{36})/)[1];
-    await page.getByRole('link', { name: 'Düzelt' }).click();
+    await (await action(page, 'Düzelt')).click();
     await page.waitForURL(`**/giderler/yeni?duzelt=${oldSlip}`);
     await page.getByRole('heading', { name: 'Masraf fişini düzelt' }).waitFor();
     const filled = { 'Açıklama': 'Kasım kirası', 'KDV %': '5' };
@@ -630,7 +630,7 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     // Eski fiş iptal olarak kalır; nedeni düzeltmedir, belge eki artık yeni fiştedir.
     await page.goto(BASE + '/giderler/' + oldSlip);
     await page.getByText(/İptal nedeni: Düzeltildi: yerine \d{2}\.\d{2}\.\d{4} tarihli yeni fiş kesildi/).waitFor();
-    if (await page.getByRole('link', { name: 'Düzelt' }).count()) throw new Error('iptal edilmiş fişte Düzelt var');
+    if (await hasAction(page, 'Düzelt')) throw new Error('iptal edilmiş fişte Düzelt var');
     if (await page.getByRole('link', { name: 'kira-faturasi.pdf' }).count()) throw new Error('belge eki eski fişte kaldı');
     await page.getByRole('link', { name: '← Giderler' }).click();
     await page.waitForURL(/\/giderler$/);
@@ -653,8 +653,10 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByRole('button', { name: 'Fişi kes' }).click();
     await page.waitForURL(/\/giderler\/[0-9a-f-]{36}\?kesildi=1$/);
     await page.getByText(/veresiye · Medikal/).waitFor();
-    // İptal: neden, başlığın altında açılan bölümde sorulur (pencere değil).
-    await page.getByRole('button', { name: 'İptal et' }).click();
+    // İptal: neden, başlığın altında açılan bölümde sorulur (pencere değil). Fişin iki işlemi
+    // ("Düzelt", "İptal et") sağ üstteki "İşlemler" menüsündedir.
+    if ((await actionNames(page)).join() !== 'Düzelt,İptal et') throw new Error('fişin işlemleri: ' + await actionNames(page));
+    await (await action(page, 'İptal et')).click();
     const cancel = page.getByRole('region', { name: 'Masraf fişi iptal edilsin mi?' });
     await cancel.getByText(/İptal geri alınamaz/).waitFor();
     if (await page.getByRole('dialog').count()) throw new Error('iptal pencerede açıldı');
@@ -662,7 +664,7 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await cancel.getByRole('button', { name: 'Fişi iptal et' }).click();
     await toast(/Masraf fişi iptal edildi/);
     await page.getByText('İptal nedeni: Kargo faturası yanlış kesilmiş').waitFor();
-    if (await page.getByRole('button', { name: 'İptal et' }).count()) throw new Error('iptal edilmiş fişte İptal et var');
+    if (await hasAction(page, 'İptal et')) throw new Error('iptal edilmiş fişte İptal et var');
     await page.getByRole('link', { name: '← Giderler' }).click();
     // Liste kart: fişin kartı kendi sayfasına bağlanır; iptal toplamda sayılmaz.
     const kargo = slips.getByRole('listitem').filter({ hasText: 'Kargo (veresiye)' });
@@ -695,8 +697,16 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
   await step('payroll', async () => {
     await page.getByRole('link', { name: 'Personel' }).click();
     await page.getByText('Henüz personel kartı yok.').waitFor();
+    // Sağ üstte birden çok işlem var: hepsi "İşlemler" menüsündedir; her prim kategorisinin kendi
+    // işlemi vardır. Menü Esc ile kapanır.
+    const listActions = (await actionNames(page)).join(' | ');
+    if (listActions !== 'Ayın maaşlarını yaz | Maaş öde | İhtiyat sandığı primi gir | Sosyal sigorta primi gir | Yeni personel') throw new Error('personel işlemleri: ' + listActions);
+    await page.getByRole('button', { name: 'İşlemler', exact: true }).click();
+    await page.locator('#islemler-menusu').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#islemler-menusu').waitFor({ state: 'detached' });
     // Personel kartı kendi sayfasında açılır.
-    await page.getByRole('button', { name: 'Yeni personel' }).click();
+    await (await action(page, 'Yeni personel')).click();
     await page.waitForURL('**/personel/yeni');
     await page.getByLabel('Ad soyad').fill('Mehmet Demir');
     await page.getByLabel('Net maaş (TL)').fill('30.000,00');
@@ -707,8 +717,9 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByRole('region', { name: 'Ekstre' }).getByText('Henüz hareket yok.').waitFor();
     await page.getByRole('link', { name: '← Personel' }).click();
     await page.waitForURL(/\/personel$/);
-    // Ayın maaşları başlıktaki düğmelerin altında açılan bölümde yazılır.
-    await page.getByRole('button', { name: 'Ayın maaşlarını yaz' }).click();
+    // Ayın maaşları başlığın altında açılan bölümde yazılır; işlem seçilince menü kapanır.
+    await (await action(page, 'Ayın maaşlarını yaz')).click();
+    await page.locator('#islemler-menusu').waitFor({ state: 'detached' });
     const accrual = page.getByRole('region', { name: 'Ayın maaşlarını yaz' });
     // Bütün sorunlar bir seferde, her biri kendi satırının altında.
     await accrual.getByLabel('Mehmet Demir net maaş').fill('30.000.5');
@@ -745,6 +756,55 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
       if (await statement.getByText(/-15\.000,00/).count()) throw new Error('ekstrede eksi bakiye');
     }
     await shot('16b-personel-sayfasi');
+    // Personelin sayfasındaki işlemler: ayın maaşı, maaş ödeme ve primler. "Maaş öde" ödeme
+    // bölümünü sayfada açar.
+    const personUrl = page.url();
+    const personActions = (await actionNames(page)).join(' | ');
+    if (personActions !== 'Ayın maaşını yaz | Maaş öde | İhtiyat sandığı primi gir | Sosyal sigorta primi gir') throw new Error('kişinin işlemleri: ' + personActions);
+    await (await action(page, 'Maaş öde')).click();
+    const payHere = page.getByRole('region', { name: 'Mehmet Demir: maaş öde' });
+    await payHere.getByText('Ödenecek bakiye: 17.500,00 TRY').waitFor();
+    await payHere.getByRole('button', { name: 'Vazgeç' }).click();
+    await payHere.waitFor({ state: 'detached' });
+    await page.getByRole('region', { name: 'Primler' }).getByText('Bu personel için prim girilmedi.').waitFor();
+    // Prim: işlem masraf fişini prim kategorisi ve bu personel seçili açar; KDV %0, para birimi TL.
+    await (await action(page, 'İhtiyat sandığı primi gir')).click();
+    await page.waitForURL(/\/giderler\/yeni\?prim=[0-9a-f-]{36}&personel=[0-9a-f-]{36}$/);
+    await page.getByRole('heading', { name: 'Yeni prim fişi' }).waitFor();
+    const chosen = label => page.getByLabel(label).first().evaluate(s => s.selectedOptions[0]?.textContent.trim());
+    await page.waitForFunction(() => [...document.querySelectorAll('label')].find(l => l.textContent.startsWith('Personel'))?.querySelector('select')?.selectedOptions[0]?.textContent.includes('Mehmet Demir'));
+    if (await chosen(/^Kategori/) !== 'İhtiyat sandığı primleri') throw new Error('prim kategorisi: ' + await chosen(/^Kategori/));
+    if (await chosen('Personel') !== 'Mehmet Demir') throw new Error('prim personeli: ' + await chosen('Personel'));
+    if (await page.getByLabel('KDV %').inputValue() !== '0') throw new Error('prim KDV oranı: ' + await page.getByLabel('KDV %').inputValue());
+    if (await page.getByLabel('Para birimi').inputValue() !== 'TRY') throw new Error('prim para birimi');
+    // Kategori listesi yalnız prim kategorilerini gösterir.
+    const premiumCategories = await page.getByLabel(/^Kategori/).first().evaluate(s => [...s.options].map(o => o.textContent.trim()).filter(t => t && !/seçin/i.test(t)).sort().join(' | '));
+    if (premiumCategories !== 'Sosyal sigorta primleri | İhtiyat sandığı primleri') throw new Error('prim kategorileri: ' + premiumCategories);
+    await page.getByLabel('Açıklama').fill('Kasım primi');
+    await selectByText('Ödenen hesap', 'Garanti TL');
+    await page.getByLabel('Tutar', { exact: true }).fill('1.500,00');
+    await page.getByText('Toplam: 1.500,00 TRY').waitFor();
+    await page.getByRole('button', { name: 'Fişi kes' }).click();
+    await toast(/Masraf fişi kesildi/);
+    await page.waitForURL(/\/giderler\/[0-9a-f-]{36}\?kesildi=1$/);
+    // Fiş personeli gösterir; bağlantı personelin sayfasını açar.
+    await page.getByRole('link', { name: 'Mehmet Demir' }).click();
+    await page.waitForURL(personUrl);
+    const ownPremiums = page.getByRole('region', { name: 'Primler' });
+    await ownPremiums.getByRole('listitem').filter({ hasText: 'Kasım primi' }).getByText('1.500,00 TRY').waitFor();
+    if (await ownPremiums.getByRole('listitem').count() !== 1) throw new Error('kişinin prim sayısı');
+    // Personel listesinin altındaki "Girilen primler" primi personelin adıyla gösterir; "Tümü
+    // Giderler'de" bağlantısı giderleri prim süzgeciyle açar.
+    await page.getByRole('link', { name: '← Personel' }).click();
+    await page.waitForURL(/\/personel$/);
+    const entered = page.getByRole('region', { name: 'Girilen primler' });
+    await entered.getByRole('listitem').filter({ hasText: 'Kasım primi' }).getByText('Mehmet Demir', { exact: false }).waitFor();
+    await shot('16d-personel-primler');
+    await entered.getByRole('link', { name: "Tümü Giderler'de" }).click();
+    await page.waitForURL(/\/giderler\?prim=1$/);
+    await page.getByRole('list', { name: 'Masraf fişleri' }).getByRole('listitem').filter({ hasText: 'Kasım primi' }).waitFor();
+    await page.goto(personUrl);
+    await page.getByRole('heading', { name: 'Mehmet Demir' }).waitFor();
     // Ayrılan personel: kartta "Aktif" işareti kaldırılır; kalan alacağı yine ödenebilir.
     await page.getByLabel('Aktif').uncheck();
     await page.getByRole('button', { name: 'Kaydet' }).click();
@@ -752,7 +812,7 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByRole('link', { name: '← Personel' }).click();
     await page.waitForURL(/\/personel$/);
     await card.getByText('ayrıldı').waitFor();
-    await page.getByRole('button', { name: 'Maaş öde', exact: true }).click();
+    await (await action(page, 'Maaş öde')).click();
     const payAny = page.getByRole('region', { name: 'Maaş öde', exact: true });
     const person = payAny.getByLabel('Personel');
     await person.locator('option', { hasText: 'Mehmet Demir (ayrıldı)' }).waitFor({ state: 'attached' });

@@ -1,7 +1,7 @@
 // Ürünler: liste kartlarla (eldeki stokla), sağda işlem ikonları. Karta tıklanınca ürünün
 // sayfası açılır (stok, partiler, kart bilgileri); düzenleme ayrı sayfada, pencere (modal) yok.
 // Veri: e2e/seed.sql (100 MM DISH: 6 + 10 adet iki parti; ICSI PIPET: 3 adet).
-const { chromium, exe, BASE, out } = require('./lib.cjs');
+const { chromium, exe, BASE, out, action } = require('./lib.cjs');
 
 const A1 = '01900000-0000-7000-8000-0000000000a1';
 
@@ -93,7 +93,7 @@ const A1 = '01900000-0000-7000-8000-0000000000a1';
 
   await step('new-product', async () => {
     await page.goto(BASE + '/urunler');
-    await page.getByRole('button', { name: 'Yeni ürün' }).click();
+    await (await action(page, 'Yeni ürün')).click();
     await page.waitForURL('**/urunler/yeni');
     await page.getByRole('heading', { name: 'Yeni ürün' }).waitFor();
     const focused = await page.evaluate(() => document.activeElement?.closest('label')?.innerText || '');
@@ -122,7 +122,7 @@ const A1 = '01900000-0000-7000-8000-0000000000a1';
   // ürünün sayfasındaki "Alış faturası gir" ürünü kalem olarak (karttaki KDV'yle) getirir.
   await step('add-via-purchase', async () => {
     await page.goto(BASE + '/urunler');
-    await page.getByRole('link', { name: 'Alış faturası gir' }).click();
+    await (await action(page, 'Alış faturası gir')).click();
     await page.waitForURL('**/alis/yeni');
     await page.getByRole('heading', { name: 'Yeni alış' }).waitFor();
     await page.goto(BASE + `/urunler/${A1}`);

@@ -5,8 +5,8 @@ mod common;
 use axum::http::StatusCode;
 use common::Client;
 use dirhem_api_types::{
-    CancelDocument, DocumentStatus, Expense, ExpenseCategory, ExpenseCategoryInput, ExpenseInput,
-    MoneyAccountInput, MoneyAccountKind,
+    CancelDocument, DocumentStatus, EmployeeInput, Expense, ExpenseCategory, ExpenseCategoryInput,
+    ExpenseInput, MoneyAccountInput, MoneyAccountKind,
 };
 use dirhem_domain::Currency;
 use rust_decimal::{Decimal, dec};
@@ -91,6 +91,7 @@ fn expense(category: Uuid, currency: Currency, net: Decimal, percent: Decimal) -
         vat_amount: None,
         vat_deductible: true,
         notes: None,
+        employee_id: None,
     }
 }
 
@@ -110,8 +111,24 @@ async fn lines(db: &PgPool, source: Uuid) -> Vec<(String, Decimal, Decimal)> {
 #[sqlx::test(migrations = "../../migrations")]
 async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool) {
     let world = world(&db).await;
-    // 12 gider kategorisi, demirbaş alımı (255, Faz 3 göçü) ve akaryakıt (KDV oranları göçü).
-    assert_eq!(world.categories.len(), 14);
+    // 12 gider kategorisi, demirbaş alımı (255, Faz 3 göçü), akaryakıt (KDV oranları göçü) ve
+    // ihtiyat sandığı primleri (göç 0039).
+    assert_eq!(world.categories.len(), 15);
+    // İki prim kategorisi: personel maliyetine sayılır, KDV'siz, aynı hesapta.
+    let premium = |name: &str| {
+        world
+            .categories
+            .iter()
+            .find(|c| c.input.name == name)
+            .unwrap()
+    };
+    let (social, fund) = (
+        premium("Sosyal sigorta primleri"),
+        premium("İhtiyat sandığı primleri"),
+    );
+    assert!(social.input.personnel_cost && fund.input.personnel_cost);
+    assert_eq!(fund.input.vat_percent, Some(dec!(0)));
+    assert_eq!(fund.input.account_id, social.input.account_id);
     // KDV oranları 2025 KDV Oranları Tüzüğü'ne göre gelir; içeriği karışık olanda oran yoktur.
     let rate = |name: &str| {
         world
@@ -213,7 +230,7 @@ async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool
         )
         .await;
     assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
-    // Başlangıçta yalnızca sosyal sigorta primleri personel maliyetine sayılır.
+    // Başlangıçta yalnızca iki prim kategorisi personel maliyetine sayılır.
     let flagged: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM expense_categories WHERE personnel_cost AND id <> $1 ORDER BY name",
     )
@@ -221,7 +238,10 @@ async fn categories_are_seeded_and_their_account_is_a_settings_matter(db: PgPool
     .fetch_all(&db)
     .await
     .unwrap();
-    assert_eq!(flagged, ["Sosyal sigorta primleri"]);
+    assert_eq!(
+        flagged,
+        ["İhtiyat sandığı primleri", "Sosyal sigorta primleri"]
+    );
     // Gelir hesabı gider kategorisine bağlanmaz.
     let income: Uuid = sqlx::query_scalar("SELECT id FROM accounts WHERE code = '600'")
         .fetch_one(&db)
@@ -387,6 +407,94 @@ async fn expense_input_is_checked(db: PgPool) {
     let mut fields: Vec<_> = problem.errors.iter().map(|e| e.field.as_str()).collect();
     fields.sort_unstable();
     assert_eq!(fields, ["description", "money_account_id", "net_amount"]);
+}
+
+/// Prim fişi personele bağlanır: personelin sayfasındaki "Primler" listesi `employee_id` ile,
+/// Personel sayfasındaki "Girilen primler" listesi `personnel_cost` ile süzer. Personel yalnız
+/// prim kategorisinde (personel maliyetine sayılır) seçilir.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_premium_expense_belongs_to_an_employee(db: PgPool) {
+    let world = world(&db).await;
+    let employee = Uuid::now_v7();
+    let reply = world
+        .admin
+        .put(
+            &format!("/api/v1/employees/{employee}"),
+            &EmployeeInput {
+                name: "Ayşe Yılmaz".to_owned(),
+                national_id: None,
+                phone: None,
+                hired_on: None,
+                job_title: None,
+                net_salary: dec!(60000),
+                iban: None,
+                is_active: true,
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let premium_category = world.category("Sosyal sigorta primleri");
+    let premium = ExpenseInput {
+        description: "Kasım 2026 primi".to_owned(),
+        money_account_id: Some(world.till),
+        employee_id: Some(employee),
+        ..expense(premium_category, Currency::Try, dec!(18450), dec!(0))
+    };
+    let id = Uuid::now_v7();
+    let reply = world
+        .admin
+        .put(&format!("/api/v1/expenses/{id}"), &premium)
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let saved: Expense = reply.json();
+    assert_eq!(saved.input.employee_id, Some(employee));
+    assert_eq!(saved.employee_name.as_deref(), Some("Ayşe Yılmaz"));
+
+    // Personeli olmayan bir kira fişi: süzgeçlerin dışında kalır.
+    let rent = ExpenseInput {
+        money_account_id: Some(world.till),
+        ..expense(world.category("Kira"), Currency::Try, dec!(1000), dec!(0))
+    };
+    let reply = world
+        .admin
+        .put(&format!("/api/v1/expenses/{}", Uuid::now_v7()), &rent)
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    for filter in [
+        format!("employee_id={employee}"),
+        "personnel_cost=true".to_owned(),
+    ] {
+        let list: Vec<Expense> = world
+            .admin
+            .get(&format!("/api/v1/expenses?{filter}"))
+            .await
+            .json();
+        assert_eq!(
+            list.iter().map(|e| e.id).collect::<Vec<_>>(),
+            [id],
+            "{filter}"
+        );
+    }
+    let all: Vec<Expense> = world.admin.get("/api/v1/expenses").await.json();
+    assert_eq!(all.len(), 2);
+
+    // Personel yalnız prim kategorisinde seçilir; cari (tedarikçi) personel değildir.
+    for wrong in [
+        ExpenseInput {
+            employee_id: Some(employee),
+            ..rent.clone()
+        },
+        ExpenseInput {
+            employee_id: Some(world.supplier),
+            ..premium.clone()
+        },
+    ] {
+        let reply = world
+            .admin
+            .put(&format!("/api/v1/expenses/{}", Uuid::now_v7()), &wrong)
+            .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
 }
 
 /// Yanlış tarihle kesilen fiş tek adımda düzeltilir: eski fiş iptal olur, yerine yenisi kesilir;

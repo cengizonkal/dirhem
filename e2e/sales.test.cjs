@@ -1,5 +1,5 @@
 // Satış: fatura kesme akışı (Faz 2 3.2–3.4). Veri: e2e/seed.sql.
-const { chromium, exe, BASE, out } = require('./lib.cjs');
+const { chromium, exe, BASE, out, action, hasAction, actionNames, actionHref } = require('./lib.cjs');
 
 (async () => {
   const browser = await chromium.launch({ executablePath: exe });
@@ -113,12 +113,12 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await dlg.getByRole('checkbox').check();
     await dlg.getByRole('button', { name: 'Faturayı kes' }).click();
     await page.getByText('Fatura kesildi: KM-2026-00001').waitFor();
-    await page.getByRole('link', { name: 'Yazdır (PDF)' }).waitFor();
+    await actionHref(page, 'Yazdır (PDF)');
     await page.getByText(/Parti: SKT/).first().waitFor();
   });
   await page.screenshot({ path: `${out}/3-kesildi.png`, fullPage: true });
   await step('pdf', async () => {
-    const href = await page.getByRole('link', { name: 'Yazdır (PDF)' }).getAttribute('href');
+    const href = await actionHref(page, 'Yazdır (PDF)');
     const result = await page.evaluate(async url => {
       const r = await fetch(url);
       const bytes = new Uint8Array(await r.arrayBuffer());
@@ -187,9 +187,12 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
   await step('paid-status', async () => {
     const customer = '01900000-0000-7000-8000-0000000000c1';
     const id = secondUrl.split('/').pop();
-    const collect = page.getByRole('link', { name: 'Tahsilat gir' });
     await page.getByRole('heading', { name: /KM-2026-00002/ }).getByText('ödenmedi', { exact: true }).waitFor();
-    if (await collect.getAttribute('href') !== `/tahsilat/yeni?cari=${customer}&fatura=${id}`) throw new Error('tahsilat bağlantısı ' + await collect.getAttribute('href'));
+    // Kesilen faturanın işlemleri sağ üstteki "İşlemler" menüsündedir; iptal kırmızı yazar.
+    const names = (await actionNames(page)).join(' | ');
+    if (names !== 'Yazdır (PDF) | Tahsilat gir | İptal et') throw new Error('fatura işlemleri: ' + names);
+    const collect = await actionHref(page, 'Tahsilat gir');
+    if (collect !== `/tahsilat/yeni?cari=${customer}&fatura=${id}`) throw new Error('tahsilat bağlantısı ' + collect);
     const gross = Number((await page.evaluate(async id => (await (await fetch('/api/v1/sales-invoices/' + id)).json()).gross_amount, id)));
     // Havale tahsilatı, bu faturaya eşlenmiş.
     const account = crypto.randomUUID();
@@ -215,17 +218,17 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.getByRole('heading', { name: /KM-2026-00002/ }).getByText(`kalan ${euro(gross - 20)}`, { exact: true }).waitFor();
     await page.getByText('Tahsil edilen', { exact: true }).locator('..').getByText('20,00 EUR', { exact: true }).waitFor();
     await page.getByText('Kalan', { exact: true }).locator('..').getByText(euro(gross - 20), { exact: true }).waitFor();
-    await collect.waitFor();
+    await (await action(page, 'Tahsilat gir')).waitFor();
     await page.screenshot({ path: `${out}/3b-kismen-odendi.png`, fullPage: true });
     await pay((gross - 20).toFixed(2));
     await page.reload();
     await page.getByRole('heading', { name: /KM-2026-00002/ }).getByText('ödendi', { exact: true }).waitFor();
-    if (await collect.count()) throw new Error('ödenen faturada "Tahsilat gir" var');
+    if (await hasAction(page, 'Tahsilat gir')) throw new Error('ödenen faturada "Tahsilat gir" var');
   });
 
   await step('cancel-and-reissue', async () => {
     await page.goto(firstUrl);
-    await page.getByRole('button', { name: 'İptal et' }).click();
+    await (await action(page, 'İptal et')).click();
     const dlg = page.getByRole('region', { name: /iptal edilsin mi/ });
     await dlg.getByRole('button', { name: 'Faturayı iptal et' }).click();
     await dlg.getByText('İptal nedenini yazın.').waitFor();
@@ -394,8 +397,8 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
   await step('employee-no-cancel', async () => {
     await login(emp, 'ayse', 'calisan-parola-1');
     await emp.goto(secondUrl);
-    await emp.getByRole('link', { name: 'Yazdır (PDF)' }).waitFor();
-    if (await emp.getByRole('button', { name: 'İptal et' }).count()) throw new Error('cancel visible');
+    await actionHref(emp, 'Yazdır (PDF)');
+    if (await hasAction(emp, 'İptal et')) throw new Error('cancel visible');
     // Kalem tablosu telefonda sığar: "Tutar" sütunu kesilmez.
     const cut = await emp.evaluate(() => { const box = document.querySelector('main table').parentElement; return box.scrollWidth - box.clientWidth; });
     if (cut > 0) throw new Error(`kalem tablosu telefonda ${cut} px kesik`);

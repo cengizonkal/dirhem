@@ -7,8 +7,8 @@
 //! Yalnızca `payroll.manage` yetkisi olanlar görür.
 
 use dirhem_api_types::{
-    DocumentStatus, Employee, EmployeeInput, MoneyAccount, MoneyAccountKind, PayrollAccrual,
-    PayrollAccrualInput, Permission, SalaryPayment, SalaryPaymentInput,
+    DocumentStatus, Employee, EmployeeInput, Expense, MoneyAccount, MoneyAccountKind,
+    PayrollAccrual, PayrollAccrualInput, Permission, SalaryPayment, SalaryPaymentInput,
 };
 use dirhem_domain::{Currency, format};
 use leptos::prelude::*;
@@ -30,8 +30,8 @@ use crate::money_ui::{
 use crate::ui::{
     AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors, EmptyState,
     ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, IconLink, LEAD, LIST_CARD, LoadError,
-    NOTE_BOX, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, TextField, Toasts,
-    can, show_save_error, status_badge,
+    NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH,
+    THEAD, TextField, Toasts, can, show_save_error, status_badge,
 };
 
 /// Listenin adresi; personelin sayfasından dönüş buraya.
@@ -50,6 +50,18 @@ const MONTHS: [&str; 12] = [
     "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
     "Kasım", "Aralık",
 ];
+
+/// Açıklama satırındaki ve liste satırındaki bağlantı.
+const TEXT_LINK: &str = "font-medium text-sky-800 hover:underline";
+
+/// Prim düğmesinin adı: "Sosyal sigorta primleri" kategorisi için "Sosyal sigorta primi gir".
+/// Adı "primleri" ile bitmeyen kategoride ad olduğu gibi kalır.
+fn premium_button(category: &str) -> String {
+    match category.strip_suffix(" primleri") {
+        Some(stem) => format!("{stem} primi gir"),
+        None => format!("{category} gir"),
+    }
+}
 
 fn month_label(period: Date) -> String {
     format!(
@@ -103,8 +115,40 @@ fn PayrollBody() -> impl IntoView {
     let employees = LocalResource::new(api_money::employees);
     let accruals = LocalResource::new(api_money::accruals);
     let payments = LocalResource::new(api_money::salary_payments);
+    // Primler masraf fişidir (Giderler). Kullanıcı onları bu sayfada arar: her prim kategorisinin
+    // (personel maliyetine sayılan gider kategorisi) düğmesi ve girilen primlerin listesi burada.
+    let categories = LocalResource::new(api_money::expense_categories);
+    let premium_categories = Signal::derive(move || {
+        categories
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.input.is_active && c.input.personnel_cost)
+            .collect::<Vec<_>>()
+    });
+    let premiums = LocalResource::new(|| {
+        api_money::expenses(api_money::ExpenseFilter {
+            premiums: true,
+            ..Default::default()
+        })
+    });
     let open = RwSignal::new(None::<Open>);
-    let navigate = use_navigate();
+    // Sağ üstteki işlemler ("İşlemler" menüsü): maaş, her prim kategorisinin fişi, yeni kart.
+    let accrue = Callback::new(move |()| open.set(Some(Open::Accrual)));
+    let pay = Callback::new(move |()| open.set(Some(Open::Pay)));
+    let actions =
+        Signal::derive(move || {
+            let mut list = vec![
+                PageAction::run("Ayın maaşlarını yaz", accrue),
+                PageAction::run("Maaş öde", pay),
+            ];
+            list.extend(premium_categories.get().into_iter().map(|c| {
+                PageAction::link(premium_button(&c.input.name), premium_href(c.id, None))
+            }));
+            list.push(PageAction::link("Yeni personel", "/personel/yeni"));
+            list
+        });
     let refresh = Callback::new(move |()| {
         open.set(None);
         employees.refetch();
@@ -135,28 +179,20 @@ fn PayrollBody() -> impl IntoView {
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Personel"</h1>
-            <div class="flex flex-wrap gap-2">
-                <button type="button" class=SECONDARY_BUTTON on:click=move |_| open.set(Some(Open::Accrual))>
-                    "Ayın maaşlarını yaz"
-                </button>
-                <button type="button" class=SECONDARY_BUTTON on:click=move |_| open.set(Some(Open::Pay))>
-                    "Maaş öde"
-                </button>
-                <button
-                    type="button"
-                    class=PRIMARY_BUTTON
-                    on:click=move |_| navigate("/personel/yeni", Default::default())
-                >
-                    "Yeni personel"
-                </button>
-            </div>
+            <PageActions actions />
         </div>
         <p class=LEAD>
             "Her ay \"Ayın maaşlarını yaz\" ile o ayın maaşı personele borç yazılır; kasadan para çıkmaz. \
              Ödeme \"Maaş öde\" ile TL kasa ya da bankadan yapılır; ödenmemiş maaş personelin kartında \"Ödenecek\" olarak görünür."
         </p>
+        <p class=LEAD>
+            "Sigorta ve ihtiyat sandığı primleri \"İşlemler\" menüsündeki prim satırlarıyla masraf fişi olarak girilir. \
+             Girilen primler aşağıdaki \"Girilen primler\" listesinde, maaşlarla toplamı "
+            <A href="/raporlar/personnel-cost" attr:class=TEXT_LINK>"Personel maliyeti"</A>
+            " raporundadır."
+        </p>
         <AccountantNote text="Tahakkuk 770 Genel Yönetim Giderleri'ne borç, 335 Personele Borçlar'a alacak yazılır; maaş ödemesi 335'i kasa ya da banka hesabı karşılığında kapatır. Hesaplar kayıt kurallarından gelir (maaş gideri, personele borçlar)." />
-        // Tahakkuk ve ödeme bölümü başlıktaki düğmelerin altında açılır.
+        // Tahakkuk ve ödeme bölümü başlığın altında açılır.
         {move || match header_panel.get() {
             Some(Open::Accrual) => {
                 view! { <AccrualForm employees=active_list on_done=refresh on_close=close /> }.into_any()
@@ -196,7 +232,107 @@ fn PayrollBody() -> impl IntoView {
         <div class="mt-6 grid gap-6 lg:grid-cols-2">
             <AccrualList accruals open on_changed=refresh />
             <SalaryPaymentList payments open on_changed=refresh />
+            <PremiumList premiums />
         </div>
+    }
+}
+
+/// Prim kategorisinin düğmesi: masraf fişi o kategori (ve verildiyse personel) seçili açılır.
+fn premium_href(category: Uuid, employee: Option<Uuid>) -> String {
+    match employee {
+        Some(employee) => format!("/giderler/yeni?prim={category}&personel={employee}"),
+        None => format!("/giderler/yeni?prim={category}"),
+    }
+}
+
+/// Girilen primler: prim fişleri (masraf fişi), en yeni üstte. Fiş Giderler'dedir; satırdaki ad
+/// fişin sayfasını açar (düzeltme ve iptal orada). `own`: personelin sayfasındaki liste, yalnız o
+/// personelin primleri.
+#[component]
+fn PremiumList(
+    premiums: LocalResource<Result<Vec<Expense>, api::ApiError>>,
+    #[prop(optional)] own: bool,
+) -> impl IntoView {
+    let title = if own { "Primler" } else { "Girilen primler" };
+    view! {
+        <section aria-label=title>
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+                <h2 class="font-semibold">{title}</h2>
+                {(!own)
+                    .then(|| {
+                        view! {
+                            <A href="/giderler?prim=1" attr:class=format!("text-sm {TEXT_LINK}")>
+                                "Tümü Giderler'de"
+                            </A>
+                        }
+                    })}
+            </div>
+            {move || {
+                let list = match premiums.get() {
+                    None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
+                    Some(Err(error)) => return view! { <LoadError message=error.message() /> }.into_any(),
+                    Some(Ok(list)) => list,
+                };
+                if list.is_empty() {
+                    return view! {
+                        <EmptyState
+                            text=if own { "Bu personel için prim girilmedi." } else { "Henüz prim girilmedi." }
+                            hint="Sigorta ya da ihtiyat sandığı primini \"İşlemler\" menüsünden girin."
+                        />
+                    }
+                        .into_any();
+                }
+                let more = list.len() > RECENT;
+                view! {
+                    <ul class=CARD_LIST>
+                        {list
+                            .into_iter()
+                            .take(RECENT)
+                            .map(|e| {
+                                let posted = e.status == DocumentStatus::Posted;
+                                view! {
+                                    <li class=ROW>
+                                        <div class="flex flex-wrap items-start gap-x-4 gap-y-1">
+                                            <div class="min-w-0 flex-1 basis-40 break-words" class=("opacity-60", !posted)>
+                                                <A href=format!("/giderler/{}", e.id) attr:class=TEXT_LINK>
+                                                    {e.category_name.clone()}
+                                                </A>
+                                                {status_badge(e.status)}
+                                                <p class="text-sm text-slate-700">{e.input.description.clone()}</p>
+                                                <p class="text-xs text-slate-500">
+                                                    {format::date(e.input.expense_date)}
+                                                    {e
+                                                        .employee_name
+                                                        .clone()
+                                                        .filter(|_| !own)
+                                                        .map(|name| format!(" · {name}"))}
+                                                    {e.before_opening.then_some(" · geçiş öncesi (eski programdan)")}
+                                                </p>
+                                            </div>
+                                            <span
+                                                class="ml-auto whitespace-nowrap font-semibold tabular-nums"
+                                                class=("line-through", !posted)
+                                            >
+                                                {money(e.gross_amount, e.input.currency)}
+                                            </span>
+                                        </div>
+                                    </li>
+                                }
+                            })
+                            .collect_view()}
+                    </ul>
+                    {more
+                        .then(|| {
+                            view! {
+                                <p class="mt-2 text-xs text-slate-500">
+                                    {format!("Son {RECENT} prim fişi gösteriliyor; hepsi \"Tümü Giderler'de\" bağlantısında.")}
+                                </p>
+                            }
+                        })}
+                }
+                    .into_any()
+            }}
+        </section>
     }
 }
 
@@ -1017,14 +1153,23 @@ fn PayForm(
                     <TextField label="Tarih" value=date errors field="payment_date" input_type="date" />
                     <TextField label="Not" value=notes errors field="notes" max_length=500 class="sm:col-span-2" />
                 </div>
-                <p class="text-sm text-slate-600">
+                <p
+                    class="text-sm"
+                    class=("text-slate-600", move || owed().is_none_or(|owed| owed > Decimal::ZERO))
+                    class=("text-amber-800", move || owed().is_some_and(|owed| owed <= Decimal::ZERO))
+                >
                     {move || {
                         owed()
                             .map(|owed| {
-                                format!(
-                                    "Ödenecek bakiye: {}. Fazlası ödenemez (maaş avansı yok).",
-                                    money(owed, Currency::Try),
-                                )
+                                if owed > Decimal::ZERO {
+                                    format!(
+                                        "Ödenecek bakiye: {}. Fazlası ödenemez (maaş avansı yok).",
+                                        money(owed, Currency::Try),
+                                    )
+                                } else {
+                                    "Ödenecek maaş yok. Önce ayın maaşını yazın; yazılan maaş burada ödenir (maaş avansı yok)."
+                                        .to_owned()
+                                }
                             })
                     }}
                 </p>
@@ -1091,16 +1236,23 @@ fn BackLink() -> impl IntoView {
     }
 }
 
-/// Sayfa başlığı ve sağında listeye dönüş.
+/// Sayfa başlığı; sağında listeye dönüş ve (verildiyse) sayfanın işlemleri.
 #[component]
-fn PageTitle(title: String, #[prop(optional)] departed: bool) -> impl IntoView {
+fn PageTitle(
+    title: String,
+    #[prop(optional)] departed: bool,
+    #[prop(optional, into)] actions: Option<Signal<Vec<PageAction>>>,
+) -> impl IntoView {
     view! {
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {title}
                 {departed.then(|| view! { <Badge text="ayrıldı" /> })}
             </h1>
-            <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Personel"</A>
+            <div class="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Personel"</A>
+                {actions.map(|actions| view! { <PageActions actions /> })}
+            </div>
         </div>
     }
 }
@@ -1165,22 +1317,68 @@ fn EmployeeLoader(id: Uuid) -> impl IntoView {
 }
 
 /// Personelin sayfası: ödenecek tutar ve "Maaş öde", ekstre, kart bilgileri (form), geçmiş.
+/// Personelin sayfasında düğmelerin altında açılan bölüm.
+#[derive(Clone, Copy, PartialEq)]
+enum PersonPanel {
+    Accrue,
+    Pay,
+}
+
 #[component]
 fn EmployeeView(employee: Employee, on_reload: Callback<()>) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let navigate = use_navigate();
     let id = employee.id;
     let balance = employee.balance_try;
-    let paying = RwSignal::new(false);
+    let active = employee.input.is_active;
+    let panel = RwSignal::new(None::<PersonPanel>);
     let saved = Callback::new(move |employee: Employee| {
         toasts.show(format!("Personel kaydedildi: {}", employee.input.name));
         on_reload.run(());
     });
-    let paid = Callback::new(move |()| {
-        paying.set(false);
+    let done = Callback::new(move |()| {
+        panel.set(None);
         on_reload.run(());
     });
+    let close = Callback::new(move |()| panel.set(None));
+    let categories = LocalResource::new(api_money::expense_categories);
+    // Sağ üstteki işlemler ("İşlemler" menüsü). Ayrılan personele maaş yazılmaz; kalan alacağı
+    // ödenir. "Maaş öde" hep vardır: ödenecek maaş yoksa bölüm nedenini ve yapılacak işi yazar.
+    // Her prim kategorisinin satırı masraf fişini kategori ve bu personel seçili açar.
+    let accrue = Callback::new(move |()| panel.set(Some(PersonPanel::Accrue)));
+    let pay = Callback::new(move |()| panel.set(Some(PersonPanel::Pay)));
+    let actions = Signal::derive(move || {
+        let mut list = Vec::new();
+        if active {
+            list.push(PageAction::run("Ayın maaşını yaz", accrue));
+        }
+        list.push(PageAction::run("Maaş öde", pay));
+        list.extend(
+            categories
+                .get()
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|c| c.input.is_active && c.input.personnel_cost)
+                .map(|c| {
+                    PageAction::link(premium_button(&c.input.name), premium_href(c.id, Some(id)))
+                }),
+        );
+        list
+    });
+    // "Ayın maaşını yaz" bölümü yalnız bu personelle açılır.
+    let only = {
+        let employee = employee.clone();
+        Signal::derive(move || vec![employee.clone()])
+    };
     let back = Callback::new(move |()| navigate(LIST, Default::default()));
+    // Bu personelin primleri (masraf fişi).
+    let premiums = LocalResource::new(move || {
+        api_money::expenses(api_money::ExpenseFilter {
+            employee_id: Some(id),
+            ..Default::default()
+        })
+    });
     let fact = |label: &'static str, value: String, alert: bool| {
         view! {
             <div>
@@ -1191,7 +1389,7 @@ fn EmployeeView(employee: Employee, on_reload: Callback<()>) -> impl IntoView {
     };
     let fixed = employee.clone();
     view! {
-        <PageTitle title=employee.input.name.clone() departed=!employee.input.is_active />
+        <PageTitle title=employee.input.name.clone() departed=!employee.input.is_active actions />
         <div class="mt-3 flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl bg-white px-4 py-3 shadow-sm">
             <dl class="flex flex-wrap gap-x-8 gap-y-2 text-sm">
                 {employee
@@ -1202,33 +1400,26 @@ fn EmployeeView(employee: Employee, on_reload: Callback<()>) -> impl IntoView {
                 {fact("Net maaş", money(employee.input.net_salary, Currency::Try), false)}
                 {fact("Ödenecek", money(balance, Currency::Try), balance > Decimal::ZERO)}
             </dl>
-            // Alacağı olmayana ödeme yapılamaz (maaş avansı yok): düğme çıkmaz.
-            {(balance > Decimal::ZERO)
-                .then(|| {
-                    view! {
-                        <button
-                            type="button"
-                            class=format!("{SECONDARY_BUTTON} ml-auto")
-                            on:click=move |_| paying.set(true)
-                        >
-                            "Maaş öde"
-                        </button>
-                    }
-                })}
         </div>
-        // Ödeme bölümü düğmenin altında açılır.
-        <Show when=move || paying.get()>
-            <PayForm
-                fixed=fixed.clone()
-                on_done=paid
-                on_close=Callback::new(move |()| paying.set(false))
-            />
-        </Show>
+        // Maaş yazma ve ödeme bölümü özetin altında açılır.
+        {move || match panel.get() {
+            Some(PersonPanel::Accrue) => {
+                view! { <AccrualForm employees=only on_done=done on_close=close /> }.into_any()
+            }
+            Some(PersonPanel::Pay) => {
+                view! { <PayForm fixed=fixed.clone() on_done=done on_close=close /> }.into_any()
+            }
+            None => ().into_any(),
+        }}
 
         <section class="mt-6" aria-label="Ekstre">
             <h2 class="font-semibold">"Ekstre"</h2>
             <EmployeeStatementView id />
         </section>
+
+        <div class="mt-6 max-w-3xl">
+            <PremiumList premiums own=true />
+        </div>
 
         <section class="mt-6" aria-label="Kart bilgileri">
             <h2 class="font-semibold">"Kart bilgileri"</h2>

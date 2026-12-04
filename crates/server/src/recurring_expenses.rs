@@ -478,6 +478,7 @@ async fn run(
         vat_amount: request.vat_amount,
         vat_deductible: template.vat_deductible,
         notes: request.notes,
+        employee_id: None,
     };
     let (created, expense) = expenses::create(
         &state.db,

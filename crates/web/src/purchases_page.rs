@@ -27,8 +27,8 @@ use uuid::Uuid;
 use crate::api::{self, PartyRole};
 use crate::api_buying;
 use crate::buying_ui::{
-    Attachments, CANCEL_BUTTON, PartyChoice, PartyPicker, document_badge, failure_text,
-    fix_summary, iso, lot_no_text, parse_iso, query_param, today,
+    Attachments, PartyChoice, PartyPicker, document_badge, failure_text, fix_summary, iso,
+    lot_no_text, parse_iso, query_param, today,
 };
 use crate::history::CardHistory;
 use crate::money_ui::ReasonPanel;
@@ -37,8 +37,8 @@ use crate::sales_list::payment_badge;
 use crate::ui::{
     ACTION_BAR, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert,
     Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts, Tone, Unsaved,
-    UnsavedGuard, can, sized_input,
+    PageAction, PageActions, PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts,
+    Tone, Unsaved, UnsavedGuard, can, sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -1568,7 +1568,7 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
             "Bu alış iptal edildi: partileri stoktan çıktı, tedarikçiye yazılan borç geri alındı."
         }
         _ if pay_href.is_some() => {
-            "Alış kesinleşti; değiştirilemez. Tedarikçiye ödediğinizde \"Ödeme gir\"e basın. Alış yanlışsa iptal edip yeniden girin."
+            "Alış kesinleşti; değiştirilemez. Tedarikçiye ödediğinizde ödemeyi \"Ödeme gir\" ile girin. Alış yanlışsa iptal edip yeniden girin."
         }
         _ => "Alış kesinleşti; değiştirilemez. Alış yanlışsa iptal edip yeniden girin.",
     };
@@ -1599,6 +1599,21 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
         ),
         _ => String::new(),
     };
+    // Sağ üstteki işlemler: ödeme (açık tutarı olan alışta) ve iptal (izin varsa).
+    let start_cancel = Callback::new(move |()| {
+        error.set(None);
+        cancelling.set(true);
+    });
+    let actions = Signal::derive(move || {
+        let mut list = Vec::new();
+        if let Some(href) = pay_href.clone() {
+            list.push(PageAction::link("Ödeme gir", href));
+        }
+        if posted && can_cancel.get() {
+            list.push(PageAction::run("İptal et", start_cancel).danger());
+        }
+        list
+    });
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
@@ -1608,23 +1623,11 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
             </h1>
             <div class="flex flex-wrap items-center gap-3">
                 <A href="/alis" attr:class="text-sm text-sky-800 hover:underline">"← Alışlar"</A>
-                {pay_href.map(|href| view! { <A href=href attr:class=PRIMARY_BUTTON>"Ödeme gir"</A> })}
-                <Show when=move || posted && can_cancel.get()>
-                    <button
-                        type="button"
-                        class=CANCEL_BUTTON
-                        on:click=move |_| {
-                            error.set(None);
-                            cancelling.set(true);
-                        }
-                    >
-                        "İptal et"
-                    </button>
-                </Show>
+                <PageActions actions />
             </div>
         </div>
         <p class=LEAD>{lead}</p>
-        // İptal bölümü sayfanın içinde, düğmenin altında açılır.
+        // İptal bölümü sayfanın içinde, başlığın altında açılır.
         <Show when=move || cancelling.get()>
             <ReasonPanel
                 title="Alış iptal edilsin mi?"

@@ -814,6 +814,25 @@ async fn salaries_premiums_and_expenses_go_to_the_ledger_with_their_old_dates(db
     assert!(expenses.iter().all(|e| e.before_opening
         && e.input.money_account_id.is_none()
         && e.input.payee_id.is_none()));
+    // Prim süzgeci (Personel sayfasındaki "Girilen primler"): yalnız personel maliyetine sayılan
+    // kategorilerin fişleri.
+    let premiums: Vec<Expense> = admin
+        .get("/api/v1/expenses?from=2026-01-01&to=2026-12-31&personnel_cost=true")
+        .await
+        .json();
+    let is_premium = |e: &Expense| e.category_name.ends_with("primleri");
+    assert!(!premiums.is_empty() && premiums.iter().all(is_premium));
+    // Aktarılan prim personeline bağlanır: personelin sayfasındaki "Primler" listesinde görünür.
+    assert!(
+        premiums
+            .iter()
+            .all(|e| e.input.employee_id.is_some() && e.employee_name.is_some()),
+        "{premiums:#?}"
+    );
+    assert_eq!(
+        premiums.len(),
+        expenses.iter().filter(|&e| is_premium(e)).count()
+    );
     let rent = expenses
         .iter()
         .find(|e| e.category_name == "Kira")
@@ -823,14 +842,15 @@ async fn salaries_premiums_and_expenses_go_to_the_ledger_with_their_old_dates(db
         (Currency::Try, dec!(60000))
     );
     assert_eq!(rent.input.description, "EV SAHİBİ");
-    let fund: (bool, String) = sqlx::query_as(
-        "SELECT c.personnel_cost, a.code FROM expense_categories c
+    // Prim KDV'sizdir: kategori %0 ile açılır (boş oran masraf fişini %16 ile açardı).
+    let fund: (bool, String, Option<Decimal>) = sqlx::query_as(
+        "SELECT c.personnel_cost, a.code, c.vat_percent FROM expense_categories c
            JOIN accounts a ON a.id = c.account_id WHERE c.name = 'İhtiyat sandığı primleri'",
     )
     .fetch_one(&db)
     .await
     .unwrap();
-    assert_eq!(fund, (true, "770".to_owned()));
+    assert_eq!(fund, (true, "770".to_owned(), Some(Decimal::ZERO)));
 
     assert!(
         notes

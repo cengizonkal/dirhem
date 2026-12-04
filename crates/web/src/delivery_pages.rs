@@ -22,7 +22,7 @@ use crate::money_ui::{ReasonPanel, money};
 use crate::share::{SharePdf, file_safe};
 use crate::ui::{
     ConfirmButton, EmptyState, ErrorAlert, INPUT, LEAD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    SECONDARY_BUTTON, Toasts, can,
+    PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
 };
 
 // ---------------------------------------------------------------------------
@@ -303,27 +303,25 @@ fn PickingView(list: PickingList) -> impl IntoView {
     let goods: Vec<&PickingLine> = list.lines.iter().filter(|l| !l.service).collect();
     let total: u32 = goods.iter().map(|l| l.quantity).sum();
     let summary = format!("{} kalem · {total} adet", goods.len());
-    let print = |_| {
+    // Sağ üstteki işlemler: yazdırma ve (teslim edilmediyse) teslim işareti; işaret onay ister.
+    let print = Callback::new(|()| {
         let _ = window().print();
-    };
+    });
+    let actions = Signal::derive(move || {
+        let mut list = vec![PageAction::run("Yazdır", print)];
+        if !delivery.with(Delivery::is_delivered) {
+            list.push(
+                PageAction::run("Teslim edildi", mark).confirm(question.clone(), DELIVER_CONFIRM),
+            );
+        }
+        list
+    });
     view! {
         <style>{PRINT_CSS}</style>
         <div class="max-w-3xl print:max-w-none">
             <div class="flex flex-wrap items-center justify-between gap-3 print:hidden">
                 <A href=format!("/satis/{id}") attr:class="text-sm text-sky-800 hover:underline">"← Fatura"</A>
-                <div class="flex flex-wrap gap-2">
-                    <button type="button" class=SECONDARY_BUTTON on:click=print>"Yazdır"</button>
-                    <Show when=move || !delivery.with(Delivery::is_delivered)>
-                        <ConfirmButton
-                            label="Teslim edildi"
-                            confirm=DELIVER_CONFIRM
-                            question=question.clone()
-                            class=PRIMARY_BUTTON
-                            disabled=busy
-                            on_confirm=mark
-                        />
-                    </Show>
-                </div>
+                <PageActions actions />
             </div>
             <div class="mt-2 print:hidden"><ErrorAlert message=problem /></div>
 

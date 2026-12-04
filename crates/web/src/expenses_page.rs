@@ -29,8 +29,9 @@ use crate::money_ui::{
 use crate::ui::{
     ACTION_BAR, AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors,
     EmptyState, ErrorAlert, Field, FilterField, FormActions, FormErrors, INPUT, IconButton, LEAD,
-    LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, TextField,
-    Toasts, Unsaved, UnsavedGuard, can, show_save_error, sized_input, status_badge,
+    LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, PageHeader, Panel,
+    SECONDARY_BUTTON, TextField, Toasts, Unsaved, UnsavedGuard, can, show_save_error, sized_input,
+    status_badge,
 };
 
 /// Listenin adresi; fişin sayfasından dönüş buraya.
@@ -54,9 +55,6 @@ pub fn usual_currency(accounts: &[MoneyAccount]) -> Option<Currency> {
 
 /// Sunucunun bir seferde verdiği en çok fiş.
 const LIST_LIMIT: usize = 500;
-
-/// İptal başlatan düğme (kırmızı çerçeveli).
-const CANCEL_BUTTON: &str = "rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -145,7 +143,36 @@ pub fn ExpensesPage() -> impl IntoView {
 struct ListFilter {
     from: String,
     to: String,
-    category: Option<Uuid>,
+    category: CategoryPick,
+}
+
+/// Kategori süzgeci: hepsi, bütün prim kategorileri (personel maliyetine sayılanlar) ya da tek
+/// kategori.
+#[derive(Clone, Copy, PartialEq)]
+enum CategoryPick {
+    All,
+    Premiums,
+    One(Uuid),
+}
+
+/// Kategori kutusunda "bütün primler" seçeneğinin değeri.
+const PREMIUMS: &str = "prim";
+
+impl CategoryPick {
+    /// Kutudaki değer: boş, `prim` ya da kategorinin kimliği.
+    fn parse(value: &str) -> Self {
+        match value {
+            PREMIUMS => Self::Premiums,
+            other => other.parse().map_or(Self::All, Self::One),
+        }
+    }
+
+    fn id(self) -> Option<Uuid> {
+        match self {
+            Self::One(id) => Some(id),
+            Self::All | Self::Premiums => None,
+        }
+    }
 }
 
 thread_local! {
@@ -154,14 +181,24 @@ thread_local! {
 
 #[component]
 fn ExpenseList() -> impl IntoView {
-    // İlk açılışta bu ayın fişleri.
-    let start = FILTER
-        .with(|f| f.borrow().clone())
-        .unwrap_or_else(|| ListFilter {
-            from: iso(month_start(today())),
+    // `/giderler?prim=1` (Personel sayfasındaki "Girilen primler"): bütün primler, bütün
+    // tarihler. Yoksa saklanan süzgeç; ilk açılışta bu ayın fişleri.
+    let premiums_asked = use_query_map().with_untracked(|q| q.get_str("prim").is_some());
+    let start = if premiums_asked {
+        ListFilter {
+            from: String::new(),
             to: String::new(),
-            category: None,
-        });
+            category: CategoryPick::Premiums,
+        }
+    } else {
+        FILTER
+            .with(|f| f.borrow().clone())
+            .unwrap_or_else(|| ListFilter {
+                from: iso(month_start(today())),
+                to: String::new(),
+                category: CategoryPick::All,
+            })
+    };
     let from = RwSignal::new(start.from);
     let to = RwSignal::new(start.to);
     let category = RwSignal::new(start.category);
@@ -184,12 +221,20 @@ fn ExpenseList() -> impl IntoView {
         let (from_value, to_value, category_value) = (from.get(), to.get(), category.get());
         let this_month = month.clone();
         async move {
-            let default_month =
-                from_value == this_month && to_value.is_empty() && category_value.is_none();
-            let list = api_money::expenses(from_value, to_value, category_value).await?;
+            let default_month = from_value == this_month
+                && to_value.is_empty()
+                && category_value == CategoryPick::All;
+            let list = api_money::expenses(api_money::ExpenseFilter {
+                from: from_value,
+                to: to_value,
+                category_id: category_value.id(),
+                premiums: category_value == CategoryPick::Premiums,
+                employee_id: None,
+            })
+            .await?;
             if list.is_empty() && default_month && !tried.get_value() {
                 tried.set_value(true);
-                let all = api_money::expenses(String::new(), String::new(), None).await?;
+                let all = api_money::expenses(api_money::ExpenseFilter::default()).await?;
                 if !all.is_empty() {
                     widened.set(true);
                     from.set(String::new());
@@ -203,19 +248,19 @@ fn ExpenseList() -> impl IntoView {
         widened.get()
             && from.with(String::is_empty)
             && to.with(String::is_empty)
-            && category.with(Option::is_none)
+            && category.get() == CategoryPick::All
     };
     // Süzgeç varsayılandan (bu ay) farklı mı: boş listenin metni buna göre değişir. İlk
     // açılıştaki ay süzgeç sayılmaz.
     let filtered = move || {
         from.with(|f| *f != this_month)
             || !to.with(String::is_empty)
-            || category.with(Option::is_some)
+            || category.get() != CategoryPick::All
     };
     let clear = move |_| {
         from.set(String::new());
         to.set(String::new());
-        category.set(None);
+        category.set(CategoryPick::All);
     };
 
     view! {
@@ -229,9 +274,12 @@ fn ExpenseList() -> impl IntoView {
             <FilterField label="Kategori">
                 <select
                     class=sized_input("w-56")
-                    on:change=move |event| category.set(event_target_value(&event).parse().ok())
+                    on:change=move |event| category.set(CategoryPick::parse(&event_target_value(&event)))
                 >
-                    <option value="" selected=move || category.with(Option::is_none)>"Tümü"</option>
+                    <option value="" selected=move || category.get() == CategoryPick::All>"Tümü"</option>
+                    <option value=PREMIUMS selected=move || category.get() == CategoryPick::Premiums>
+                        "Primler (personel maliyeti)"
+                    </option>
                     {move || {
                         categories
                             .get()
@@ -243,7 +291,7 @@ fn ExpenseList() -> impl IntoView {
                                 view! {
                                     <option
                                         value=id.to_string()
-                                        selected=move || category.get() == Some(id)
+                                        selected=move || category.get() == CategoryPick::One(id)
                                     >
                                         {c.input.name}
                                     </option>
@@ -549,30 +597,36 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     let paid = payment_text(&expense);
     let input = expense.input.clone();
 
+    // Sağ üstteki işlemler. Düzeltme eski fişi iptal eder: ikisi de iptal izni ister.
+    let start_cancel = Callback::new(move |()| {
+        error.set(None);
+        cancelling.set(true);
+    });
+    let actions = Signal::derive(move || {
+        let mut list = Vec::new();
+        if can_cancel.get() {
+            if can_correct {
+                list.push(PageAction::link(
+                    "Düzelt",
+                    format!("/giderler/yeni?duzelt={id}"),
+                ));
+            }
+            if posted {
+                list.push(PageAction::run("İptal et", start_cancel).danger());
+            }
+        }
+        list
+    });
+
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Masraf fişi" {status_badge(status)}</h1>
             <div class="flex flex-wrap items-center gap-3">
                 <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
-                // Düzeltme eski fişi iptal eder: iptal izni ister.
-                <Show when=move || can_correct && can_cancel.get()>
-                    <A href=format!("/giderler/yeni?duzelt={id}") attr:class=SECONDARY_BUTTON>"Düzelt"</A>
-                </Show>
-                <Show when=move || posted && can_cancel.get()>
-                    <button
-                        type="button"
-                        class=CANCEL_BUTTON
-                        on:click=move |_| {
-                            error.set(None);
-                            cancelling.set(true);
-                        }
-                    >
-                        "İptal et"
-                    </button>
-                </Show>
+                <PageActions actions />
             </div>
         </div>
-        // İptal bölümü sayfanın içinde, düğmenin altında açılır.
+        // İptal bölümü sayfanın içinde, başlığın altında açılır.
         <Show when=move || cancelling.get()>
             <ReasonPanel
                 title="Masraf fişi iptal edilsin mi?"
@@ -591,6 +645,20 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
             </p>
             {info("Tarih", format::date(input.expense_date))}
             {info("Kategori", expense.category_name.clone())}
+            {expense
+                .employee_name
+                .clone()
+                .zip(input.employee_id)
+                .map(|(name, employee)| {
+                    view! {
+                        <p>
+                            <span class="text-slate-500">"Personel: "</span>
+                            <A href=format!("/personel/{employee}") attr:class="text-sky-800 hover:underline">
+                                {name}
+                            </A>
+                        </p>
+                    }
+                })}
             {info("Ödeme", paid)}
             {info("Belge no", input.document_no.clone().unwrap_or_else(|| "—".to_owned()))}
             {info("Tutar (KDV hariç)", money(input.net_amount, code))}
@@ -700,10 +768,49 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
             currency: None,
         })
     }));
+    // `/giderler/yeni?prim={kategori}` (Personel sayfasındaki prim düğmeleri): kategori seçili
+    // gelir, kutu yalnız prim kategorilerini (personel maliyetine sayılanlar) gösterir. Böyle
+    // kategori yoksa hepsi kalır.
+    let asked =
+        use_query_map().with_untracked(|q| q.get_str("prim").map(|id| id.parse::<Uuid>().ok()));
+    let premium = !correcting && asked.is_some();
+    let asked_category = asked.flatten();
+    // Prim fişinin personeli: `&personel={kimlik}` (personelin sayfasındaki prim düğmeleri) ya da
+    // düzeltilen fişteki personel. "Personel" alanı yalnız prim kategorisinde çıkar.
+    let asked_employee = use_query_map()
+        .with_untracked(|q| q.get_str("personel").and_then(|id| id.parse::<Uuid>().ok()))
+        .filter(|_| premium);
+    let employee = RwSignal::new(old_input.and_then(|i| i.employee_id).or(asked_employee));
+    // Personel listesini yalnız "Personel ve maaş" izni olan alır; izni olmayana alan çıkmaz
+    // (düzeltilen fişin personeli yerinde kalır).
+    let can_payroll = can(Permission::PayrollManage);
+    let employees = LocalResource::new(move || {
+        let allowed = can_payroll.get();
+        async move {
+            if allowed {
+                api_money::employees().await.unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        }
+    });
+    // Seçili kategori prim kategorisi mi (personel maliyetine sayılır).
+    let premium_category = Signal::derive(move || {
+        let chosen = category.get();
+        categories
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .iter()
+            .any(|c| Some(c.id) == chosen && c.input.personnel_cost)
+    });
+    let show_employee = Signal::derive(move || {
+        premium_category.get() && !employees.get().unwrap_or_default().is_empty()
+    });
     let currency = RwSignal::new(old_input.map_or(Currency::Try, |i| i.currency));
     // Para birimi etkin hesapların para birimiyle başlar; kullanıcı seçtiyse (ya da fişten
-    // geldiyse) dokunulmaz.
-    let currency_chosen = RwSignal::new(correcting);
+    // geldiyse) dokunulmaz. Prim fişi TL başlar: primler, maaşlar gibi, TL ödenir.
+    let currency_chosen = RwSignal::new(correcting || premium);
     Effect::new(move |_| {
         let list = account_list.get();
         if !currency_chosen.get_untracked()
@@ -790,6 +897,38 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
         });
         vat_percent.set(rate.map_or_else(|| GENERAL_VAT_PERCENT.to_owned(), format::percent));
     };
+    let choices = Signal::derive(move || {
+        let active: Vec<ExpenseCategory> = categories
+            .get()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|c| c.input.is_active)
+            .collect();
+        if premium && active.iter().any(|c| c.input.personnel_cost) {
+            active
+                .into_iter()
+                .filter(|c| c.input.personnel_cost)
+                .collect()
+        } else {
+            active
+        }
+    });
+    // İstenen kategori seçili gelir; istenmediyse ve tek prim kategorisi varsa o.
+    Effect::new(move |_| {
+        let list = choices.get();
+        if !premium || category.get_untracked().is_some() {
+            return;
+        }
+        let wanted = asked_category.filter(|id| list.iter().any(|c| c.id == *id));
+        let only = match list.as_slice() {
+            [only] if only.input.personnel_cost => Some(only.id),
+            _ => None,
+        };
+        if let Some(id) = wanted.or(only) {
+            choose_category(Some(id));
+        }
+    });
 
     let opened = {
         let navigate = navigate.clone();
@@ -905,6 +1044,10 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
             vat_amount: vat,
             vat_deductible: vat_deductible.get_untracked(),
             notes: Some(notes.get_untracked().trim().to_owned()).filter(|n| !n.is_empty()),
+            // Personel yalnız prim fişine bağlanır.
+            employee_id: employee
+                .get_untracked()
+                .filter(|_| premium_category.get_untracked()),
         };
         if unchanged(&input) {
             errors.clear();
@@ -940,19 +1083,35 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
         <UnsavedGuard>
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h1 class="text-xl font-semibold">
-                    {if correcting { "Masraf fişini düzelt" } else { "Yeni masraf fişi" }}
+                    {if correcting {
+                        "Masraf fişini düzelt"
+                    } else if premium {
+                        "Yeni prim fişi"
+                    } else {
+                        "Yeni masraf fişi"
+                    }}
                 </h1>
-                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
+                {if premium {
+                    view! {
+                        <A href="/personel" attr:class="text-sm text-sky-800 hover:underline">"← Personel"</A>
+                    }
+                        .into_any()
+                } else {
+                    view! { <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A> }
+                        .into_any()
+                }}
             </div>
             <p class=LEAD>
                 {if correcting {
                     "Yanlış alanı düzeltin, sonra \"Düzeltilmiş fişi kes\"e basın. Eski fiş iptal edilir ve yerine bu fiş kesilir; belge ekleri yeni fişe geçer."
+                } else if premium {
+                    "Sigorta ya da ihtiyat sandığı primi masraf fişiyle girilir: kategoriyi kontrol edin, tutarı yazın. Fiş kesilince kesinleşir; \"Personel\" sayfasındaki \"Girilen primler\" listesinde ve \"Giderler\" sayfasında görünür. Yanlış yazdıysanız, fişin sayfasındaki \"Düzelt\" ile düzeltirsiniz."
                 } else {
                     "Fiş kesilince kesinleşir. Yanlış yazdıysanız, fişin sayfasındaki \"Düzelt\" ile düzeltirsiniz. \"Fişi kes\"ten sonra fişin sayfası açılır; faturanın ya da fişin fotoğrafını orada ekleyin."
                 }}
             </p>
             <form novalidate on:submit=submit>
-                <section class="mt-4 grid max-w-3xl gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-2">
+                <section class="mt-4 grid max-w-3xl grid-cols-1 gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-2">
                     <Field label="Tarih" error=errors.get("expense_date")>
                         <input
                             type="date"
@@ -961,7 +1120,11 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                             aria-invalid=errors.invalid("expense_date")
                         />
                     </Field>
-                    <Field label="Kategori" error=errors.get("category_id")>
+                    <Field
+                        label="Kategori"
+                        error=errors.get("category_id")
+                        hint=premium.then_some("Yalnız prim kategorileri")
+                    >
                         <select
                             class=INPUT
                             aria-invalid=errors.invalid("category_id")
@@ -969,12 +1132,9 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                         >
                             <option value="" selected=move || category.with(Option::is_none)>"Seçin"</option>
                             {move || {
-                                categories
+                                choices
                                     .get()
-                                    .and_then(Result::ok)
-                                    .unwrap_or_default()
                                     .into_iter()
-                                    .filter(|c| c.input.is_active)
                                     .map(|c| {
                                         let id = c.id;
                                         view! {
@@ -990,13 +1150,50 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                             }}
                         </select>
                     </Field>
+                    <Show when=move || show_employee.get()>
+                        <Field
+                            label="Personel"
+                            error=errors.get("employee_id")
+                            hint="Primin kimin için olduğu. Fiş bu personelin sayfasında da görünür. Birkaç kişinin primi tek fişteyse boş bırakın."
+                            class="sm:col-span-2"
+                        >
+                            <select
+                                class=INPUT
+                                aria-invalid=errors.invalid("employee_id")
+                                on:change=move |event| employee.set(event_target_value(&event).parse().ok())
+                            >
+                                <option value="" selected=move || employee.with(Option::is_none)>
+                                    "Seçilmedi"
+                                </option>
+                                {move || {
+                                    employees
+                                        .get()
+                                        .unwrap_or_default()
+                                        .into_iter()
+                                        .filter(|e| e.input.is_active || employee.get() == Some(e.id))
+                                        .map(|e| {
+                                            let id = e.id;
+                                            view! {
+                                                <option
+                                                    value=id.to_string()
+                                                    selected=move || employee.get() == Some(id)
+                                                >
+                                                    {e.input.name}
+                                                </option>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </select>
+                        </Field>
+                    </Show>
                     <TextField
                         label="Açıklama"
                         value=description
                         errors
                         field="description"
                         max_length=200
-                        hint="Ör. Kasım kirası"
+                        hint=if premium { "Ör. Kasım 2026 primi" } else { "Ör. Kasım kirası" }
                         class="sm:col-span-2"
                     />
                     <Field label="Ödeme" error=no_error()>

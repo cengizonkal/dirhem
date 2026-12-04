@@ -288,17 +288,27 @@ pub async fn expense_accounts() -> Result<Vec<AccountOption>, ApiError> {
     get("/api/v1/expense-accounts").await
 }
 
-pub async fn expenses(
-    from: String,
-    to: String,
-    category_id: Option<Uuid>,
-) -> Result<Vec<Expense>, ApiError> {
+/// Masraf fişi listesinin süzgeci; boş süzgeç bütün fişlerdir.
+#[derive(Clone, Default)]
+pub struct ExpenseFilter {
+    pub from: String,
+    pub to: String,
+    pub category_id: Option<Uuid>,
+    /// Yalnız personel maliyetine sayılan kategorilerin (primler) fişleri.
+    pub premiums: bool,
+    /// Yalnız bu personele bağlı fişler.
+    pub employee_id: Option<Uuid>,
+}
+
+pub async fn expenses(filter: ExpenseFilter) -> Result<Vec<Expense>, ApiError> {
     get(&format!(
         "/api/v1/expenses{}",
         query(&[
-            ("from", Some(from)),
-            ("to", Some(to)),
-            ("category_id", category_id.map(|id| id.to_string())),
+            ("from", Some(filter.from)),
+            ("to", Some(filter.to)),
+            ("category_id", filter.category_id.map(|id| id.to_string())),
+            ("personnel_cost", filter.premiums.then(|| "true".to_owned())),
+            ("employee_id", filter.employee_id.map(|id| id.to_string())),
         ])
     ))
     .await
