@@ -103,6 +103,67 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.screenshot({ path: `${out}/reports-3-olu-stok.png`, fullPage: true });
   });
 
+  // Gider dağılımındaki satır gider dökümünü açar: aynı dönem, satırın belgeleri, aynı toplam.
+  // Belgeden ve dökümden geri dönünce raporun seçenekleri yerinde durur.
+  await step('expense-detail', async () => {
+    const rent = await page.evaluate(async () => {
+      const call = async (method, url, body) => {
+        const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+        const t = await r.text();
+        if (!r.ok) throw new Error(`${method} ${url} ${r.status} ${t}`);
+        return t ? JSON.parse(t) : null;
+      };
+      const today = new Date();
+      const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const till = await call('PUT', '/api/v1/money-accounts/' + crypto.randomUUID(), { kind: 'cash', name: 'Kasa TL', currency: 'TRY', iban: null, is_active: true });
+      const categories = await call('GET', '/api/v1/expense-categories');
+      const ids = {};
+      for (const [category, description, amount] of [['Kira', 'Dükkân kirası', '10000'], ['Elektrik', 'Elektrik faturası', '2500']]) {
+        ids[category] = crypto.randomUUID();
+        await call('PUT', '/api/v1/expenses/' + ids[category], {
+          expense_date: date, category_id: categories.find(c => c.name === category).id, description, document_no: 'F-' + amount,
+          payee_id: null, money_account_id: till.id, currency: 'TRY', net_amount: amount, vat_percent: '0',
+          vat_amount: null, vat_deductible: true, notes: null,
+        });
+      }
+      return ids.Kira;
+    });
+    await page.goto(BASE + '/raporlar/expense-breakdown');
+    await page.getByRole('heading', { name: 'Gider dağılımı · Kategori' }).waitFor();
+    await page.locator('tfoot').getByText('250,00').waitFor();
+    // Seçenek değişince adrese yazılır; ilk açılışta adres yalındır.
+    if (new URL(page.url()).search !== '') throw new Error('ilk açılışta adres değişti: ' + page.url());
+    await page.getByRole('combobox', { name: 'Para birimi' }).selectOption('TRY');
+    await page.locator('tfoot').getByText('12.500,00').waitFor();
+    await page.waitForURL(/expense-breakdown\?.*currency=TRY/);
+    // Grafikteki ad da bağlantıdır; tablodakine basılır.
+    if (await page.getByRole('link', { name: 'Kira', exact: true }).count() !== 2) throw new Error('grafikte ya da tabloda Kira bağlantısı yok');
+    await page.locator('tbody').getByRole('link', { name: 'Kira', exact: true }).click();
+    await page.getByRole('heading', { name: 'Gider dökümü · Kira' }).waitFor();
+    const foot = page.locator('tfoot');
+    await foot.getByText('1 satır').waitFor();
+    await foot.getByText('10.000,00').waitFor();
+    if (await page.getByRole('combobox', { name: 'Kategori' }).inputValue() !== 'Kira') throw new Error('kategori adresten gelmedi');
+    if (await page.locator('tbody tr').count() !== 1) throw new Error('dökümde başka kategori var');
+    await page.screenshot({ path: `${out}/reports-4-gider-dokumu.png`, fullPage: true });
+    // Belge kendi sayfasında açılır; geri dönünce döküm aynı süzgeçle durur.
+    await page.locator('tbody').getByRole('link', { name: 'Dükkân kirası' }).click();
+    await page.waitForURL('**/giderler/' + rent);
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Gider dökümü · Kira' }).waitFor();
+    // Kategori kutusu listeyi değiştirir: "Tümü" iki fişi de gösterir.
+    await page.getByRole('combobox', { name: 'Kategori' }).selectOption('');
+    await foot.getByText('2 satır').waitFor();
+    await foot.getByText('12.500,00').waitFor();
+    await page.getByRole('combobox', { name: 'Sıralama' }).selectOption('amount');
+    await page.locator('tbody tr').first().getByText('Dükkân kirası').waitFor();
+    // Dökümden geri: gider dağılımı seçilen para birimiyle açılır.
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Gider dağılımı · Kategori' }).waitFor();
+    await page.locator('tfoot').getByText('12.500,00').waitFor();
+    if (await page.getByRole('combobox', { name: 'Para birimi' }).inputValue() !== 'TRY') throw new Error('geri dönünce para birimi korunmadı');
+  });
+
   console.log('failed:', failed, 'problems:', problems);
   await browser.close();
   process.exitCode = failed + problems.length > 0 ? 1 : 0;

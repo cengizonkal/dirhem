@@ -3,7 +3,8 @@
 //!
 //! - `GET /api/v1/reports`: katalog (kullanıcının açabildikleri).
 //! - `GET /api/v1/reports/{key}`: tablo. Sorgu: `from`, `to`, `as_of` (YYYY-AA-GG), `currency`
-//!   (EUR / TRY), `by` (kırılım), `customer_id`, `supplier_id`, `product_id`, `brand`.
+//!   (EUR / TRY), `by` (kırılım), `customer_id`, `supplier_id`, `product_id`, `brand`,
+//!   `category` ve `account` (gider dökümü).
 //! - `GET /api/v1/reports/{key}/xlsx`: aynı tablonun Excel dosyası.
 //! - `GET /api/v1/accountant-package?month=2026-11`: müşavir paketi, birkaç rapor tek Excel
 //!   dosyasında (`package`).
@@ -65,6 +66,10 @@ pub struct Ctx<'a> {
     pub supplier_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
     pub brand: Option<String>,
+    /// Gider kategorisinin adı (gider dökümü).
+    pub category: Option<String>,
+    /// Gider hesabının kodu (gider dökümü).
+    pub account: Option<String>,
     /// Firmanın saat dilimine göre bugün.
     pub today: Date,
 }
@@ -156,6 +161,8 @@ pub struct RawQuery {
     supplier_id: Option<String>,
     product_id: Option<String>,
     brand: Option<String>,
+    category: Option<String>,
+    account: Option<String>,
 }
 
 fn uuid_param(errors: &mut input::Errors, field: &str, text: Option<&str>) -> Option<Uuid> {
@@ -205,12 +212,14 @@ pub async fn resolve<'a>(
     let customer_id = uuid_param(&mut errors, "customer_id", raw.customer_id.as_deref());
     let supplier_id = uuid_param(&mut errors, "supplier_id", raw.supplier_id.as_deref());
     let product_id = uuid_param(&mut errors, "product_id", raw.product_id.as_deref());
-    let brand = raw
-        .brand
-        .as_deref()
-        .map(str::trim)
-        .filter(|b| !b.is_empty())
-        .map(str::to_owned);
+    let text = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    let (brand, category, account) = (text(&raw.brand), text(&raw.category), text(&raw.account));
     let today = crate::payments::today(&mut *db.acquire().await?).await?;
     let first_of_month = today.replace_day(1).unwrap_or(today);
     let (from, to) = (from.unwrap_or(first_of_month), to.unwrap_or(today));
@@ -231,6 +240,8 @@ pub async fn resolve<'a>(
         supplier_id,
         product_id,
         brand,
+        category,
+        account,
         today,
     })
 }

@@ -20,9 +20,9 @@ mod one_month;
 use axum::http::StatusCode;
 use common::Client;
 use dirhem_api_types::{
-    Cell, EmployeeInput, ExpenseCategory, ExpenseInput, PayrollAccrualInput, PostSalesInvoice,
-    PurchaseInvoiceInput, PurchaseLineInput, ReportInfo, ReportTable, SalesInvoiceInput,
-    SalesLineInput,
+    CancelDocument, Cell, EmployeeInput, ExpenseCategory, ExpenseInput, PayrollAccrualInput,
+    PostSalesInvoice, PurchaseInvoiceInput, PurchaseLineInput, ReportInfo, ReportTable,
+    SalesInvoiceInput, SalesLineInput,
 };
 use dirhem_domain::Currency;
 use rust_decimal::{Decimal, dec};
@@ -446,7 +446,7 @@ async fn expense(
     category: Uuid,
     net: Decimal,
     vat: Decimal,
-) {
+) -> Uuid {
     let id = Uuid::now_v7();
     let reply = admin
         .put(
@@ -473,6 +473,26 @@ async fn expense(
         "{}",
         String::from_utf8_lossy(&reply.body)
     );
+    id
+}
+
+/// Gider dökümünün satırları: (açıklama, kategori, tutar).
+fn detail_lines(table: &ReportTable) -> Vec<(String, String, Decimal)> {
+    table
+        .rows
+        .iter()
+        .map(|r| {
+            (
+                r.cells[1].label().unwrap_or_default().to_owned(),
+                r.cells[3].label().unwrap_or_default().to_owned(),
+                r.cells[5].number().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn detail_line(text: &str, category: &str, amount: Decimal) -> (String, String, Decimal) {
+    (text.to_owned(), category.to_owned(), amount)
 }
 
 /// Giderler ve personel: 21. gün (kur 50) kira 10.000 TL + %16 KDV (gider KDV hariç), sosyal
@@ -490,7 +510,7 @@ async fn expense(
 async fn expenses_by_category_and_personnel_cost(db: PgPool) {
     let world = one_month::build(&db).await;
     let admin = &world.admin;
-    expense(
+    let rent = expense(
         admin,
         &world,
         21,
@@ -605,6 +625,144 @@ async fn expenses_by_category_and_personnel_cost(db: PgPool) {
         row(0, false, "Kasım 2026", dec!(957.84))
     );
 
+    // Her satırın adı gider dökümüne bağlantıdır: raporun dönemi ve para birimi, satırın
+    // süzgeci. Alt satır ana satırın süzgecine kategorisini ekler; ay satırı dönemin o aya
+    // düşen kısmıdır.
+    const DETAIL: &str = "/raporlar/expense-detail?from=2026-11-01&to=2026-11-30";
+    assert_eq!(
+        by_category.rows[0].cells[0],
+        Cell::link(
+            "Yazılan maaşlar",
+            format!("{DETAIL}&currency=TRY&category=Yaz%C4%B1lan%20maa%C5%9Flar")
+        )
+    );
+    assert_eq!(
+        by_category.rows[1].cells[0],
+        Cell::link("Kira", format!("{DETAIL}&currency=TRY&category=Kira"))
+    );
+    assert_eq!(
+        by_account.rows[0].cells[0],
+        Cell::link(
+            "770 Genel Yönetim Giderleri",
+            format!("{DETAIL}&currency=TRY&account=770")
+        )
+    );
+    assert_eq!(
+        by_account.rows[2].cells[0],
+        Cell::link(
+            "Kira",
+            format!("{DETAIL}&currency=TRY&category=Kira&account=770")
+        )
+    );
+    assert_eq!(
+        by_month.rows[0].cells[0],
+        Cell::link("Kasım 2026", format!("{DETAIL}&currency=EUR"))
+    );
+    let from_tenth = report(
+        admin,
+        "expense-breakdown",
+        "from=2026-11-10&to=2026-12-05&by=month",
+    )
+    .await;
+    assert_eq!(
+        from_tenth.rows[0].cells[0],
+        Cell::link(
+            "Kasım 2026",
+            "/raporlar/expense-detail?from=2026-11-10&to=2026-11-30&currency=EUR"
+        )
+    );
+
+    // Gider dökümü: dağılımdaki tutarların belgeleri, tarih sırasıyla; toplam dağılımın
+    // toplamına eşit. Masraf fişi kendi sayfasına, maaş personelin sayfasına bağlanır.
+    let detail = report(admin, "expense-detail", &format!("{NOVEMBER}&currency=TRY")).await;
+    assert_eq!(
+        detail_lines(&detail),
+        [
+            detail_line("Gider", "Kira", dec!(10000)),
+            detail_line("Gider", "Sosyal sigorta primleri", dec!(5000)),
+            detail_line("Gider", "Elektrik", dec!(2550)),
+            detail_line(
+                "Kasım 2026 maaşı · Ayşe Kaya",
+                "Yazılan maaşlar",
+                dec!(31000)
+            ),
+        ]
+    );
+    assert_eq!(total(&detail, 5), Some(dec!(48550.00)));
+    assert_eq!(detail.totals.as_ref().unwrap()[1], Cell::text("4 satır"));
+    assert_eq!(
+        detail.rows[0].cells[..2],
+        [
+            Cell::Date(one_month::day(21)),
+            Cell::link("Gider", format!("/giderler/{rent}"))
+        ]
+    );
+    assert_eq!(detail.rows[0].cells[4], Cell::text("770"));
+    assert_eq!(
+        detail.rows[3].cells[1],
+        Cell::link(
+            "Kasım 2026 maaşı · Ayşe Kaya",
+            format!("/personel/{employee}")
+        )
+    );
+    let eur = report(admin, "expense-detail", NOVEMBER).await;
+    assert_eq!(total(&eur, 5), Some(dec!(957.84)));
+    // Tutara göre: en büyük üstte.
+    let by_amount = report(
+        admin,
+        "expense-detail",
+        &format!("{NOVEMBER}&currency=TRY&by=amount"),
+    )
+    .await;
+    assert_eq!(
+        detail_lines(&by_amount)
+            .iter()
+            .map(|l| l.2)
+            .collect::<Vec<_>>(),
+        [dec!(31000), dec!(10000), dec!(5000), dec!(2550)]
+    );
+    // Dağılımdaki bağlantının süzgeçleri: kategori (kategorisiz giderde kaynağın adı) ve hesap.
+    let rent_only = report(
+        admin,
+        "expense-detail",
+        &format!("{NOVEMBER}&currency=TRY&category=Kira"),
+    )
+    .await;
+    assert_eq!(
+        detail_lines(&rent_only),
+        [detail_line("Gider", "Kira", dec!(10000))]
+    );
+    assert_eq!(rent_only.title, "Gider dökümü · Kira");
+    assert_eq!(
+        rent_only.subtitle,
+        "01.11.2026 – 30.11.2026 · TRY · Kategori: Kira"
+    );
+    let salaries = report(
+        admin,
+        "expense-detail",
+        &format!("{NOVEMBER}&category=Yaz%C4%B1lan%20maa%C5%9Flar"),
+    )
+    .await;
+    assert_eq!(salaries.rows.len(), 1);
+    assert_eq!(total(&salaries, 5), Some(dec!(607.84)));
+    let account = report(
+        admin,
+        "expense-detail",
+        &format!("{NOVEMBER}&currency=TRY&account=770&category=Elektrik"),
+    )
+    .await;
+    assert_eq!(
+        detail_lines(&account),
+        [detail_line("Gider", "Elektrik", dec!(2550))]
+    );
+    assert_eq!(
+        account.subtitle,
+        "01.11.2026 – 30.11.2026 · TRY · Hesap: 770 · Kategori: Elektrik"
+    );
+    let other_account = report(admin, "expense-detail", &format!("{NOVEMBER}&account=760")).await;
+    assert!(other_account.rows.is_empty());
+    assert_eq!(total(&other_account, 5), Some(Decimal::ZERO));
+
     // Kâr/zarar: faaliyet giderleri hesap ve kategori bazında; dönem kârı 425 − 957,84.
     let pl = report(admin, "profit-loss", NOVEMBER).await;
     assert_eq!(
@@ -655,6 +813,48 @@ async fn expenses_by_category_and_personnel_cost(db: PgPool) {
     let personnel = report(&accountant, "personnel-cost", NOVEMBER).await;
     assert_eq!(personnel.rows.len(), 2);
     assert!(personnel.rows.iter().all(|r| r.level == 0));
+    // Gider dökümünde de: maaşlar ayın toplamı, kişi adı ve bağlantı yok.
+    let detail = report(
+        &accountant,
+        "expense-detail",
+        &format!("{NOVEMBER}&currency=TRY"),
+    )
+    .await;
+    assert_eq!(detail.rows[3].cells[1], Cell::text("Kasım 2026 maaşları"));
+    assert_eq!(total(&detail, 5), Some(dec!(48550.00)));
+    assert!(
+        detail
+            .notes
+            .iter()
+            .any(|n| n.starts_with("Yazılan maaşlar ayın toplamı")),
+        "{:#?}",
+        detail.notes
+    );
+
+    // İptal edilen masraf fişi dökümden düşer (ters kayıt fişin tarihini taşır).
+    let reply = admin
+        .post(
+            &format!("/api/v1/expenses/{rent}/cancel"),
+            &CancelDocument {
+                reason: "Yanlış girildi".to_owned(),
+            },
+        )
+        .await;
+    assert!(
+        reply.status.is_success(),
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let detail = report(admin, "expense-detail", &format!("{NOVEMBER}&currency=TRY")).await;
+    assert_eq!(detail.rows.len(), 3);
+    assert_eq!(total(&detail, 5), Some(dec!(38550.00)));
+    let by_category = report(
+        admin,
+        "expense-breakdown",
+        &format!("{NOVEMBER}&currency=TRY"),
+    )
+    .await;
+    assert_eq!(total(&by_category, 2), Some(dec!(38550.00)));
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -666,6 +866,7 @@ async fn profit_reports_are_closed_to_employees_and_export_to_excel(db: PgPool) 
         "profit-loss",
         "gross-margin",
         "expense-breakdown",
+        "expense-detail",
         "personnel-cost",
     ];
     let catalog: Vec<ReportInfo> = admin.get("/api/v1/reports").await.json();

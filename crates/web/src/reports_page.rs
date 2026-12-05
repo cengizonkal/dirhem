@@ -5,6 +5,9 @@
 //! çizer. Excel aynı sorguyla sunucudan iner; yazdırma tarayıcının yazdırma düzeniyle.
 //! `ReportView` başka sayfalarda da (pano, müşavir paketi) kullanılır.
 //!
+//! Seçenekler değişince adrese yazılır (geçmişe yeni kayıt eklemeden): tablodaki bir bağlantıdan
+//! (belge, cari, gider dökümü) geri dönünce rapor aynı dönem ve seçeneklerle açılır.
+//!
 //! Geniş tablolar sığsın diye çok sütunlu raporda hücreler sıkışır ve başlıklar iki satıra
 //! kırılır; ilk sütun yana kayarken yerinde durur. Telefonda tablo yana kayar ve bunu söyleyen
 //! bir satır görünür; yaşlandırma raporları telefonda kart olarak dizilir (cari, toplam,
@@ -17,12 +20,14 @@ use dirhem_api_types::{
 use dirhem_domain::format;
 use leptos::html;
 use leptos::prelude::*;
+use leptos_router::NavigateOptions;
 use leptos_router::components::A;
-use leptos_router::hooks::use_location;
+use leptos_router::hooks::{use_location, use_navigate, use_query_map};
 use rust_decimal::{Decimal, RoundingStrategy};
 use time::Date;
 
 use crate::api::{self, PartyRole, get};
+use crate::api_money;
 use crate::money_ui::{PartyChoice, PartyPicker};
 use crate::sales_invoice::{ProductPicker, iso, today};
 use crate::ui::{
@@ -112,14 +117,6 @@ pub fn ReportsIndex() -> impl IntoView {
 // Rapor sayfası
 // ---------------------------------------------------------------------------
 
-/// Adresteki `?a=b&c=d` değerlerinden biri.
-fn query_value(search: &str, key: &str) -> Option<String> {
-    search.trim_start_matches('?').split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k == key).then(|| v.replace('+', " "))
-    })
-}
-
 fn month_start(date: Date) -> Date {
     date.replace_day(1).unwrap_or(date)
 }
@@ -158,8 +155,9 @@ pub fn ReportPage() -> impl IntoView {
 
 #[component]
 fn ReportScreen(info: ReportInfo) -> impl IntoView {
-    let search = use_location().search.get_untracked();
-    let initial = |key: &str| query_value(&search, key).unwrap_or_default();
+    // Adresteki `?a=b` değerleri (yüzde kodlaması çözülmüş).
+    let asked = use_query_map().get_untracked();
+    let initial = |key: &str| asked.get_str(key).unwrap_or_default().to_owned();
     let now = today();
     let from = RwSignal::new(
         Some(initial("from"))
@@ -191,10 +189,31 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
     let supplier = RwSignal::new(None::<PartyChoice>);
     let product = RwSignal::new(None::<Product>);
     let brand = RwSignal::new(initial("brand"));
+    // Gider dökümünün süzgeçleri: gider dağılımındaki satırın bağlantısıyla dolu gelir.
+    let category = RwSignal::new(initial("category"));
+    let account = RwSignal::new(initial("account"));
+    // Bağlantıyla gelen kategori listede yoksa da ("Yazılan maaşlar": kategorisiz gider)
+    // kutuda seçenek olarak kalır.
+    let linked_category = category.get_untracked();
 
     let period = info.period;
     let currency_choice = info.currency_choice;
-    let query = Memo::new(move |_| {
+    let encode = |params: Vec<(&str, String)>| {
+        params
+            .into_iter()
+            .filter(|(_, v)| !v.trim().is_empty())
+            .map(|(k, v)| {
+                format!(
+                    "{k}={}",
+                    String::from(js_sys::encode_uri_component(v.trim()))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    };
+    // Adresten geri okunabilen seçenekler. Cari ve ürün süzgeci adrese yazılmaz: seçicileri
+    // yalnızca kimlikten doldurulamaz.
+    let restorable = Memo::new(move |_| {
         let mut params: Vec<(&str, String)> = Vec::new();
         match period {
             PeriodKind::Range => {
@@ -208,6 +227,13 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
             params.push(("currency", currency.get()));
         }
         params.push(("by", by.get()));
+        params.push(("brand", brand.get()));
+        params.push(("category", category.get()));
+        params.push(("account", account.get()));
+        encode(params)
+    });
+    let query = Memo::new(move |_| {
+        let mut params: Vec<(&str, String)> = Vec::new();
         if let Some(c) = customer.get() {
             params.push(("customer_id", c.id.to_string()));
         }
@@ -217,18 +243,29 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
         if let Some(p) = product.get() {
             params.push(("product_id", p.id.to_string()));
         }
-        params.push(("brand", brand.get()));
-        params
+        [restorable.get(), encode(params)]
             .into_iter()
-            .filter(|(_, v)| !v.trim().is_empty())
-            .map(|(k, v)| {
-                format!(
-                    "{k}={}",
-                    String::from(js_sys::encode_uri_component(v.trim()))
-                )
-            })
+            .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("&")
+    });
+    // Seçenek değişince adres de değişir (geçmişe kayıt eklemeden): bir bağlantıdan geri
+    // dönünce rapor aynı seçeneklerle açılır. İlk açılışta adrese dokunulmaz.
+    let navigate = use_navigate();
+    let path = use_location().pathname.get_untracked();
+    Effect::new(move |shown: Option<String>| {
+        let current = restorable.get();
+        if shown.is_some_and(|shown| shown != current) {
+            navigate(
+                &format!("{path}?{current}"),
+                NavigateOptions {
+                    replace: true,
+                    scroll: false,
+                    ..Default::default()
+                },
+            );
+        }
+        current
     });
     let key = info.key.clone();
     let table = LocalResource::new(move || {
@@ -345,6 +382,47 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
                 ReportFilter::Brand => view! {
                     <FilterField label="Marka">
                         <input type="search" aria-label="Marka" placeholder="Tümü" bind:value=brand class=sized_input("w-44") />
+                    </FilterField>
+                }.into_any(),
+                ReportFilter::ExpenseCategory => {
+                    let categories = LocalResource::new(api_money::expense_categories);
+                    let linked = linked_category.clone();
+                    view! {
+                        <FilterField label="Kategori">
+                            <select aria-label="Kategori" class=sized_input("w-56")
+                                on:change=move |e| category.set(event_target_value(&e))>
+                                <option value="" selected=move || category.with(String::is_empty)>"Tümü"</option>
+                                {move || {
+                                    let mut names: Vec<String> = categories
+                                        .get()
+                                        .and_then(Result::ok)
+                                        .unwrap_or_default()
+                                        .into_iter()
+                                        .map(|c| c.input.name)
+                                        .collect();
+                                    if !linked.is_empty() && !names.contains(&linked) {
+                                        names.insert(0, linked.clone());
+                                    }
+                                    names
+                                        .into_iter()
+                                        .map(|name| {
+                                            let value = name.clone();
+                                            let chosen = name.clone();
+                                            view! {
+                                                <option value=value selected=move || category.with(|c| *c == chosen)>
+                                                    {name}
+                                                </option>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </select>
+                        </FilterField>
+                    }.into_any()
+                }
+                ReportFilter::ExpenseAccount => view! {
+                    <FilterField label="Hesap">
+                        <input type="search" aria-label="Hesap" placeholder="Tümü" inputmode="numeric" bind:value=account class=sized_input("w-28") />
                     </FilterField>
                 }.into_any(),
             }).collect_view()}
@@ -632,16 +710,12 @@ fn bar_chart(
     kind: Option<ColumnKind>,
 ) -> Option<AnyView> {
     let kind = kind.unwrap_or(ColumnKind::Money);
-    let items: Vec<(String, Decimal, Cell)> = rows
+    // (ad hücresi, değer, değer hücresi). Ad bağlantıysa grafikte de bağlantıdır.
+    let items: Vec<(Cell, Decimal, Cell)> = rows
         .iter()
         .filter(|r| r.level == 0 && !r.emphasis)
         .filter_map(|r| {
-            let label = r
-                .cells
-                .get(spec.label)?
-                .label()
-                .unwrap_or_default()
-                .to_owned();
+            let label = r.cells.get(spec.label)?.clone();
             let cell = r.cells.get(spec.value)?.clone();
             Some((label, cell.number()?, cell))
         })
@@ -659,9 +733,16 @@ fn bar_chart(
                     .map(|(label, value, cell)| {
                         let width = (value.max(Decimal::ZERO) * Decimal::ONE_HUNDRED / max)
                             .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero);
+                        let title = label.label().unwrap_or_default().to_owned();
+                        let name = match label {
+                            Cell::Link { text, href } => {
+                                view! { <A href=href attr:class=LINK>{text}</A> }.into_any()
+                            }
+                            _ => title.clone().into_any(),
+                        };
                         view! {
                             <div class="grid grid-cols-[minmax(0,12rem)_1fr_auto] items-center gap-3 text-sm">
-                                <span class="truncate text-slate-700" title=label.clone()>{label.clone()}</span>
+                                <span class="truncate text-slate-700" title=title>{name}</span>
                                 <div class="h-3 rounded bg-slate-100">
                                     <div class="h-3 rounded bg-sky-600" style=format!("width: {width}%")></div>
                                 </div>

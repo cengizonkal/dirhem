@@ -40,6 +40,7 @@ Tutarlar EUR ile gösterilir; istenirse TL'ye çevrilir. Her rapor istenildiği 
 - [x] Brüt kâr marjı: ürün, müşteri ve marka bazında. (`gross-margin`; EUR kârı partinin EUR maliyetiyle, kurdan etkilenmez.)
 - [x] Tahmini maliyetli açılış stoğundan yapılan satışların ayrı gösterilmesi (`lots.cost_is_estimated`). Açılış ve ödünç partileri "tahmini maliyetli" alt satırda.
 - [x] Gider dağılımı: kategori bazında. (`expense-breakdown`: kategori, hesap ya da ay.)
+- [x] Gider dökümü: gider dağılımındaki tutarların belgeleri. (`expense-detail`: dağılımdaki her satırın adı dökümü o satırın süzgeciyle açar; `category`, `account`; toplam dağılımdaki tutara eşit. Kişi bazında maaş `payroll.manage` izniyle.)
 - [x] Personel maliyeti. (`personnel-cost`: maaş tahakkukları ve "personel maliyetine sayılır" işaretli gider kategorileri; başlangıçta sosyal sigorta primleri.)
 
 ### 3.4 Kur ve nakit

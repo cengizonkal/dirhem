@@ -225,14 +225,14 @@ fn source_label(source_type: &str) -> &'static str {
 
 /// Belgenin arayüzdeki adresi (`money_ui::source_link` ile aynı eşleme; eşleştirme ödemeye,
 /// ithalat masrafı dosyasına gider). `id` hedef belgenin kimliğidir.
-fn source_href(source_type: &str, id: Option<Uuid>) -> Option<String> {
+pub(super) fn source_href(source_type: &str, id: Option<Uuid>) -> Option<String> {
     Some(match source_type {
         "sales_invoice" => format!("/satis/{}", id?),
         "legacy_invoice" => format!("/eski-faturalar/{}", id?),
         "purchase_invoice" => format!("/alis/{}", id?),
         "payment" | "payment_allocation" => format!("/odeme/{}", id?),
         "import_cost" => format!("/ithalat/{}", id?),
-        "expense" => format!("/giderler?ac={}", id?),
+        "expense" => format!("/giderler/{}", id?),
         "cheque" => "/cekler".to_owned(),
         "money_transfer" | "owner_movement" => "/kasa-banka".to_owned(),
         "payroll_accrual" | "salary_payment" => "/personel".to_owned(),

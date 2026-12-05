@@ -1,5 +1,5 @@
-//! Kârlılık raporları (Faz 4 3.3): kâr/zarar, brüt kâr marjı, gider dağılımı, personel
-//! maliyeti. Hepsi maliyet içerir: `cost.view` izni ister.
+//! Kârlılık raporları (Faz 4 3.3): kâr/zarar, brüt kâr marjı, gider dağılımı, gider dökümü,
+//! personel maliyeti. Hepsi maliyet içerir: `cost.view` izni ister.
 //!
 //! - Kâr/zarar yevmiyeden okunur (gelir tablosu düzeni: 60 satışlar, 61 indirimler, 62 satışların
 //!   maliyeti, 63 ve 7 faaliyet giderleri (760, 770), 64/65 diğer faaliyet gelir ve giderleri
@@ -12,6 +12,8 @@
 //!   defterdeki tutarından dağıtılır; maliyeti kalemin düştüğü partilerin satış anındaki birim
 //!   maliyetidir (`stock_movements`, yevmiyedeki 621 satırıyla aynı tutar). Tahmini maliyetli
 //!   partilerden (`lots.cost_is_estimated`: açılış stoğu, ödünç) yapılan satışlar ayrı satırda.
+//! - Gider dağılımının her satırı gider dökümüne bağlantıdır: döküm aynı satırları belge belge
+//!   listeler, toplamı dağılımdaki tutara eşittir.
 
 use std::collections::HashMap;
 
@@ -21,8 +23,10 @@ use dirhem_api_types::{
 };
 use dirhem_domain::format;
 use rust_decimal::Decimal;
+use time::{Date, Month};
 use uuid::Uuid;
 
+use super::cash::source_href;
 use super::sales::{self, SaleLine, by_amount_desc, month_label, report_currency, split};
 use super::{Ctx, count, currency_note, money, percent, signed_amount};
 use crate::error::ApiError;
@@ -68,7 +72,8 @@ pub fn catalog() -> Vec<ReportInfo> {
         info(
             "expense-breakdown",
             "Gider dağılımı",
-            "Faaliyet giderleri kategori, hesap ya da ay bazında.",
+            "Faaliyet giderleri kategori, hesap ya da ay bazında. Bir satırın belgelerini görmek \
+             için satırın adına basın.",
             vec![
                 Choice::new("category", "Kategori"),
                 Choice::new("account", "Hesap"),
@@ -76,6 +81,20 @@ pub fn catalog() -> Vec<ReportInfo> {
             ],
             Vec::new(),
         ),
+        ReportInfo {
+            breakdown_label: "Sıralama".to_owned(),
+            ..info(
+                EXPENSE_DETAIL,
+                "Gider dökümü",
+                "Giderler belge belge: tarih, açıklama, belge no, kategori, hesap ve tutar. \
+                 Belgeyi açmak için açıklamasına basın.",
+                vec![
+                    Choice::new("date", "Tarihe göre"),
+                    Choice::new("amount", "Tutara göre"),
+                ],
+                vec![ReportFilter::ExpenseCategory, ReportFilter::ExpenseAccount],
+            )
+        },
         info(
             "personnel-cost",
             "Personel maliyeti",
@@ -91,6 +110,7 @@ pub async fn run(key: &str, ctx: &Ctx<'_>) -> Option<Result<ReportTable, ApiErro
         "profit-loss" => Some(profit_loss(ctx).await),
         "gross-margin" => Some(gross_margin(ctx).await),
         "expense-breakdown" => Some(expense_breakdown(ctx).await),
+        EXPENSE_DETAIL => Some(expense_detail(ctx).await),
         "personnel-cost" => Some(personnel_cost(ctx).await),
         _ => None,
     }
@@ -869,9 +889,84 @@ fn bucket<'a>(buckets: &'a mut Vec<Bucket>, key: &str, label: &str) -> &'a mut B
     &mut buckets[at]
 }
 
+/// Gider dağılımının ve gider dökümünün satırları (`l` yevmiye satırı, `e` fişi, `a` hesabı;
+/// `$1`–`$2` dönem): faaliyet giderleri (63 ve 78 dışındaki 7 grubu) ile bir gider kategorisine
+/// bağlı başka gider hesapları. İki rapor aynı koşulu kullanır: dökümün toplamı dağılımdaki
+/// tutara eşittir.
+const EXPENSE_SCOPE: &str = "e.entry_date BETWEEN $1 AND $2 AND a.kind = 'expense'
+            AND e.source_type <> 'year_end_close'
+            AND (a.code LIKE '63%' OR (a.code LIKE '7%' AND a.code NOT LIKE '78%')
+                 OR a.id IN (SELECT account_id FROM expense_categories))";
+
+/// Gider dökümünün adresteki adı.
+const EXPENSE_DETAIL: &str = "expense-detail";
+
+/// Adres parametresinin yüzde kodlaması (RFC 3986'nın ayrılmamış karakterleri dışındakiler).
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(byte));
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// "2026-11" ayının ilk ve son günü.
+fn month_bounds(key: &str) -> Option<(Date, Date)> {
+    let (year, month) = key.split_once('-')?;
+    let year: i32 = year.parse().ok()?;
+    let month = Month::try_from(month.parse::<u8>().ok()?).ok()?;
+    let first = Date::from_calendar_date(year, month, 1).ok()?;
+    let last = Date::from_calendar_date(year, month, month.length(year)).ok()?;
+    Some((first, last))
+}
+
+/// Gider dökümünün süzgeçleri: gider dağılımındaki bir satırın karşılığı.
+#[derive(Default, Clone, Copy)]
+struct DetailFilter<'a> {
+    /// Ay ("2026-11"); yoksa raporun dönemi.
+    month: Option<&'a str>,
+    category: Option<&'a str>,
+    account: Option<&'a str>,
+}
+
+/// Gider dökümünün arayüzdeki adresi: raporun para birimi, dönemi (ay verilmişse dönemin o aya
+/// düşen kısmı) ve süzgeçler.
+fn detail_href(ctx: &Ctx<'_>, filter: DetailFilter<'_>) -> String {
+    let (from, to) = match filter.month.and_then(month_bounds) {
+        Some((first, last)) => (first.max(ctx.from), last.min(ctx.to)),
+        None => (ctx.from, ctx.to),
+    };
+    let iso = |date: Date| {
+        format!(
+            "{:04}-{:02}-{:02}",
+            date.year(),
+            u8::from(date.month()),
+            date.day()
+        )
+    };
+    let mut href = format!(
+        "/raporlar/{EXPENSE_DETAIL}?from={}&to={}&currency={}",
+        iso(from),
+        iso(to),
+        ctx.currency.code()
+    );
+    if let Some(category) = filter.category {
+        href.push_str(&format!("&category={}", encode(category)));
+    }
+    if let Some(account) = filter.account {
+        href.push_str(&format!("&account={}", encode(account)));
+    }
+    href
+}
+
 /// Faaliyet giderleri (63 ve 78 dışındaki 7 grubu) ile bir gider kategorisine bağlı başka gider
 /// hesapları; kategori, hesap ya da ay bazında. Finansman giderleri (66, 78) faaliyet gideri
-/// değildir.
+/// değildir. Her satırın adı o satırın gider dökümüne bağlantıdır.
 async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
     let sql = format!(
         "SELECT a.code, a.name, c.name AS category, e.source_type,
@@ -881,10 +976,7 @@ async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
            JOIN accounts a ON a.id = l.account_id
            LEFT JOIN expenses x ON e.source_type = 'expense' AND x.id = e.source_id
            LEFT JOIN expense_categories c ON c.id = x.category_id
-          WHERE e.entry_date BETWEEN $1 AND $2 AND a.kind = 'expense'
-            AND e.source_type <> 'year_end_close'
-            AND (a.code LIKE '63%' OR (a.code LIKE '7%' AND a.code NOT LIKE '78%')
-                 OR a.id IN (SELECT account_id FROM expense_categories))
+          WHERE {EXPENSE_SCOPE}
           GROUP BY 1, 2, 3, 4, 5
           ORDER BY 1",
         amount = signed_amount(ctx.currency),
@@ -924,9 +1016,30 @@ async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         buckets.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.label.cmp(&b.label)));
     }
     let total: Decimal = buckets.iter().map(|b| b.amount).sum();
+    // Satırın gider dökümündeki karşılığı: ana satır kırılımın anahtarıyla, alt satır ayrıca
+    // kategorisiyle süzülür.
+    let filter_of = |key: &'_ str, category: Option<&'_ str>| -> String {
+        let filter = match by {
+            "account" => DetailFilter {
+                account: Some(key),
+                category,
+                ..DetailFilter::default()
+            },
+            "month" => DetailFilter {
+                month: Some(key),
+                category,
+                ..DetailFilter::default()
+            },
+            _ => DetailFilter {
+                category: Some(key),
+                ..DetailFilter::default()
+            },
+        };
+        detail_href(ctx, filter)
+    };
     let mut out = Vec::new();
     for b in &mut buckets {
-        let mut cells = vec![Cell::text(&b.label)];
+        let mut cells = vec![Cell::link(&b.label, filter_of(&b.key, None))];
         if by == "category" {
             cells.push(Cell::text(b.accounts.join(", ")));
         }
@@ -937,7 +1050,11 @@ async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             .sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(&y.0)));
         for (label, amount) in &b.parts {
             out.push(Row {
-                cells: vec![Cell::text(label), money(*amount), percent(*amount, total)],
+                cells: vec![
+                    Cell::link(label, filter_of(&b.key, Some(label))),
+                    money(*amount),
+                    percent(*amount, total),
+                ],
                 level: 1,
                 emphasis: false,
             });
@@ -980,6 +1097,240 @@ async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             value,
             limit: 12,
         }),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Gider dökümü
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct DetailRow {
+    source_type: String,
+    source_id: Uuid,
+    code: String,
+    category: Option<String>,
+    entry_date: Date,
+    /// Belgenin ilk fişinin açıklaması.
+    description: String,
+    amount: Decimal,
+    expense_description: Option<String>,
+    document_no: Option<String>,
+    employee_id: Option<Uuid>,
+    employee_name: Option<String>,
+    period: Option<Date>,
+}
+
+/// Dökümün satırı.
+struct DetailLine {
+    date: Date,
+    text: String,
+    href: Option<String>,
+    document_no: Option<String>,
+    category: String,
+    code: String,
+    amount: Decimal,
+}
+
+/// "2026-11": tarihin ayı (`month_label`'ın beklediği biçimde).
+fn month_key(date: Date) -> String {
+    format!("{:04}-{:02}", date.year(), u8::from(date.month()))
+}
+
+/// Gider dağılımındaki tutarların belgeleri: her belgenin gider hesabına yazılan tutarı.
+/// `category` ve `account` süzgeçleri dağılımdaki satırlarla aynı anahtarlardır (kategorinin
+/// adı ya da kategorisiz giderde kaynağın adı; hesabın kodu). Belgenin iptali (ters fiş) aynı
+/// kaynağı ve tarihi taşır: iptal edilen belge sıfırlanır ve listelenmez.
+///
+/// Yazılan maaşlar kişi bazında yalnızca maaşları görebilene (`payroll.manage`); ötekilere
+/// ayın toplamı tek satırdır.
+async fn expense_detail(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
+    let sql = format!(
+        "WITH d AS (
+             SELECT e.source_type, e.source_id, a.code, c.name AS category,
+                    min(e.entry_date) AS entry_date,
+                    (array_agg(e.description ORDER BY e.fiscal_year, e.entry_no))[1]
+                        AS description,
+                    sum({amount}) AS amount
+               FROM journal_lines l
+               JOIN journal_entries e ON e.id = l.entry_id
+               JOIN accounts a ON a.id = l.account_id
+               LEFT JOIN expenses x ON e.source_type = 'expense' AND x.id = e.source_id
+               LEFT JOIN expense_categories c ON c.id = x.category_id
+              WHERE {EXPENSE_SCOPE} AND ($3::text IS NULL OR a.code = $3)
+              GROUP BY e.source_type, e.source_id, a.code, c.name
+         )
+         SELECT d.source_type, d.source_id, d.code, d.category, d.entry_date, d.description,
+                d.amount, x.description AS expense_description, x.document_no,
+                pa.employee_id, p.name AS employee_name, pa.period
+           FROM d
+           LEFT JOIN expenses x ON d.source_type = 'expense' AND x.id = d.source_id
+           LEFT JOIN payroll_accruals pa
+                  ON d.source_type = 'payroll_accrual' AND pa.id = d.source_id
+           LEFT JOIN parties p ON p.id = pa.employee_id
+          WHERE d.amount <> 0
+          ORDER BY d.entry_date, d.description, d.source_id",
+        amount = signed_amount(ctx.currency),
+    );
+    let rows: Vec<DetailRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(ctx.from)
+        .bind(ctx.to)
+        .bind(ctx.account.as_deref())
+        .fetch_all(ctx.db)
+        .await?;
+
+    let sees_salaries = ctx.user.can(Permission::PayrollManage);
+    let mut salaries_folded = false;
+    let mut lines: Vec<DetailLine> = Vec::new();
+    for row in rows {
+        let category = row
+            .category
+            .unwrap_or_else(|| source_label(&row.source_type).to_owned());
+        if ctx.category.as_deref().is_some_and(|c| c != category) {
+            continue;
+        }
+        let present = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
+        if row.source_type == "payroll_accrual" && !sees_salaries {
+            salaries_folded = true;
+            let text = format!("{} maaşları", month_label(&month_key(row.entry_date)));
+            match lines
+                .iter_mut()
+                .find(|l| l.href.is_none() && l.text == text && l.code == row.code)
+            {
+                Some(line) => {
+                    line.amount += row.amount;
+                    line.date = line.date.max(row.entry_date);
+                }
+                None => lines.push(DetailLine {
+                    date: row.entry_date,
+                    text,
+                    href: None,
+                    document_no: None,
+                    category,
+                    code: row.code,
+                    amount: row.amount,
+                }),
+            }
+            continue;
+        }
+        let (text, href) = match (row.source_type.as_str(), row.employee_id) {
+            ("expense", _) => (
+                present(row.expense_description).unwrap_or_else(|| "Masraf fişi".to_owned()),
+                Some(format!("/giderler/{}", row.source_id)),
+            ),
+            ("payroll_accrual", Some(employee)) => {
+                let month = month_label(&month_key(row.period.unwrap_or(row.entry_date)));
+                let text = match present(row.employee_name) {
+                    Some(name) => format!("{month} maaşı · {name}"),
+                    None => format!("{month} maaşı"),
+                };
+                (text, Some(format!("/personel/{employee}")))
+            }
+            (source, _) => {
+                // Eşleştirme ve ithalat masrafı başka bir belgenin sayfasında durur: kimliği
+                // burada yok, bağlantı verilmez.
+                let target = (!matches!(source, "payment_allocation" | "import_cost"))
+                    .then_some(row.source_id);
+                (row.description, source_href(source, target))
+            }
+        };
+        lines.push(DetailLine {
+            date: row.entry_date,
+            text,
+            href,
+            document_no: present(row.document_no),
+            category,
+            code: row.code,
+            amount: row.amount,
+        });
+    }
+    if ctx.by == "amount" {
+        lines.sort_by(|a, b| {
+            b.amount
+                .cmp(&a.amount)
+                .then_with(|| a.date.cmp(&b.date))
+                .then_with(|| format::turkish_cmp(&a.text, &b.text))
+        });
+    } else {
+        lines.sort_by(|a, b| {
+            a.date
+                .cmp(&b.date)
+                .then_with(|| format::turkish_cmp(&a.text, &b.text))
+        });
+    }
+
+    let total: Decimal = lines.iter().map(|l| l.amount).sum();
+    let count = lines.len();
+    let rows = lines
+        .into_iter()
+        .map(|line| {
+            let document = match line.href {
+                Some(href) => Cell::link(line.text, href),
+                None => Cell::text(line.text),
+            };
+            Row::new(vec![
+                Cell::Date(line.date),
+                document,
+                line.document_no.map_or(Cell::Empty, Cell::Text),
+                Cell::text(line.category),
+                Cell::text(line.code),
+                money(line.amount),
+            ])
+        })
+        .collect();
+
+    let filters: Vec<String> = [
+        ctx.account.as_ref().map(|a| format!("Hesap: {a}")),
+        ctx.category.as_ref().map(|c| format!("Kategori: {c}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut subtitle = vec![ctx.subtitle()];
+    subtitle.extend(filters);
+    let title = match &ctx.category {
+        Some(category) => format!("Gider dökümü · {category}"),
+        None => "Gider dökümü".to_owned(),
+    };
+    let mut notes = vec![
+        "Her satır bir belgenin gider hesabına yazılan tutarıdır; KDV'si indirilemeyen masrafta \
+         KDV dahil. İptal edilen belge listelenmez. Toplam, gider dağılımı raporundaki tutara \
+         eşittir."
+            .to_owned(),
+    ];
+    if salaries_folded {
+        notes.push(
+            "Yazılan maaşlar ayın toplamı olarak gösterilir: kişi bazında maaşı \
+             \"Personel ve maaş\" izni olanlar görür."
+                .to_owned(),
+        );
+    }
+    notes.push(currency_note(ctx.currency));
+    Ok(ReportTable {
+        title,
+        subtitle: subtitle.join(" · "),
+        columns: vec![
+            Column::new("Tarih", ColumnKind::Date),
+            Column::new("Açıklama", ColumnKind::Text),
+            Column::new("Belge no", ColumnKind::Text),
+            Column::new("Kategori", ColumnKind::Text),
+            Column::new("Hesap", ColumnKind::Text),
+            Column::new(
+                &format!("Tutar ({})", ctx.currency.code()),
+                ColumnKind::Money,
+            ),
+        ],
+        rows,
+        totals: Some(vec![
+            Cell::text("Toplam"),
+            Cell::text(format!("{count} satır")),
+            Cell::Empty,
+            Cell::Empty,
+            Cell::Empty,
+            money(total),
+        ]),
+        notes,
+        chart: None,
     })
 }
 

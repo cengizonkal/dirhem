@@ -81,6 +81,10 @@ pub enum ReportFilter {
     Product,
     /// `brand` (marka adı)
     Brand,
+    /// `category`: gider kategorisinin adı; kategorisiz giderde kaynağın adı ("Yazılan maaşlar").
+    ExpenseCategory,
+    /// `account`: gider hesabının kodu ("770").
+    ExpenseAccount,
 }
 
 /// Seçeneklerden biri (kırılım).
@@ -150,6 +154,10 @@ pub struct ReportQuery {
     pub product_id: Option<uuid::Uuid>,
     #[serde(default)]
     pub brand: Option<String>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 /// Sütunun türü: arayüzde hizalama ve biçim, Excel'de hücre biçimi.

@@ -2946,10 +2946,18 @@ static REPORT: Topic = Topic {
          müşteriye ya da ürüne göre ayırabilirsiniz.",
         "Belirli bir müşteriye, tedarikçiye, ürüne ya da markaya bakmak için süzgeçlerden onu \
          seçin.",
+        "\"Gider dağılımı\" raporunda bir tutarın belgelerini görmek için satırın adına basın. \
+         \"Gider dökümü\" raporu açılır.",
+        "\"Gider dökümü\" raporunda bir belgeyi açmak için açıklamasına basın.",
         "Tabloyu Excel dosyasına indirmek için \"Excel\"e basın.",
         "Tabloyu yazıcıya göndermek için \"Yazdır\"a basın.",
     ],
     terms: &[
+        (
+            "Gider dökümü",
+            "Giderleri belge belge listeler. Toplam, \"Gider dağılımı\" raporundaki tutara \
+             eşittir. \"Kategori\" ve \"Hesap\" kutuları listeyi daraltır.",
+        ),
         (
             "Kırılım",
             "Tablonun satırlara neye göre ayrıldığı. Örneğin aya, müşteriye, ürüne, markaya ya da \
@@ -2961,7 +2969,8 @@ static REPORT: Topic = Topic {
         ),
         (
             "Sıralama",
-            "En çok satan ürünler raporunda sıranın ölçüsü: ciro ya da adet.",
+            "En çok satan ürünler raporunda sıranın ölçüsü: ciro ya da adet. Gider dökümü \
+             raporunda tarih ya da tutar.",
         ),
         (
             "Çıkışsız geçen süre",
@@ -2984,6 +2993,8 @@ static REPORT: Topic = Topic {
         "Bazı raporlarda \"Kırılım\" kutusunun adı başkadır: \"Gösterilen müşteri\", \"Sıralama\" \
          ya da \"Çıkışsız geçen süre\". Kutunun adı neyi seçtirdiğini söyler.",
         "Tablodaki belge ve cari adlarına basabilirsiniz. Ad o kaydı açar.",
+        "Açtığınız kayıttan tarayıcının geri düğmesiyle dönün. Rapor aynı dönem ve seçeneklerle \
+         açılır.",
         "Telefonda geniş tablo yana kayar. Tablonun üstündeki satır bunu söyler. İlk sütun yerinde \
          kalır. Yaşlandırma raporları telefonda kart olarak dizilir.",
         "Rapor EUR tutarları her işlemin kendi günündeki kurla hesaplar. Rapor bugünkü kurla \
