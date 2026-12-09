@@ -82,6 +82,12 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
     await call('POST', `/api/v1/payments/${payment}/post`, {});
     const till = uuid();
     await call('PUT', '/api/v1/money-accounts/' + till, { kind: 'cash', name: 'Merkez kasa', currency: 'TRY', iban: null, is_active: true });
+    // Kasa eksiye düşemez: önce işletme sahibi kasaya para koyar (80 gün önce).
+    const funded = new Date(Date.now() - 80 * 86400000);
+    await call('PUT', '/api/v1/owner-movements/' + uuid(), {
+      moved_on: `${funded.getFullYear()}-${String(funded.getMonth() + 1).padStart(2, '0')}-${String(funded.getDate()).padStart(2, '0')}`,
+      money_account_id: till, direction: 'deposit', amount: '100000', notes: null,
+    });
     const categories = await call('GET', '/api/v1/expense-categories');
     const rent = uuid();
     await call('PUT', '/api/v1/recurring-expenses/' + rent, {

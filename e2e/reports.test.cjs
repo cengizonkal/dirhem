@@ -116,6 +116,8 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
       const today = new Date();
       const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
       const till = await call('PUT', '/api/v1/money-accounts/' + crypto.randomUUID(), { kind: 'cash', name: 'Kasa TL', currency: 'TRY', iban: null, is_active: true });
+      // Kasa eksiye düşemez: önce işletme sahibi kasaya para koyar.
+      await call('PUT', '/api/v1/owner-movements/' + crypto.randomUUID(), { moved_on: date, money_account_id: till.id, direction: 'deposit', amount: '100000', notes: null });
       const categories = await call('GET', '/api/v1/expense-categories');
       const ids = {};
       for (const [category, description, amount] of [['Kira', 'Dükkân kirası', '10000'], ['Elektrik', 'Elektrik faturası', '2500']]) {

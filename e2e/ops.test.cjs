@@ -235,6 +235,8 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
   // 4. Masraf fişiyle (Demirbaş alımı, 255) alınan demirbaş listeye eklenir.
   await step('fixed-asset-from-expense', async () => {
     const till = await api('PUT', '/api/v1/money-accounts/' + crypto.randomUUID(), { kind: 'cash', name: 'Kasa TL', currency: 'TRY', iban: null, is_active: true });
+    // Kasa eksiye düşemez: önce işletme sahibi kasaya para koyar.
+    await api('PUT', '/api/v1/owner-movements/' + crypto.randomUUID(), { moved_on: iso(-80), money_account_id: till.id, direction: 'deposit', amount: '100000', notes: null });
     const categories = await api('GET', '/api/v1/expense-categories');
     const category = categories.find(c => c.name === 'Demirbaş alımı');
     if (!category || category.account_code !== '255') throw new Error('kategori: ' + JSON.stringify(category));

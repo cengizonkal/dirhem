@@ -92,7 +92,9 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     const local = (await party('Medikal Tedarik A.Ş.', 'TRY', 'turkey', 'deferred', 30)).id;
     const abroad = (await party('Nordic Lab AB', 'EUR', 'abroad', 'prepaid', 0)).id;
     for (const [kind, name, currency] of [['bank', 'Garanti EUR', 'EUR'], ['bank', 'Garanti TL', 'TRY'], ['cash', 'Merkez kasa', 'TRY']]) {
-      await call('PUT', '/api/v1/money-accounts/' + uuid(), { kind, name, currency, iban: null, is_active: true });
+      const account = await call('PUT', '/api/v1/money-accounts/' + uuid(), { kind, name, currency, iban: null, is_active: true });
+      // Kasa eksiye düşemez: giderler ve maaşlar için işletme sahibi önce kasaya para koyar.
+      if (kind === 'cash') await call('PUT', '/api/v1/owner-movements/' + uuid(), { moved_on: old.invoice, money_account_id: account.id, direction: 'deposit', amount: '100000', notes: null });
     }
     const customer = '01900000-0000-7000-8000-0000000000c1';
     const product = '01900000-0000-7000-8000-0000000000a3'; // MED-1, stokta 50
