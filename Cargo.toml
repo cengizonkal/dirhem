@@ -31,6 +31,11 @@ unsafe_code = "forbid"
 float_arithmetic = "deny"
 float_cmp = "deny"
 
+# Tarayıcı paketinin hata ayıklama bilgisi her derlemede ~2 GB tutuyordu. Panik mesajı ve
+# satırı yine görünür; yalnız ayrıntılı iz kısalır.
+[profile.dev.package.dirhem-web]
+debug = false
+
 # Parola özeti hata ayıklama derlemesinde çok yavaş; testler için bu paketler hep optimize derlenir.
 [profile.dev.package.argon2]
 opt-level = 3
