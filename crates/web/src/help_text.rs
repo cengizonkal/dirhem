@@ -1581,7 +1581,8 @@ static PAYMENT: Topic = Topic {
         "Özetteki \"Kesinleştir\" düğmesine basın. Kayıt numara alır, faturaların açık tutarı \
          düşer ve hesabın bakiyesi değişir.",
         "Kesinleşen kayıtta kalan kısmı sonradan bağlamak için \"Eşlenmemiş kısmı belgelere \
-         eşle\" kutusunda belgenin kutusuna tutarı yazın.",
+         eşle\" bölümünde belgenin satırındaki kutuyu işaretleyin. Dirhem eşlenmemiş kısımdan \
+         kalanı o belgeye yazar.",
         "\"Eşle\" düğmesine basın.",
     ],
     terms: &[

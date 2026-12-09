@@ -269,7 +269,9 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await confirm.getByRole('button', { name: 'Geri al' }).click();
     await toast(/Eşleştirme geri alındı/);
     await page.getByText('Eşlenmemiş (avans): 120,00 EUR').waitFor();
-    await page.getByLabel(`${ids.s2} kapatılan`).fill('120,00');
+    // "Kapat" kutusu eşlenmemiş kısmı yazar: s2'nin açık tutarı 232, eşlenmemiş 120.
+    await page.getByRole('checkbox', { name: `${ids.s2} kapatılsın` }).check();
+    await page.waitForFunction(l => document.querySelector(`input[aria-label="${l}"]`)?.value === '120,00', `${ids.s2} kapatılan`);
     await page.getByRole('button', { name: 'Eşle', exact: true }).click();
     await toast(/^Eşlendi\.$/);
     await page.getByText('geri alındı').first().waitFor();

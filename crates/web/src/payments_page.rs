@@ -92,6 +92,63 @@ fn share(open: Decimal, left: Decimal, rate: Option<Decimal>) -> (Decimal, Decim
     }
 }
 
+/// Bir kayıt kendi para birimindeki belgeleri ve en çok bir başka para birimini kapatır.
+fn third_currency_note(names: &str) -> String {
+    format!(
+        "{names} belgeler bu kayıtla kapatılmaz: bir kayıt kendi para birimindeki belgeleri ve en çok bir başka para birimini kapatır."
+    )
+}
+
+/// "Kapat" kutusunun kabul edilmeyen işareti.
+#[derive(Debug, PartialEq, Eq)]
+enum Refused {
+    /// Başka bir para birimindeki belgeye zaten tutar yazılı.
+    ThirdCurrency(Currency),
+    /// Ödemeden kalan yok.
+    NothingLeft,
+}
+
+/// "Kapat" kutusu işaretlenince belgeye yazılacak tutar (belgenin para biriminde).
+/// `left`: ödemeden kalan, ödemenin para biriminde; `None` ise tutar boştur ve belgenin açık
+/// tutarının tamamı yazılır. `rate`: başka para birimindeki belge için 1 belge birimi = `rate`
+/// ödeme birimi. Kur yoksa tamamı yazılır; kur ve aşım uyarılarını form gösterir.
+fn pick_amount(
+    item: &OpenItem,
+    list: &[OpenItem],
+    entries: &HashMap<Uuid, String>,
+    payment_currency: Currency,
+    left: Option<Decimal>,
+    rate: Option<Decimal>,
+) -> Result<Decimal, Refused> {
+    let filled = |other: &OpenItem| {
+        entries
+            .get(&other.document_id)
+            .and_then(|t| amount(t))
+            .is_some_and(|v| !v.is_zero())
+    };
+    if item.currency != payment_currency
+        && list.iter().any(|other| {
+            other.currency != payment_currency && other.currency != item.currency && filled(other)
+        })
+    {
+        return Err(Refused::ThirdCurrency(item.currency));
+    }
+    let Some(left) = left else {
+        return Ok(item.open_amount);
+    };
+    let take = if item.currency == payment_currency {
+        share(item.open_amount, left, None).0
+    } else if let Some(rate) = rate {
+        share(item.open_amount, left, Some(rate)).0
+    } else {
+        item.open_amount
+    };
+    if take <= Decimal::ZERO {
+        return Err(Refused::NothingLeft);
+    }
+    Ok(take)
+}
+
 // ---------------------------------------------------------------------------
 // Listeler
 // ---------------------------------------------------------------------------
@@ -711,11 +768,6 @@ fn Editor(
             });
         }
     });
-    let third_currency_note = |names: &str| {
-        format!(
-            "{names} belgeler bu kayıtla kapatılmaz: bir kayıt kendi para birimindeki belgeleri ve en çok bir başka para birimini kapatır."
-        )
-    };
     // "Kapat" kutusu: işaretlenen belgeye tutardan kalan yazılır; işaret sırası dağıtım
     // sırasıdır. İşaret kaldırılınca belgenin tutarı silinir.
     let pick = Callback::new(move |(id, on): (Uuid, bool)| {
@@ -731,45 +783,38 @@ fn Editor(
         let Some(item) = list.iter().find(|i| i.document_id == id) else {
             return;
         };
-        let code = currency.get_untracked();
+        let typed = amount(&total.get_untracked())
+            .filter(|v| *v > Decimal::ZERO)
+            .filter(|_| !total_from_picks.get_untracked());
+        let left = typed.map(|value| value - applied.get_untracked());
+        let conversion = amount(&rate.get_untracked())
+            .filter(|r| *r > Decimal::ZERO)
+            .filter(|_| other_currency.get_untracked() == Some(item.currency));
         let entries = settle.get_untracked();
-        let third = item.currency != code
-            && list
-                .iter()
-                .any(|i| i.currency != code && i.currency != item.currency && filled(&entries, i));
-        if third {
-            distribute_note.set(Some(third_currency_note(item.currency.code())));
-            return;
-        }
-        let typed = amount(&total.get_untracked()).filter(|v| *v > Decimal::ZERO);
-        let take = match typed {
-            Some(total_value) if !total_from_picks.get_untracked() => {
-                let left = total_value - applied.get_untracked();
-                let conversion = amount(&rate.get_untracked())
-                    .filter(|r| *r > Decimal::ZERO)
-                    .filter(|_| other_currency.get_untracked() == Some(item.currency));
-                let take = if item.currency == code {
-                    share(item.open_amount, left, None).0
-                } else if let Some(conversion) = conversion {
-                    share(item.open_amount, left, Some(conversion)).0
-                } else {
-                    // Kur yok: tamamı yazılır; kur ve aşım uyarıları formda görünür.
-                    item.open_amount
-                };
-                if take <= Decimal::ZERO {
-                    distribute_note.set(Some(
-                        "Tutarın tamamı dağıtıldı. Başka belge için bir işareti kaldırın ya da tutarı artırın."
-                            .to_owned(),
-                    ));
-                    return;
-                }
-                take
+        let take = match pick_amount(
+            item,
+            &list,
+            &entries,
+            currency.get_untracked(),
+            left,
+            conversion,
+        ) {
+            Ok(take) => take,
+            Err(Refused::ThirdCurrency(code)) => {
+                distribute_note.set(Some(third_currency_note(code.code())));
+                return;
             }
-            _ => {
-                total_from_picks.set(true);
-                item.open_amount
+            Err(Refused::NothingLeft) => {
+                distribute_note.set(Some(
+                    "Tutarın tamamı dağıtıldı. Başka belge için bir işareti kaldırın ya da tutarı artırın."
+                        .to_owned(),
+                ));
+                return;
             }
         };
+        if left.is_none() {
+            total_from_picks.set(true);
+        }
         settle.update(|s| {
             s.insert(id, amount_text(take));
         });
@@ -2187,6 +2232,57 @@ fn MatchBox(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView {
     let settle = RwSignal::new(HashMap::<Uuid, String>::new());
     let busy = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
+    let note = RwSignal::new(None::<String>);
+    let currency = payment.currency;
+    let unapplied = payment.unapplied;
+    // Başka para birimindeki belge kaydın kuruyla eşlenir (sunucu da öyle hesaplar).
+    let rate = payment.conversion_rate.filter(|r| *r > Decimal::ZERO);
+    // "Kapat" kutusu: işaretlenen belgeye eşlenmemiş kısımdan kalan yazılır.
+    let pick = Callback::new(move |(document, on): (Uuid, bool)| {
+        note.set(None);
+        if !on {
+            settle.update(|s| {
+                s.remove(&document);
+            });
+            return;
+        }
+        let list = open
+            .get_untracked()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let Some(item) = list.iter().find(|i| i.document_id == document) else {
+            return;
+        };
+        let entries = settle.get_untracked();
+        let used: Decimal = list
+            .iter()
+            .filter_map(|i| {
+                let settled = amount(entries.get(&i.document_id)?)?;
+                if i.currency == currency {
+                    Some(settled)
+                } else {
+                    rate.map(|r| round2(settled * r))
+                }
+            })
+            .sum();
+        match pick_amount(
+            item,
+            &list,
+            &entries,
+            currency,
+            Some(unapplied - used),
+            rate,
+        ) {
+            Ok(take) => settle.update(|s| {
+                s.insert(document, amount_text(take));
+            }),
+            Err(Refused::ThirdCurrency(code)) => note.set(Some(third_currency_note(code.code()))),
+            Err(Refused::NothingLeft) => note.set(Some(
+                "Eşlenmemiş kısmın tamamı dağıtıldı. Başka belge için bir işareti kaldırın."
+                    .to_owned(),
+            )),
+        }
+    });
     let has_items = move || {
         open.get()
             .and_then(Result::ok)
@@ -2232,20 +2328,21 @@ fn MatchBox(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView {
             <h2 class="font-semibold">"Eşlenmemiş kısmı belgelere eşle"</h2>
             <p class="mt-1 text-sm text-slate-600">
                 {format!(
-                    "Eşlenmemiş {} carinin avansı olarak duruyor. Bir belgeye saymak için kutusuna tutarı yazıp \"Eşle\"ye basın.",
+                    "Eşlenmemiş {} carinin avansı olarak duruyor. Bir belgeye saymak için satırdaki kutuyu işaretleyin ya da tutarı yazın. Sonra \"Eşle\"ye basın.",
                     money(payment.unapplied, payment.currency),
                 )}
             </p>
+            {move || note.get().map(|text| view! { <p class="mt-2 text-sm text-amber-800">{text}</p> })}
             <div class="mt-2 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <tbody class="divide-y divide-slate-100">
                         {move || {
                             let list = match open.get() {
-                                None => return message_row("Yükleniyor…".to_owned(), 5),
+                                None => return message_row("Yükleniyor…".to_owned(), 6),
                                 Some(Err(error)) => {
                                     return error_row(
                                         format!("Açık belgeler yüklenemedi: {}", error.message()),
-                                        5,
+                                        6,
                                     );
                                 }
                                 Some(Ok(list)) => list,
@@ -2253,11 +2350,11 @@ fn MatchBox(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView {
                             if list.is_empty() {
                                 return message_row(
                                     "Carinin açık belgesi yok; tutar avans olarak kalır.".to_owned(),
-                                    5,
+                                    6,
                                 );
                             }
                             list.into_iter()
-                                .map(|item| view! { <OpenItemRow item settle /> })
+                                .map(|item| view! { <OpenItemRow item settle on_pick=pick /> })
                                 .collect_view()
                                 .into_any()
                         }}
@@ -2278,9 +2375,86 @@ fn MatchBox(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use rust_decimal::{Decimal, dec};
+    use std::collections::HashMap;
 
-    use super::share;
+    use dirhem_api_types::{DocumentKind, OpenItem, PaymentDirection};
+    use dirhem_domain::Currency;
+    use rust_decimal::{Decimal, dec};
+    use time::Date;
+    use uuid::Uuid;
+
+    use super::{Refused, pick_amount, share};
+
+    fn item(currency: Currency, open: Decimal) -> OpenItem {
+        OpenItem {
+            document_kind: DocumentKind::SalesInvoice,
+            document_id: Uuid::now_v7(),
+            direction: PaymentDirection::In,
+            document_no: "KM-1".to_owned(),
+            party_id: Uuid::nil(),
+            party_name: String::new(),
+            document_date: Date::MIN,
+            due_date: Date::MIN,
+            overdue_days: 0,
+            currency,
+            gross_amount: open,
+            open_amount: open,
+        }
+    }
+
+    #[test]
+    fn a_picked_document_takes_what_is_left_or_all_of_it() {
+        let eur = item(Currency::Eur, dec!(580));
+        let list = vec![eur.clone()];
+        let none = HashMap::new();
+        // Tutar boş: açık tutarın tamamı.
+        assert_eq!(
+            pick_amount(&eur, &list, &none, Currency::Eur, None, None),
+            Ok(dec!(580))
+        );
+        // Tutardan 468 kaldı.
+        assert_eq!(
+            pick_amount(&eur, &list, &none, Currency::Eur, Some(dec!(468)), None),
+            Ok(dec!(468))
+        );
+        // Tutar bitti.
+        assert_eq!(
+            pick_amount(&eur, &list, &none, Currency::Eur, Some(dec!(0)), None),
+            Err(Refused::NothingLeft)
+        );
+    }
+
+    #[test]
+    fn a_picked_document_in_a_third_currency_is_refused() {
+        let usd = item(Currency::Usd, dec!(100));
+        let eur = item(Currency::Eur, dec!(200));
+        let list = vec![usd.clone(), eur.clone()];
+        let entries = HashMap::from([(usd.document_id, "50,00".to_owned())]);
+        // TL ödeme: USD belgeye tutar yazılı, EUR belge kapatılmaz.
+        assert_eq!(
+            pick_amount(
+                &eur,
+                &list,
+                &entries,
+                Currency::Try,
+                Some(dec!(1000)),
+                Some(dec!(51))
+            ),
+            Err(Refused::ThirdCurrency(Currency::Eur))
+        );
+        // Kur yoksa başka para birimindeki belgenin tamamı yazılır; form kur ister.
+        assert_eq!(
+            pick_amount(
+                &usd,
+                &list,
+                &HashMap::new(),
+                Currency::Try,
+                Some(dec!(1000)),
+                None
+            ),
+            Ok(dec!(100))
+        );
+    }
 
     #[test]
     fn a_document_in_the_payment_currency_takes_what_is_left() {
