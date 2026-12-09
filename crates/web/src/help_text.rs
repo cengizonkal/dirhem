@@ -2812,6 +2812,9 @@ static MONEY_ACCOUNTS: Topic = Topic {
         "Virman ve sahip hareketi hemen kesinleşir. Yanlış bir işlemi düzeltmek için işlemi iptal \
          edin. Sonra doğrusunu yeniden kaydedin.",
         "Her hesabın kartında türü, para birimi, IBAN'ı ve bakiyesi yazar.",
+        "Kasa eksi bakiye veremez. Bir çıkış kasayı herhangi bir gün eksiye düşürürse, Dirhem o \
+         çıkışı kaydetmez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya \
+         da işletme sahibinin koyduğu para. Banka hesabında bu kural yoktur.",
         "Her hesap tek para birimindedir. Hesabın türünü ve para birimini sonradan \
          değiştiremezsiniz. Her para birimi için ayrı hesap açın.",
         "Hesabı silemezsiniz. Hesap kullanılmayacaksa, formunda \"Aktif\" işaretini kaldırın. \

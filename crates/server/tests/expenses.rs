@@ -57,6 +57,7 @@ async fn world(db: &PgPool) -> World {
             },
         )
         .await;
+    common::fund_till(db, &admin, till, rust_decimal::dec!(1_000_000)).await;
     let user: Uuid = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
         .fetch_one(db)
         .await
@@ -295,10 +296,11 @@ async fn a_cash_expense_posts_expense_vat_and_till(db: PgPool) {
     );
     // Aynı istek ikinci fiş açmaz.
     assert_eq!(world.admin.put(&url, &input).await.status, StatusCode::OK);
-    let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM journal_entries")
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let entries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM journal_entries WHERE source_type = 'expense'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert_eq!(entries, 1);
 
     // İptal: çalışan yapamaz; yönetici yapınca hesaplar sıfırlanır.
@@ -315,9 +317,13 @@ async fn a_cash_expense_posts_expense_vat_and_till(db: PgPool) {
     );
     let reply = world.admin.post(&format!("{url}/cancel"), &cancel).await;
     assert_eq!(reply.json::<Expense>().status, DocumentStatus::Cancelled);
+    // Kasaya konan para (331 → 100.01) dışında hesaplar sıfırlanır.
     let open: Vec<(String, Decimal)> = sqlx::query_as(
         "SELECT a.code, sum(l.debit_try - l.credit_try) FROM journal_lines l
-           JOIN accounts a ON a.id = l.account_id GROUP BY a.code
+           JOIN journal_entries e ON e.id = l.entry_id
+           JOIN accounts a ON a.id = l.account_id
+          WHERE e.source_type = 'expense'
+          GROUP BY a.code
          HAVING sum(l.debit_try - l.credit_try) <> 0",
     )
     .fetch_all(&db)

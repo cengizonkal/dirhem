@@ -177,3 +177,40 @@ impl Client {
         }
     }
 }
+
+/// Kasaya işletme sahibinden para koyar (331 → kasa), 01.01.2026 tarihiyle. Kasa eksi bakiye
+/// veremez; kasadan ödeme yapan testler önce kasayı böyle doldurur. O günün EUR kuru yoksa
+/// (belge EUR karşılığını ister) 50 olarak eklenir.
+pub async fn fund_till(
+    db: &PgPool,
+    client: &Client,
+    till: uuid::Uuid,
+    amount: rust_decimal::Decimal,
+) {
+    sqlx::query(
+        "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
+         SELECT '2026-01-01', 'EUR', k, 50, 'kktcmb' FROM unnest(ARRAY['buying', 'selling']) k
+         ON CONFLICT DO NOTHING",
+    )
+    .execute(db)
+    .await
+    .unwrap();
+    let reply = client
+        .put(
+            &format!("/api/v1/owner-movements/{}", uuid::Uuid::now_v7()),
+            &dirhem_api_types::OwnerMovementInput {
+                moved_on: time::Date::from_calendar_date(2026, time::Month::January, 1).unwrap(),
+                direction: dirhem_api_types::OwnerMovementDirection::Deposit,
+                money_account_id: till,
+                amount,
+                notes: None,
+            },
+        )
+        .await;
+    assert_eq!(
+        reply.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+}

@@ -104,8 +104,8 @@ impl From<sqlx::Error> for ApiError {
         if let sqlx::Error::Database(db) = &error {
             let message = db.message();
             match db.code().as_deref() {
-                // Kesinleşmiş kayıt değiştirilemez; dönem kilidi.
-                Some("DH001" | "DH003") => return Self::Conflict(sentence(message)),
+                // Kesinleşmiş kayıt değiştirilemez; dönem kilidi; kasa eksiye düşemez.
+                Some("DH001" | "DH003" | "DH004") => return Self::Conflict(sentence(message)),
                 // Eksi stok: lot_balances.quantity >= 0.
                 Some("23514") if db.table() == Some("lot_balances") => {
                     return Self::Conflict(

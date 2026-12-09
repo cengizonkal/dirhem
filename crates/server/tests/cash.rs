@@ -278,6 +278,89 @@ async fn the_owners_money_goes_through_331_not_expenses(db: PgPool) {
     assert_eq!(expenses, dec!(0));
 }
 
+/// İşletme sahibinin kasadan aldığı para.
+fn withdrawal(account: Uuid, date: Date, amount: Decimal) -> OwnerMovementInput {
+    OwnerMovementInput {
+        moved_on: date,
+        direction: OwnerMovementDirection::Withdrawal,
+        money_account_id: account,
+        amount,
+        notes: None,
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_till_never_goes_below_zero(db: PgPool) {
+    let world = world(&db).await;
+    let new = || format!("/api/v1/owner-movements/{}", Uuid::now_v7());
+
+    // Boş kasadan para çıkmaz; hiçbir kayıt yazılmaz.
+    let reply = world
+        .admin
+        .put(&new(), &withdrawal(world.till, day(12), dec!(100)))
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert_eq!(
+        reply.problem().title,
+        "Kasa eksiye düşer: \"Kasa TL\" bakiyesi 12.11.2026 günü -100,00 TL olur. Kasa eksi \
+         bakiye veremez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya da \
+         işletme sahibinin koyduğu para."
+    );
+    let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM journal_entries")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(entries, 0);
+
+    let funded = deposit(&world.admin, world.till, day(14), dec!(1000)).await;
+    let reply = world
+        .admin
+        .put(&new(), &withdrawal(world.till, day(20), dec!(800)))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    // Geriye tarihli çıkış sonraki bir günü eksiye düşürür: 16.11'de 300 → 20.11 akşamı -100.
+    let title = world
+        .admin
+        .put(&new(), &withdrawal(world.till, day(16), dec!(300)))
+        .await
+        .problem()
+        .title;
+    assert!(title.contains("20.11.2026 günü -100,00 TL"), "{title}");
+    // Girişten önceki bir güne çıkış.
+    let title = world
+        .admin
+        .put(&new(), &withdrawal(world.till, day(13), dec!(1)))
+        .await
+        .problem()
+        .title;
+    assert!(title.contains("13.11.2026 günü -1,00 TL"), "{title}");
+    // Kalan parayla çıkış olur: bakiye sıfıra iner.
+    let reply = world
+        .admin
+        .put(&new(), &withdrawal(world.till, day(16), dec!(200)))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    assert_eq!(code_balance(&db, "100.01").await, dec!(0));
+    // Harcanmış parayı getiren giriş iptal edilemez.
+    let reply = world
+        .admin
+        .post(
+            &format!("/api/v1/owner-movements/{funded}/cancel"),
+            &CancelDocument {
+                reason: "yanlış".to_owned(),
+            },
+        )
+        .await;
+    assert_eq!(reply.status, StatusCode::CONFLICT);
+    assert!(reply.problem().title.starts_with("Kasa eksiye düşer"));
+    // Banka hesabı denetlenmez.
+    let reply = world
+        .admin
+        .put(&new(), &withdrawal(world.bank_try, day(20), dec!(500)))
+        .await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_locked_period_takes_no_cash_movement(db: PgPool) {
     let world = world(&db).await;

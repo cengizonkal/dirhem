@@ -18,6 +18,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_navigate, use_query_map};
+use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::api;
@@ -194,6 +195,11 @@ fn AccountCard(
     let fields = account.fields;
     let inactive = !fields.is_active;
     let iban = fields.iban.as_deref().map(grouped_iban);
+    // Kasa eksi bakiye veremez (Tek Düzen, 100 Kasa); göçten önce eksiye düşmüş kasaya yeni çıkış
+    // yazılmaz. Eksik giriş kaydedilince uyarı kalkar.
+    let short_cash = balance
+        .as_ref()
+        .is_some_and(|b| b.kind == MoneyAccountKind::Cash && b.balance < Decimal::ZERO);
     view! {
         <li class=LIST_CARD class=("opacity-60", inactive)>
             <div class="min-w-0 flex-1 basis-56 break-words">
@@ -205,6 +211,14 @@ fn AccountCard(
                     {format!("{} · {}", kind_label(fields.kind), fields.currency)}
                 </p>
                 {iban.map(|iban| view! { <p class="mt-0.5 text-xs text-slate-500">{format!("IBAN {iban}")}</p> })}
+                {short_cash
+                    .then(|| {
+                        view! {
+                            <p class="relative z-10 mt-1 text-sm text-red-700">
+                                "Kasa eksi bakiye veremez. Bu kasadan çıkış kaydedilmez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya da işletme sahibinin koyduğu para."
+                            </p>
+                        }
+                    })}
             </div>
             <div class="ml-auto flex items-start gap-1">
                 {balance

@@ -53,6 +53,7 @@ async fn world(db: &PgPool) -> World {
             },
         )
         .await;
+    common::fund_till(db, &admin, till, rust_decimal::dec!(1_000_000)).await;
     let user: Uuid = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
         .fetch_one(db)
         .await
