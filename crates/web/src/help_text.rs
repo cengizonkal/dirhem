@@ -2815,6 +2815,10 @@ static MONEY_ACCOUNTS: Topic = Topic {
         "Kasa eksi bakiye veremez. Bir çıkış kasayı herhangi bir gün eksiye düşürürse, Dirhem o \
          çıkışı kaydetmez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya \
          da işletme sahibinin koyduğu para. Banka hesabında bu kural yoktur.",
+        "Bakiyesi eksi olan kasanın kartında kırmızı bir uyarı çıkar. Uyarıda her yol için bir \
+         düğme vardır: \"Açılış bakiyesi gir\", \"Tahsilat gir\", \"Virman / bozdurma\" ve \
+         \"Kasaya koy\". Para kasaya hangi yoldan girdiyse, o düğmeye basın. Siz kasaya giren \
+         parayı kaydedince, uyarı kalkar.",
         "Her hesap tek para birimindedir. Hesabın türünü ve para birimini sonradan \
          değiştiremezsiniz. Her para birimi için ayrı hesap açın.",
         "Hesabı silemezsiniz. Hesap kullanılmayacaksa, formunda \"Aktif\" işaretini kaldırın. \
@@ -2824,8 +2828,8 @@ static MONEY_ACCOUNTS: Topic = Topic {
          \"Giderler\" sayfasına kaydedin.",
         "Hesap açmak ve hesabı değiştirmek için rolünüzde \"Kart ekleme ve değiştirme\" izni \
          gerekir. İptal için \"Fatura iptali\" izni gerekir.",
-        "\"Açılış bakiyesini yazın →\" bağlantısı yalnız \"Firma ayarları\" izni olanlarda \
-         görünür.",
+        "\"Açılış bakiyesini yazın →\" bağlantısı ve \"Açılış bakiyesi gir\" düğmesi yalnız \
+         \"Firma ayarları\" izni olanlarda görünür.",
     ],
     related: &[
         ("Tahsilatlar", "/tahsilat"),

@@ -23,9 +23,9 @@ use uuid::Uuid;
 
 use crate::api;
 use crate::api_money;
-use crate::cash_page::{CashActions, RecentMoves};
+use crate::cash_page::{CashActions, CashForm, RecentMoves};
 use crate::history::CardHistory;
-use crate::money_ui::money;
+use crate::money_ui::{SMALL_BUTTON, money};
 use crate::ui::{
     AccountantNote, ActionIcon, BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox, EmptyState,
     ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, IconLink, LIST_CARD, LoadError,
@@ -54,6 +54,8 @@ pub fn MoneyAccounts() -> impl IntoView {
         api_money::account_balances()
     });
     let changed = Callback::new(move |()| version.update(|v| *v += 1));
+    // Hesapların üstünde açılan form (virman, sahip hareketi). Eksi kasanın kartı da açar.
+    let cash_form = RwSignal::new(None::<CashForm>);
     // Az önce açılan hesap (`?acildi=`): sıradaki iş açılış bakiyesidir.
     let query = use_query_map();
     let opened = Memo::new(move |_| {
@@ -98,7 +100,7 @@ pub fn MoneyAccounts() -> impl IntoView {
             })
         }}
 
-        <CashActions on_done=changed />
+        <CashActions open=cash_form on_done=changed />
 
         <label class="mt-3 flex items-center gap-2 text-sm text-slate-700">
             <input
@@ -163,7 +165,7 @@ pub fn MoneyAccounts() -> impl IntoView {
                         .into_iter()
                         .map(|account| {
                             let balance = balance_of.as_mut().and_then(|all| all.remove(&account.id));
-                            view! { <AccountCard account balance can_edit /> }
+                            view! { <AccountCard account balance can_edit cash_form /> }
                         })
                         .collect_view()}
                 </ul>
@@ -182,6 +184,62 @@ fn kind_label(kind: MoneyAccountKind) -> &'static str {
     }
 }
 
+/// Eksi bakiyeli kasanın uyarısı ve çıkış yolları. Kasaya giren para kaydedilene kadar bu
+/// kasadan çıkış yazılmaz. Para kasaya dört yoldan girer; her yolun kendi düğmesi vardır. Virman
+/// ve sahip hareketi bu kasa seçili açılır.
+#[component]
+fn ShortCash(id: Uuid, cash_form: RwSignal<Option<CashForm>>) -> impl IntoView {
+    // Açılış sayfasını yalnız firma ayarlarını değiştirebilen açar.
+    let can_open = can(Permission::SettingsEdit);
+    let row = "flex flex-wrap items-center gap-x-3 gap-y-1";
+    let what = "min-w-0 flex-1 basis-52 text-slate-700";
+    view! {
+        // Kartı kaplayan bağlantının üstündedir.
+        <div class="relative z-10 mt-2 basis-full rounded-lg bg-red-50 px-3 py-2 text-sm">
+            <p class="font-medium text-red-800">
+                "Kasa eksi bakiye veremez. Bu kasadan çıkış kaydedilmez. Önce kasaya giren parayı kaydedin:"
+            </p>
+            <ul class="mt-2 space-y-2" aria-label="Kasaya giren parayı kaydetme yolları">
+                <Show when=move || can_open.get()>
+                    <li class=row>
+                        <span class=what>"Geçiş günü kasada duran para"</span>
+                        <A href="/acilis" attr:class=SMALL_BUTTON>"Açılış bakiyesi gir"</A>
+                    </li>
+                </Show>
+                <li class=row>
+                    <span class=what>"Müşterinin nakit ödemesi"</span>
+                    <A href="/tahsilat/yeni" attr:class=SMALL_BUTTON>"Tahsilat gir"</A>
+                </li>
+                <li class=row>
+                    <span class=what>"Bankadan çekilen ya da bozdurulan para"</span>
+                    <button
+                        type="button"
+                        class=SMALL_BUTTON
+                        on:click=move |_| cash_form.set(Some(CashForm::Transfer { into: Some(id) }))
+                    >
+                        "Virman / bozdurma"
+                    </button>
+                </li>
+                <li class=row>
+                    <span class=what>"İşletme sahibinin koyduğu para"</span>
+                    <button
+                        type="button"
+                        class=SMALL_BUTTON
+                        on:click=move |_| {
+                            cash_form.set(Some(CashForm::Owner { deposit_into: Some(id) }));
+                        }
+                    >
+                        "Kasaya koy"
+                    </button>
+                </li>
+            </ul>
+            <p class="mt-2 text-slate-700">
+                "Bir ödeme aslında bankadan yapıldıysa, o ödemeyi iptal edin ve bankadan yeniden girin."
+            </p>
+        </div>
+    }
+}
+
 /// Listedeki hesap: solda ad, tür, para birimi ve IBAN; sağda bakiye ve düzenleme simgesi.
 /// Kartın tamamı hesabın hareketlerini açar. `balance`: `None` bakiye henüz gelmedi (ya da
 /// yüklenemedi).
@@ -190,13 +248,14 @@ fn AccountCard(
     account: MoneyAccount,
     balance: Option<MoneyAccountBalance>,
     #[prop(into)] can_edit: Signal<bool>,
+    cash_form: RwSignal<Option<CashForm>>,
 ) -> impl IntoView {
     let id = account.id;
     let fields = account.fields;
     let inactive = !fields.is_active;
     let iban = fields.iban.as_deref().map(grouped_iban);
     // Kasa eksi bakiye veremez (Tek Düzen, 100 Kasa); göçten önce eksiye düşmüş kasaya yeni çıkış
-    // yazılmaz. Eksik giriş kaydedilince uyarı kalkar.
+    // yazılmaz. Eksik giriş kaydedilince uyarı kalkar (`ShortCash`).
     let short_cash = balance
         .as_ref()
         .is_some_and(|b| b.kind == MoneyAccountKind::Cash && b.balance < Decimal::ZERO);
@@ -211,14 +270,6 @@ fn AccountCard(
                     {format!("{} · {}", kind_label(fields.kind), fields.currency)}
                 </p>
                 {iban.map(|iban| view! { <p class="mt-0.5 text-xs text-slate-500">{format!("IBAN {iban}")}</p> })}
-                {short_cash
-                    .then(|| {
-                        view! {
-                            <p class="relative z-10 mt-1 text-sm text-red-700">
-                                "Kasa eksi bakiye veremez. Bu kasadan çıkış kaydedilmez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya da işletme sahibinin koyduğu para."
-                            </p>
-                        }
-                    })}
             </div>
             <div class="ml-auto flex items-start gap-1">
                 {balance
@@ -265,6 +316,7 @@ fn AccountCard(
                         })
                 }}
             </div>
+            {short_cash.then(|| view! { <ShortCash id cash_form /> })}
         </li>
     }
 }

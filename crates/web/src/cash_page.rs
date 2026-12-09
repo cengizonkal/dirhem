@@ -28,31 +28,35 @@ use crate::ui::{
     TH, THEAD, Toasts, can, sized_input, status_badge,
 };
 
-/// Düğmelerin altında açılan form.
+/// Düğmelerin altında açılan form. Hesap verildiyse form, para o hesaba girecek biçimde açılır:
+/// eksi kasanın kartındaki düğmeler böyle açar (`money_accounts::ShortCash`).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Form {
-    Transfer,
-    Owner,
+pub enum CashForm {
+    /// Virman / bozdurma; `into` giren hesap.
+    Transfer { into: Option<Uuid> },
+    /// Sahip hareketi; `deposit_into` verildiyse "Kasaya koydu" ve o hesap seçilidir.
+    Owner { deposit_into: Option<Uuid> },
 }
 
 /// Kasa/banka sayfasındaki işlem düğmeleri ("Virman / bozdurma", "Kasaya koy / kasadan al");
 /// formları düğmelerin hemen altında açılır, aynı anda yalnızca biri. İşlem kaydedilince
-/// `on_done` çağrılır (bakiyeler ve son işlemler yenilensin).
+/// `on_done` çağrılır (bakiyeler ve son işlemler yenilensin). Açık form `open`'dadır; sayfa
+/// tutar: eksi kasanın kartı da form açar.
 #[component]
-pub fn CashActions(on_done: Callback<()>) -> impl IntoView {
-    let open = RwSignal::new(None::<Form>);
+pub fn CashActions(open: RwSignal<Option<CashForm>>, on_done: Callback<()>) -> impl IntoView {
     let done = Callback::new(move |()| {
         open.set(None);
         on_done.run(());
     });
     let close = Callback::new(move |()| open.set(None));
-    let expanded = move |form: Form| {
+    let expanded = move |transfer: bool| {
         move || {
-            if open.get() == Some(form) {
-                "true"
-            } else {
-                "false"
-            }
+            let shown = match open.get() {
+                Some(CashForm::Transfer { .. }) => transfer,
+                Some(CashForm::Owner { .. }) => !transfer,
+                None => false,
+            };
+            if shown { "true" } else { "false" }
         }
     };
 
@@ -63,26 +67,28 @@ pub fn CashActions(on_done: Callback<()>) -> impl IntoView {
                 <button
                     type="button"
                     class=SMALL_BUTTON
-                    aria-expanded=expanded(Form::Transfer)
-                    on:click=move |_| open.set(Some(Form::Transfer))
+                    aria-expanded=expanded(true)
+                    on:click=move |_| open.set(Some(CashForm::Transfer { into: None }))
                 >
                     "Virman / bozdurma"
                 </button>
                 <button
                     type="button"
                     class=SMALL_BUTTON
-                    aria-expanded=expanded(Form::Owner)
-                    on:click=move |_| open.set(Some(Form::Owner))
+                    aria-expanded=expanded(false)
+                    on:click=move |_| open.set(Some(CashForm::Owner { deposit_into: None }))
                 >
                     "Kasaya koy / kasadan al"
                 </button>
             </div>
         </div>
         {move || match open.get() {
-            Some(Form::Transfer) => {
-                Some(view! { <TransferPanel on_done=done on_close=close /> }.into_any())
+            Some(CashForm::Transfer { into }) => {
+                Some(view! { <TransferPanel into on_done=done on_close=close /> }.into_any())
             }
-            Some(Form::Owner) => Some(view! { <OwnerPanel on_done=done on_close=close /> }.into_any()),
+            Some(CashForm::Owner { deposit_into }) => {
+                Some(view! { <OwnerPanel deposit_into on_done=done on_close=close /> }.into_any())
+            }
             None => None,
         }}
     }
@@ -293,12 +299,17 @@ fn accounts_error(
 }
 
 #[component]
-fn TransferPanel(on_done: Callback<()>, on_close: Callback<()>) -> impl IntoView {
+fn TransferPanel(
+    /// Giren hesap seçili başlar.
+    into: Option<Uuid>,
+    on_done: Callback<()>,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let accounts = LocalResource::new(|| api::money_accounts(false));
     let list = Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
     let from = RwSignal::new(None::<Uuid>);
-    let to = RwSignal::new(None::<Uuid>);
+    let to = RwSignal::new(into);
     let date = RwSignal::new(iso(today()));
     let from_amount = RwSignal::new(String::new());
     let to_amount = RwSignal::new(String::new());
@@ -431,12 +442,17 @@ fn TransferPanel(on_done: Callback<()>, on_close: Callback<()>) -> impl IntoView
 }
 
 #[component]
-fn OwnerPanel(on_done: Callback<()>, on_close: Callback<()>) -> impl IntoView {
+fn OwnerPanel(
+    /// Verildiyse form "Kasaya koydu" ve bu hesap seçili başlar.
+    deposit_into: Option<Uuid>,
+    on_done: Callback<()>,
+    on_close: Callback<()>,
+) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let accounts = LocalResource::new(|| api::money_accounts(false));
     let list = Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
-    let account = RwSignal::new(None::<Uuid>);
-    let withdrawal = RwSignal::new(true);
+    let account = RwSignal::new(deposit_into);
+    let withdrawal = RwSignal::new(deposit_into.is_none());
     let date = RwSignal::new(iso(today()));
     let value = RwSignal::new(String::new());
     let notes = RwSignal::new(String::new());
@@ -503,8 +519,12 @@ fn OwnerPanel(on_done: Callback<()>, on_close: Callback<()>) -> impl IntoView {
                             class=INPUT
                             on:change=move |event| withdrawal.set(event_target_value(&event) != "deposit")
                         >
-                            <option value="withdrawal">"Kasadan aldı"</option>
-                            <option value="deposit">"Kasaya koydu"</option>
+                            <option value="withdrawal" selected=move || withdrawal.get()>
+                                "Kasadan aldı"
+                            </option>
+                            <option value="deposit" selected=move || !withdrawal.get()>
+                                "Kasaya koydu"
+                            </option>
                         </select>
                     </Field>
                     <AccountSelect
