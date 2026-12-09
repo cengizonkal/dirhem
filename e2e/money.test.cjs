@@ -140,11 +140,45 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByLabel('Yöntem').selectOption('transfer');
     await noAccount.waitFor({ state: 'hidden' });
     await selectByText('Giren hesap', 'Garanti EUR');
-    await page.getByLabel('Tutar', { exact: true }).fill('700,00');
+    // "Kapat" kutusu. Tutar boşken işaretlenen belgenin tamamı yazılır; tutar toplamı izler.
+    const amountInput = page.getByLabel('Tutar', { exact: true });
+    const box = no => page.getByRole('checkbox', { name: `${no} kapatılsın` });
+    const settled = no => page.getByLabel(`${no} kapatılan`);
+    const valueIs = async (input, want) => {
+      await page.waitForFunction(([e, w]) => e.value === w, [await input.elementHandle(), want])
+        .catch(async () => { throw new Error(`"${want}" beklendi, "${await input.inputValue()}" var`); });
+    };
+    await box(ids.s1).check();
+    await valueIs(settled(ids.s1), '580,00');
+    await valueIs(amountInput, '580,00');
+    await box(ids.s1).uncheck();
+    await valueIs(settled(ids.s1), '');
+    await valueIs(amountInput, '');
+    // Tutar yazılıysa işaret sırası dağıtım sırasıdır: önce s2 (232), s1'e kalan 468.
+    await amountInput.fill('700,00');
+    await box(ids.s2).check();
+    await valueIs(settled(ids.s2), '232,00');
+    await box(ids.s1).check();
+    await valueIs(settled(ids.s1), '468,00');
+    await valueIs(amountInput, '700,00');
+    await box(ids.s1).uncheck();
+    await box(ids.s2).uncheck();
+    // Tutar bitince kutu işaretlenmez ve not çıkar.
+    await amountInput.fill('500,00');
+    await box(ids.s1).check();
+    await valueIs(settled(ids.s1), '500,00');
+    await box(ids.s2).click();
+    await page.getByText('Tutarın tamamı dağıtıldı. Başka belge için bir işareti kaldırın ya da tutarı artırın.').waitFor();
+    if (await box(ids.s2).isChecked()) throw new Error('tutar bitince kutu işaretli kaldı');
+    await valueIs(settled(ids.s2), '');
+    await box(ids.s1).uncheck();
+    await amountInput.fill('700,00');
     await page.getByRole('button', { name: 'Vade sırasıyla dağıt' }).click();
-    const v1 = await page.getByLabel(`${ids.s1} kapatılan`).inputValue();
-    const v2 = await page.getByLabel(`${ids.s2} kapatılan`).inputValue();
+    const v1 = await settled(ids.s1).inputValue();
+    const v2 = await settled(ids.s2).inputValue();
     if (v1 !== '580,00' || v2 !== '120,00') throw new Error(`dağıtım ${v1} / ${v2}`);
+    // Dağıtılan belgelerin kutusu işaretli görünür.
+    if (!(await box(ids.s1).isChecked()) || !(await box(ids.s2).isChecked())) throw new Error('dağıtılan belgeler işaretli değil');
     await page.getByText('Tutarın tamamı belgelere eşleniyor.').waitFor();
     // Kapatılan tutar tahsilatı aşarsa uyarı hata olarak görünür.
     await page.getByLabel(`${ids.s2} kapatılan`).fill('200,00');

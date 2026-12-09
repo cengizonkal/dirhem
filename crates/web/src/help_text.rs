@@ -1569,6 +1569,8 @@ static PAYMENT: Topic = Topic {
         "Yöntem çekse, hesap yerine çek numarasını, bankayı ve vadeyi yazın.",
         "\"Kapatılacak belgeler\" bölümünde her faturanın \"Kapatılan\" kutusuna tutar yazın. Bu \
          tutar o faturaya sayılır.",
+        "Faturaları kendiniz seçmek için satırdaki \"Kapat\" kutusunu işaretleyin. Dirhem \
+         tutardan kalanı o faturaya yazar. İşaretlediğiniz sıra dağıtım sırasıdır.",
         "Tutarları tek tek yazmak istemiyorsanız, \"Vade sırasıyla dağıt\" düğmesine basın. \
          Dirhem tutarı faturalara vade sırasıyla dağıtır. En eski vadeli fatura ilk sıradadır. \
          Başka para birimindeki faturaya Dirhem tutarı çevirme kuruyla dağıtır.",
@@ -1592,6 +1594,14 @@ static PAYMENT: Topic = Topic {
             "Kapatılan",
             "Faturaya sayılan tutar, faturanın para biriminde. Fatura başka para birimindeyse, \
              kutunun altında ödemedeki karşılığı yazar.",
+        ),
+        (
+            "Kapat",
+            "Satırdaki onay kutusu. Kutuyu işaretlerseniz, Dirhem tutardan kalanı faturaya yazar. \
+             Tutar boşsa, Dirhem faturanın açık tutarının tamamını yazar ve tutar işaretli \
+             faturaların toplamı olur. Tutarın tamamı dağıtıldıysa, Dirhem kutuyu işaretlemez. \
+             İşareti kaldırırsanız, Dirhem faturanın tutarını siler. \"Kapatılan\" kutusunda \
+             tutarı olan fatura işaretli görünür.",
         ),
         (
             "Toplam açık",
