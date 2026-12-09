@@ -1,6 +1,6 @@
 //! Tahsilat, tediye, eşleştirme, çek, açık kalemler, ekstre ve bakiye testleri (Faz 2 3.6).
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 

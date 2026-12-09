@@ -4,7 +4,7 @@
 //! Tarihler 2025'tedir: bugünden önce oldukları için ödenmemiş taksitler her zaman "gecikmiş"
 //! görünür; testin sonucu çalıştığı güne bağlı değildir.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

@@ -1,7 +1,7 @@
 //! "Verileri sil" (`server/src/erase.rs`): yedek, silme, kalanlar ve yeniden aktarım. Silme
 //! gerçek `pg_dump`'ı çalıştırır (geliştirme makinesinde kurulu).
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;

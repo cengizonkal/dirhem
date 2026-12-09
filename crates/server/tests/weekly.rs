@@ -1,6 +1,6 @@
 //! Haftalık özet testleri (Faz 3 3.4).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

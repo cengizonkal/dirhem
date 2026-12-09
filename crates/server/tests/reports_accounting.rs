@@ -1,8 +1,8 @@
 //! Muhasebe raporları, müşavir paketi, ana ekran panosu ve geri yükleme özeti; "bir ay"
 //! senaryosunun verisiyle (beklenen bakiyeler `scenario.rs`'te).
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use std::time::{Duration, SystemTime};
 

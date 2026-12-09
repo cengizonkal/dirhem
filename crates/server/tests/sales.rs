@@ -1,6 +1,6 @@
 //! Satış faturası testleri: taslak, kesinleştirme, stok, yevmiye, iptal (Faz 2 3.1, 3.3).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

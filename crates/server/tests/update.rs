@@ -1,6 +1,6 @@
 //! Güncelleme sayfasının uçları: durum, "Şimdi denetle", paket yükleme.
 
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

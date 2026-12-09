@@ -14,8 +14,8 @@
 //! 4 C × 50 EUR = 200 EUR = 9.600 TL. Sayım 197: 1 B = 25 EUR = 1.200 TL.
 //! Dönem kârı: 650 − 200 − 25 = 425 EUR; 34.800 + 2.890 − 9.600 − 1.200 = 26.890 TL.
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

@@ -6,6 +6,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# Testler tek ikilide (`tests/main.rs`); dosya başına ikili diski dolduruyordu.
+autotests = false
 
 [dependencies]
 dirhem-api-types.workspace = true
@@ -43,6 +45,10 @@ rustix = { version = "1", features = ["fs"] }
 # Eski program yedeğinin sıkıştırılmış verisi (`old_program::archive`).
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[[test]]
+name = "sunucu"
+path = "tests/main.rs"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

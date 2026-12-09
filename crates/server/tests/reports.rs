@@ -1,7 +1,7 @@
 //! Rapor çatısı: katalog, sorgu doğrulaması, Excel; örnek olarak ciro "bir ay" verisiyle.
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

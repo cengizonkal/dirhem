@@ -10,8 +10,8 @@
 //!
 //! Toplam 2.020 EUR = 101.000 TL; A 12 adet 1.800 EUR, B 6 adet 220 EUR.
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

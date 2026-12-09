@@ -1,6 +1,6 @@
 //! İlk kurulum testleri: tarayıcıdan ilk yönetici, firma logosu ve giriş ekranının firma bilgisi.
 
-mod common;
+use crate::common;
 
 use std::io::Cursor;
 

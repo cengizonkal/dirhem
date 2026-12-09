@@ -1,7 +1,7 @@
 //! Vade hatırlatmaları testleri (Faz 5 3.1): alacak ve çek ayardaki gün kadar önce listede,
 //! hatırlatılan kalem kural gününe, ertelenen seçilen güne kadar görünmez.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

@@ -1,7 +1,7 @@
 //! Hazırlık ve teslimat testleri (Faz 3 3.2): hazırlık listesi, teslim durumu, teslimat listesi,
 //! fatura sureti.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

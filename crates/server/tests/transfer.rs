@@ -1,7 +1,7 @@
 //! Aktarım dosyası testleri: şablon, örnek dosya ve denetim (docs/aktarim-dosyasi.md).
 #![allow(clippy::type_complexity)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

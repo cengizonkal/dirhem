@@ -1,6 +1,6 @@
 //! Masraf fişi ve gider kategorisi testleri (Faz 2 3.9).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

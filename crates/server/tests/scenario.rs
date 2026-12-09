@@ -1,8 +1,7 @@
 //! "Bir ay" senaryosu (Faz 2 bölüm 5): veriyi `one_month` kurar (gün gün tablo orada); burada
 //! kâr, KDV, cari bakiyeler ve parti stokları elle hesaplanan değerlerle karşılaştırılır.
 
-mod common;
-mod one_month;
+use crate::one_month;
 
 use dirhem_api_types::VatReport;
 use rust_decimal::{Decimal, dec};

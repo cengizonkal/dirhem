@@ -11,8 +11,8 @@
 //! 59.600 TL (= 153). Kasım SMM: A 10 × 100 + 2 × 110 = 1.220 EUR (59.000 TL), B 6 × 25 = 150
 //! EUR (7.200 TL); toplam 1.370 EUR, 66.200 TL (= 621).
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

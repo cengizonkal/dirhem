@@ -1,6 +1,6 @@
 //! Kasa/banka testleri: hareket dökümü, virman, döviz bozdurma, işletme sahibi (Faz 2 3.7).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

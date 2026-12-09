@@ -1,7 +1,7 @@
 //! Teklif ve proforma testleri (Faz 3 3.1): taslak, numara serisi, durum geçişleri, faturaya
 //! dönüştürme, PDF. Teklif stok hareketi ve yevmiye üretmez.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

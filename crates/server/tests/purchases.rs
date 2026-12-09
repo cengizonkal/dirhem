@@ -1,6 +1,6 @@
 //! Yerel alış testleri: parti açılışı, fiş, iptal; alıştan satışa kâr (Faz 2 3.5).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

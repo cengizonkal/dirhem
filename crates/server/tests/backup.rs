@@ -1,7 +1,7 @@
 //! Yedek sayfasının uçları: gece yedeğinin durumu ve veritabanının o anki yedeğinin indirilmesi.
 //! İndirme gerçek `pg_dump`'ı çalıştırır (geliştirme makinesinde kurulu).
 
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

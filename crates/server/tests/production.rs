@@ -1,6 +1,6 @@
 //! Üretim girişi testleri (Faz 3 3.5).
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

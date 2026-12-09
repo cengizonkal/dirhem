@@ -1,6 +1,6 @@
 //! Kasa ve banka hesaplarının API testleri.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

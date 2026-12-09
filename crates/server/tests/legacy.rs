@@ -1,6 +1,6 @@
 //! Eski faturalar: aktarılan arşivin listesi, ayrıntısı ve genel aramada görünmesi.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

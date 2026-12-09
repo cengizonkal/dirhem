@@ -1,6 +1,6 @@
 //! Demirbaş listesi testleri (Faz 3 3.6).
 
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

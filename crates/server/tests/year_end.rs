@@ -13,8 +13,8 @@
 //! Devir (31.12 akşamı, kapanış sonrası): 102.01 306.280, 120 12.216 (K1 8.736 + K2 3.480),
 //! 153 59.600, 197 1.200, 320 −5.200, 391 −5.380, 500 −321.600, 590 −47.116.
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

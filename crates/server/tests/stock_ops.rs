@@ -1,6 +1,6 @@
 //! Sayım ve satış dışı çıkış testleri.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

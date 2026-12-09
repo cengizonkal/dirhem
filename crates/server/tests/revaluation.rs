@@ -8,8 +8,8 @@
 //!
 //! K2'nin TL bakiyesi, stok (153), KDV (391) ve avans (159) değerlenmez.
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

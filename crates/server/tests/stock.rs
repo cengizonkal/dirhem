@@ -1,6 +1,6 @@
 //! Parti/stok listesi ve genel arama testleri.
 
-mod common;
+use crate::common;
 
 use common::Client;
 use dirhem_api_types::{LotStock, ProductInput, ProductKind, SearchResults};

@@ -1,6 +1,6 @@
 //! Kur tablosu testleri: çekme, elle düzeltme, belge tarihine göre kur seçimi.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

@@ -14,8 +14,8 @@
 //! Banka: açılış 5.000 EUR (240.000 TL); giriş 1.000 + 890 EUR (50.000 + 45.390 TL); çıkış
 //! 1.000 + 100 EUR (48.000 + 5.100 TL); kapanış 5.790 EUR (282.290 TL).
 
-mod common;
-mod one_month;
+use crate::common;
+use crate::one_month;
 
 use axum::http::StatusCode;
 use common::Client;

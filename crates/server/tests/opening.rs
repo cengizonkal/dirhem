@@ -1,6 +1,6 @@
 //! Açılış testleri: tahmini maliyetli açılış stoğu, açık kalemler, kasa, numara devri.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

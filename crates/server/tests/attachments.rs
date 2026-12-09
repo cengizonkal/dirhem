@@ -1,6 +1,6 @@
 //! Belge eki testleri.
 
-mod common;
+use crate::common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

@@ -1,6 +1,6 @@
 //! Stoğu bekleyen satışın eşlenmesi, KDV dökümü, dönem kilidi, matbu form denetimi.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

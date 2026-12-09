@@ -1,6 +1,6 @@
 //! İthalat dosyası testleri: avans kapanışı, masraf dağıtımı, sonradan gelen masraf.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;

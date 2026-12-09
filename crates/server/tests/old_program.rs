@@ -1,7 +1,7 @@
 //! Eski programdan aktarım testleri: sahte verili yedek (`fixtures/eski-program.sql`).
 #![allow(clippy::type_complexity)]
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 

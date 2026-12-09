@@ -1,7 +1,7 @@
 //! Tekrarlayan gider testleri (Faz 5 3.2): aylık kira şablonu her ay hatırlatma üretir,
 //! onaylanınca masraf fişi doğru kategori ve tutarla oluşur; aynı dönem için ikinci fiş açılmaz.
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::Client;
