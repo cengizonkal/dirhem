@@ -1,7 +1,7 @@
 //! Kredi ödeme planı (Faz 5 3.4): eşit taksitli ya da eşit anaparalı planın üretilmesi.
 //!
 //! Bankanın planı esastır. Burada üretilen plan bir başlangıçtır; kullanıcı tutarları bankanın
-//! planına göre düzeltir (ör. bankanın gün sayısıyla hesapladığı faiz, BSMV, masraf).
+//! planına göre düzeltir (ör. bankanın gün sayısıyla hesapladığı faiz, BSİV, masraf).
 //!
 //! **Hesap:**
 //! - Dönem faizi = dönem başındaki kalan anapara × yıllık oran ÷ yıldaki dönem sayısı; kuruşa

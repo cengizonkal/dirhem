@@ -2,7 +2,7 @@
 
 Programın muhasebe kayıtları KKTC Gelir ve Vergi Dairesi'nin **Tek Düzen Hesap Planı Kılavuzu**'na göre düzenlendi (25.11.2026).
 
-- **Kaynak:** [KKTC Tek Düzen Hesap Planı Kılavuzu](https://www.vergi.gov.ct.tr/sites/default/files/KKTC%20TEKD%C3%9CZEN%20HESAP%20PLANI.doc), Gelir ve Vergi Dairesi. 2000 mali yılından beri geçerli, 111 sayfa. Bir kopyası: [mevzuat/KKTC-Tek-Duzen-Hesap-Plani-Kilavuzu.doc](mevzuat/KKTC-Tek-Duzen-Hesap-Plani-Kilavuzu.doc).
+- **Kaynak:** [KKTC Tek Düzen Hesap Planı Kılavuzu](https://www.vergi.gov.ct.tr/sites/default/files/KKTC%20TEKD%C3%9CZEN%20HESAP%20PLANI.doc), Gelir ve Vergi Dairesi. 2000 mali yılından beri geçerli, 111 sayfa.
 - **KDV oranları:** [2025 Yılı Katma Değer Vergisi Oranları Tüzüğü](https://vergi.gov.ct.tr/sites/default/files/2025%20Katma%20De%C4%9Fer%20Vergisi%20Oranlar%C4%B1%20T%C3%BCz%C3%BC%C4%9F%C3%BC.pdf). Tüzükteki oranlar %0, %5, %10, %16 ve %20.
 
 Resmi defterler müşavirde kalır (PLAN.md 1). Program ön muhasebe tutar. Kılavuza uyumun amacı, müşavirin programın yevmiyesini ve mizanını olduğu gibi okuyabilmesidir.
@@ -11,6 +11,7 @@ Resmi defterler müşavirde kalır (PLAN.md 1). Program ön muhasebe tutar. Kıl
 
 - **Hesap kodları:** Programın kullandığı her hesap kılavuzun hesap planında aynı kod ve anlamla yer alır.
 - **Para birimi:** Kılavuza göre "Muhasebe işlemleri ulusal para birimine göre yapılır". Fiş dengesi TL'de kurulur; EUR yalnızca yönetim raporları içindir.
+- **Kur kaynağı:** 09.12.2026'dan beri KKTC Merkez Bankası (önce TCMB). Bir eski Bakanlar Kurulu kararnamesi (m.17) dövizli işlemin vergi matrahında "işlemin yapıldığı günkü KKTC Merkez Bankası'nın açıkladığı efektif satış kuru"nu esas alır ([ktto.net](https://ktto.net/wp-content/uploads/2014/12/kararname.pdf)). Hangi kur türünün kullanılacağı müşavire sorulacak (aşağıda 6. soru).
 - **Gelir tablosu düzeni:** Kâr/zarar raporu kılavuzdaki gelir tablosunun sırasını izler: brüt satışlar, indirimler, satışların maliyeti, faaliyet giderleri, diğer faaliyet gelir ve giderleri, finansman giderleri, olağandışı gelir ve giderler.
 - **KDV:** Tüzük, tıbbi alet ve cihazlar ile "laboratuvarlarda teşhise yönelik kullanılan malzemeler" için %5 öngörür. Faturalardaki %5 / %16 / %0 dağılımı buna uyuyor.
 
@@ -32,10 +33,22 @@ Resmi defterler müşavirde kalır (PLAN.md 1). Program ön muhasebe tutar. Kıl
 3. **Gelir tablosu hesaplarının kapanışı:** 6 grubu hesapları 690'a kapatılır.
 4. **690'ın devri:** 690'ın bakiyesi 692'ye devredilir.
 5. **Net sonuç:** 692, 590 Dönem Net Kârı'na ya da 591 Dönem Net Zararı'na aktarılır.
+6. **Geçmiş yıllara devir (01.01, 09.12.2026'dan beri):** 590'ın bakiyesi 570 Geçmiş Yıllar Kârları'na, 591'inki 580 Geçmiş Yıllar Zararları'na aktarılır. Kılavuza göre 590 "faaliyet dönemine ilişkin" net kârdır; önceki yılların kârı 570'te, zararı 580'de izlenir. Hedef hesaplar eşlemeyle değişir (`year_end.retained_profit`, `year_end.retained_loss`; göç 0042).
 
 Aktarım eşlemeleri `cost_transfers` tablosunda durur (göç 0025). Müşavir 7/B seçeneğini isterse ya da farklı bir hesap kullanıyorsa eşlemeler değiştirilir; kod değişmez. Göçten önce 631 / 632'ye yazılmış kayıtlar yerinde kalır ve yıl sonunda onlar da 690'a kapanır.
 
 Kur farkı raporu kredinin kur zararını da gösterir. 780'deki satırlardan yalnızca dövizli fişin TL satırı kur farkı sayılır; faiz ve masraf satırları kredinin kendi para birimindedir.
+
+## 09.12.2026 düzenlemeleri
+
+| Konu | Önce | Şimdi | Dayanak |
+|---|---|---|---|
+| Kur kaynağı | TCMB | KKTC Merkez Bankası; cuma bülteni hafta sonu ve pazartesi için de geçerli (göç 0040) | Eski kararname m.17: KKTC Merkez Bankası kuru |
+| Kasa bakiyesi | Eksiye düşebiliyordu | Kasayı herhangi bir gün eksiye düşüren çıkış kaydedilmez (göç 0041). Banka hesabı denetlenmez. | 100 Kasa: "Hesap daima borç bakiyesi verir veya sıfır olur. Hiçbir şekilde alacak bakiyesi vermez." |
+| Yıl sonucu | 590'da yıllar boyu birikirdi | 01.01'de 570 / 580'e devreder (göç 0042) | 570, 580, 590 tanımları |
+| Kredi vergisi | "BSMV" | "BSİV" (Banka ve Sigorta İşlemleri Vergisi; göç 0043) | KKTC'de bankalar kredide BSİV keser |
+
+Not: 03.12.2026 yedeğinde "KASA TL" 05.11.2026'dan beri eksidedir (en düşük −375.227 TL); kasaya hiç giriş yoktur. Ofis eksik girişi (açılış bakiyesi, tahsilat, bankadan çekilen para ya da sahibin koyduğu para) kaydetmeden bu kasadan yeni çıkış kaydedilemez.
 
 ## Müşavirde kalanlar
 
@@ -58,3 +71,8 @@ Sade dille, iletilmeye hazır:
 3. Yıl sonunda kârı 690'dan 692'ye, oradan 590'a aktarıyoruz. Vergi karşılığını (691) siz ayırıyorsunuz. Uygun mu?
 4. 92/2026 sayılı Bilançoların Güncellenmesi Kararnamesi'ni uyguladınız mı? Uyguladıysanız 31.12.2025 tarihli stok değerleri değişmiş olabilir. O zaman programdaki açılış maliyetlerini sizin defterinizle karşılaştırmalıyız.
 5. Ürün kartlarında %0, %5 ve %16 KDV seçilebiliyor. Bu işte %10 ya da %20 gerekir mi? Masraf fişine her oran zaten girilebiliyor.
+6. Kurları KKTC Merkez Bankası'ndan alıyoruz. Dövizli faturayı TL'ye hangi kurla çevirelim: döviz alış, döviz satış ya da efektif satış? Şimdi döviz alış kullanıyoruz. Eski bir kararname "efektif satış kuru" diyor.
+7. Stoktan müşteriye bedelsiz verilen malı (hediye, numune) yalnız maliyetiyle gidere yazıyoruz (760 / 153). Bu teslim için KDV hesaplamalı mıyız?
+8. Ürettiğimiz malı 153 Ticari Mallar'a alıyoruz. Malzemesiz üretimde karşı hesap 731; 730'a kayıt yok. Yıl sonunda 731 doğrudan 690'a kapanıyor. 152 Mamuller ve 730 mu kullanalım?
+9. İşletme sahibinin kasadan aldığı ve koyduğu parayı 331'de izliyoruz. Sahip işletmeye borçlu kalırsa 131'e mi alalım?
+10. Yıl sonucunu ertesi yılın ilk günü 590'dan 570'e (zararı 591'den 580'e) aktarıyoruz. Ferdi işletme olduğumuz için 500 Sermaye'ye mi aktaralım?

@@ -71,7 +71,7 @@ pub struct LoanInstallmentInput {
     pub principal: Decimal,
     #[serde(default)]
     pub interest: Decimal,
-    /// BSMV, masraf.
+    /// BSİV, masraf.
     #[serde(default)]
     pub charges: Decimal,
 }
@@ -162,7 +162,7 @@ pub struct LoanPaymentInput {
     /// Ödenen faiz; boşsa plandaki (erken kapamada sıfır).
     #[serde(default)]
     pub interest: Option<Decimal>,
-    /// Ödenen BSMV/masraf/komisyon; boşsa plandaki (erken kapamada sıfır).
+    /// Ödenen BSİV/masraf/komisyon; boşsa plandaki (erken kapamada sıfır).
     #[serde(default)]
     pub charges: Option<Decimal>,
     #[serde(default)]

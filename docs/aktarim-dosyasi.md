@@ -117,7 +117,7 @@ Sıra, bağımlılık sırasıdır.
 
 **9. Krediler:** Kredi adı*, Banka*, Kredi no, Hesap (Kasa ve banka sayfasındaki ad)*, Para birimi*, İlk anapara*, Kalan anapara*, Yıllık faiz %, Kullandırım tarihi*.
 
-**10. Kredi taksitleri:** Kredi adı*, Vade*, Anapara*, Faiz*, Masraf (BSMV ve öteki masraflar). Yalnız geçiş gününden sonraki taksitler. Anaparaların toplamı kredinin kalan anaparasına eşit olmalıdır.
+**10. Kredi taksitleri:** Kredi adı*, Vade*, Anapara*, Faiz*, Masraf (BSİV ve öteki masraflar). Yalnız geçiş gününden sonraki taksitler. Anaparaların toplamı kredinin kalan anaparasına eşit olmalıdır.
 
 **11. Demirbaşlar:** Demirbaş kodu, Ad*, Alış tarihi*, Para birimi*, Bedel*, Tedarikçi (kodu ya da unvanı; bulunamazsa nota yazılır), Belge no, Seri no, Yer, Not.
 

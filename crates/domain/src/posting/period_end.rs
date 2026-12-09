@@ -17,6 +17,10 @@
 //! 5. 692, 590 Dönem Net Kârı'na ya da 591 Dönem Net Zararı'na aktarılır.
 //!
 //! Vergi karşılığı (691) ayrılmaz; müşavir yapar.
+//!
+//! **Geçmiş yıllara devir** (yeni yılın ilk günü): 590 yalnız dönemin net kârıdır; önceki
+//! yılların kârı 570 Geçmiş Yıllar Kârları'nda, zararı 580 Geçmiş Yıllar Zararları'nda izlenir
+//! ([`ResultCarryForward`]).
 
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -348,6 +352,43 @@ fn carry(
         eur
     };
     Ok((try_balance, eur))
+}
+
+/// Yeni yılın ilk günü: kapanan yılın sonucu (590 / 591'in 31.12 bakiyesi) geçmiş yıllar
+/// hesaplarına (570 / 580) aktarılır. Daha önce devredilmemiş bir bakiye varsa (ör. açılışta
+/// 590'a yazılmış eski kâr) o da devreder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResultCarryForward {
+    /// Dönem net kârı hesabı (590) ve bakiyesi: TL, EUR; borç artı.
+    pub profit: (AccountRef, Money, Money),
+    /// Dönem net zararı hesabı (591) ve bakiyesi.
+    pub loss: (AccountRef, Money, Money),
+    /// Geçmiş yıllar kârları (570).
+    pub retained_profit: AccountRef,
+    /// Geçmiş yıllar zararları (580).
+    pub retained_loss: AccountRef,
+}
+
+impl ResultCarryForward {
+    /// Devir fişi; iki hesabın da bakiyesi yoksa yok. Kâr ve zarar hesabı aynıysa (eşleme
+    /// öyleyse) bakiye bir kez devreder.
+    pub fn entry(&self) -> Result<Option<JournalEntry>, PostingError> {
+        let mut lines = Lines::default();
+        let (profit, profit_try, profit_eur) = self.profit;
+        if profit != self.retained_profit {
+            carry(
+                &mut lines,
+                profit,
+                self.retained_profit,
+                (profit_try, profit_eur),
+            )?;
+        }
+        let (loss, loss_try, loss_eur) = self.loss;
+        if loss != profit && loss != self.retained_loss {
+            carry(&mut lines, loss, self.retained_loss, (loss_try, loss_eur))?;
+        }
+        finish_if_any(lines)
+    }
 }
 
 fn finish_if_any(lines: Lines) -> Result<Option<JournalEntry>, PostingError> {
@@ -903,6 +944,73 @@ mod tests {
                 (account(NET), Side::Credit, dec!(500), tl(dec!(500))),
             ]
         );
+    }
+
+    /// 570 Geçmiş Yıllar Kârları, 580 Geçmiş Yıllar Zararları.
+    const RETAINED_PROFIT: u128 = 570;
+    const RETAINED_LOSS: u128 = 580;
+
+    fn carry_forward(profit: Decimal, loss: Decimal) -> ResultCarryForward {
+        ResultCarryForward {
+            profit: (account(PROFIT), tl(profit), eur(Decimal::ZERO)),
+            loss: (account(DEFICIT), tl(loss), eur(Decimal::ZERO)),
+            retained_profit: account(RETAINED_PROFIT),
+            retained_loss: account(RETAINED_LOSS),
+        }
+    }
+
+    #[test]
+    fn next_year_moves_590_to_570_and_591_to_580() {
+        // Kâr yılı: 590 alacak bakiyesi 570'e.
+        let mut entry = carry_forward(dec!(-47116), Decimal::ZERO);
+        entry.profit.2 = eur(dec!(-450));
+        let entry = entry.entry().unwrap().unwrap();
+        assert_eq!(
+            summary(&entry),
+            vec![
+                (account(PROFIT), Side::Debit, dec!(47116), tl(dec!(47116))),
+                (
+                    account(RETAINED_PROFIT),
+                    Side::Credit,
+                    dec!(47116),
+                    tl(dec!(47116))
+                ),
+            ]
+        );
+        assert_eq!(entry.lines()[1].amounts().eur_amount, eur(dec!(450)));
+        // Zarar yılı: 591 borç bakiyesi 580'e. Devredilmemiş eski kâr da 570'e gider.
+        let entry = carry_forward(dec!(-1000), dec!(500))
+            .entry()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            summary(&entry),
+            vec![
+                (account(PROFIT), Side::Debit, dec!(1000), tl(dec!(1000))),
+                (
+                    account(RETAINED_PROFIT),
+                    Side::Credit,
+                    dec!(1000),
+                    tl(dec!(1000))
+                ),
+                (
+                    account(RETAINED_LOSS),
+                    Side::Debit,
+                    dec!(500),
+                    tl(dec!(500))
+                ),
+                (account(DEFICIT), Side::Credit, dec!(500), tl(dec!(500))),
+            ]
+        );
+        // Bakiye yoksa fiş yok.
+        assert_eq!(
+            carry_forward(Decimal::ZERO, Decimal::ZERO).entry().unwrap(),
+            None
+        );
+        // Kâr ve zarar aynı hesaba eşlenmişse bakiye bir kez devreder.
+        let mut same = carry_forward(dec!(-300), dec!(-300));
+        same.loss.0 = account(PROFIT);
+        assert_eq!(same.entry().unwrap().unwrap().lines().len(), 2);
     }
 
     #[test]

@@ -44,8 +44,8 @@ pub use opening::{
     SaleBeforeOpening,
 };
 pub use period_end::{
-    ClosingEntries, CostTransfer, ForeignBalance, FxRevaluation, ResultBalance, Revalued,
-    YearEndClosing,
+    ClosingEntries, CostTransfer, ForeignBalance, FxRevaluation, ResultBalance, ResultCarryForward,
+    Revalued, YearEndClosing,
 };
 pub use production::{Production, ProductionCost, material_cost};
 pub use purchase::{PurchaseInvoice, PurchaseLine, PurchaseReturn};
@@ -106,7 +106,7 @@ pub enum RuleKey {
     LoanPrincipal,
     /// Kredi faizi (780 Finansman Giderleri).
     LoanInterest,
-    /// Kredi BSMV'si, masrafı ve komisyonu (varsayılan 780).
+    /// Kredi BSİV'i, masrafı ve komisyonu (varsayılan 780).
     LoanCharges,
     /// Borçlanmayla ilgili kur zararı (780 Finansman Giderleri). Kılavuz: "Borçlanma ile ilgili
     /// kur farkları [656] hesabına alınmaz, finansman gideri olarak muhasebeleştirilir."
@@ -121,10 +121,14 @@ pub enum RuleKey {
     YearEndProfit,
     /// Yıl sonu: dönem net zararı (591).
     YearEndLoss,
+    /// Yeni yılın ilk günü: 590'ın devredildiği hesap (570 Geçmiş Yıllar Kârları).
+    RetainedProfit,
+    /// Yeni yılın ilk günü: 591'in devredildiği hesap (580 Geçmiş Yıllar Zararları).
+    RetainedLoss,
 }
 
 impl RuleKey {
-    pub const ALL: [RuleKey; 29] = [
+    pub const ALL: [RuleKey; 31] = [
         RuleKey::SalesReceivable,
         RuleKey::SalesRevenue,
         RuleKey::VatOutput,
@@ -154,6 +158,8 @@ impl RuleKey {
         RuleKey::YearEndNet,
         RuleKey::YearEndProfit,
         RuleKey::YearEndLoss,
+        RuleKey::RetainedProfit,
+        RuleKey::RetainedLoss,
     ];
 
     /// Veritabanındaki adı, ör. `sales.receivable`.
@@ -188,6 +194,8 @@ impl RuleKey {
             RuleKey::YearEndNet => "year_end.net",
             RuleKey::YearEndProfit => "year_end.profit",
             RuleKey::YearEndLoss => "year_end.loss",
+            RuleKey::RetainedProfit => "year_end.retained_profit",
+            RuleKey::RetainedLoss => "year_end.retained_loss",
         }
     }
 
@@ -224,6 +232,8 @@ impl RuleKey {
             RuleKey::YearEndNet => "692",
             RuleKey::YearEndProfit => "590",
             RuleKey::YearEndLoss => "591",
+            RuleKey::RetainedProfit => "570",
+            RuleKey::RetainedLoss => "580",
         }
     }
 }
@@ -700,7 +710,7 @@ pub(crate) mod tests {
             [
                 "120", "600", "391", "191", "153", "621", "646", "656", "320", "101", "159", "610",
                 "197", "397", "760", "689", "770", "335", "331", "500", "731", "300", "780", "780",
-                "780", "690", "692", "590", "591"
+                "780", "690", "692", "590", "591", "570", "580"
             ]
         );
     }

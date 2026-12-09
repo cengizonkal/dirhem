@@ -757,7 +757,18 @@ fn YearEndSection(version: RwSignal<u32>) -> impl IntoView {
                             <p class="mt-3 text-sm font-semibold">
                                 {format!("{result}: {}", lira(shown.net_try.abs()))}
                             </p>
-                            <AccountantNote text=format!("Dönemin sonucu {} hesabına aktarılır.", shown.result_account) />
+                            <AccountantNote text={
+                                // 590 yalnız dönemin kârıdır: yeni yılın ilk günü geçmiş yıllara devreder.
+                                let carry = shown
+                                    .carry_forward
+                                    .iter()
+                                    .map(|line| format!(
+                                        " {} tarihinde geçmiş yıllara devir: {line}.",
+                                        format::date(shown.opening_date)
+                                    ))
+                                    .collect::<String>();
+                                format!("Dönemin sonucu {} hesabına aktarılır.{carry}", shown.result_account)
+                            } />
                             <h3 class="mt-5 font-semibold">
                                 {format!("Yeni yıla devreden bakiyeler ({})", format::date(shown.opening_date))}
                             </h3>

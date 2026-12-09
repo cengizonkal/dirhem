@@ -266,7 +266,7 @@ sheet! {
         due_date: Date => "Vade", "";
         principal: Money => "Anapara", "";
         interest: Money => "Faiz", "";
-        charges: Option<Money> => "Masraf", "BSMV ve öteki masraflar.";
+        charges: Option<Money> => "Masraf", "BSİV ve öteki masraflar.";
     }
 }
 

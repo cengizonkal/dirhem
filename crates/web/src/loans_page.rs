@@ -1777,7 +1777,7 @@ fn PaymentForm(
                         <input type="text" inputmode="decimal" class=format!("{INPUT} text-right tabular-nums") bind:value=interest
                             aria-invalid=errors.invalid("interest") />
                     </Field>
-                    <Field label=if payoff { "Masraf / komisyon" } else { "BSMV / masraf" } error=errors.get("charges")>
+                    <Field label=if payoff { "Masraf / komisyon" } else { "BSİV / masraf" } error=errors.get("charges")>
                         <input type="text" inputmode="decimal" class=format!("{INPUT} text-right tabular-nums") bind:value=charges
                             aria-invalid=errors.invalid("charges") />
                     </Field>

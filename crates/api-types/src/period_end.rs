@@ -153,6 +153,11 @@ pub struct YearEndPreview {
     pub result_account: String,
     /// Yeni yıla devreden bilanço bakiyeleri (kapanış sonrası).
     pub carried: Vec<CarriedBalance>,
+    /// Yeni yılın ilk günü geçmiş yıllara devir (590 → 570, 591 → 580), birer cümle:
+    /// "590 Dönem Net Kârı → 570 Geçmiş Yıllar Kârları: 47.116,00 TL". Devredecek bakiye
+    /// yoksa boş.
+    #[serde(default)]
+    pub carry_forward: Vec<String>,
     /// Kapanmışsa kaydı.
     pub closed: Option<YearEndClosing>,
     /// Kapanışı engelleyen durumlar (önceki yıl açık, yıl bitmedi, dönem kilitli …).

@@ -18,7 +18,9 @@
 //! **Yıl sonu kapanışı** (KKTC Tek Düzen Hesap Planı Kılavuzu, 7/A seçeneği): 7 grubundaki
 //! giderler yansıtma hesaplarıyla 6 grubuna aktarılır (`cost_transfers`: 760 → 761 → 631 …) ve
 //! 7 grubu kapanır; gelir ve gider hesapları 690'a, 690 692'ye, 692 de 590'a (kâr) ya da 591'e
-//! (zarar) kapatılır (31.12 tarihli en çok beş fiş). Bilanço hesapları için ayrı kapanış ve açılış fişi
+//! (zarar) kapatılır (31.12 tarihli en çok beş fiş). Yeni yılın ilk günü 590 / 591'in bakiyesi
+//! 570 Geçmiş Yıllar Kârları'na / 580 Geçmiş Yıllar Zararları'na devreder (01.01 tarihli fiş,
+//! kaynağı [`CARRY_SOURCE`]): 590 yalnız dönemin kârını gösterir. Bilanço hesapları için ayrı kapanış ve açılış fişi
 //! yazılmaz: bakiyeler yevmiyeden birikimli hesaplanır (cari, kasa, parti, açık kalem), yeni
 //! yılın devri kapanış sonrası bakiyedir. Böylece açık kalemler, belge değerleri, ekstre devri ve
 //! parti maliyetleri yıl dönümünden etkilenmez. Devreden bakiyeler önizlemede listelenir.
@@ -36,7 +38,7 @@ use dirhem_api_types::{
 };
 use dirhem_domain::posting::{
     AccountRef, CostTransfer, ForeignBalance, FxRevaluation, JournalEntry, Post, ResultBalance,
-    RuleKey, Side, YearEndClosing,
+    ResultCarryForward, RuleKey, Side, YearEndClosing,
 };
 use dirhem_domain::{Currency, ExchangeRate, Money, format};
 use rust_decimal::Decimal;
@@ -53,11 +55,16 @@ use crate::{AppState, audit, authz, input, ledger, rates, settings};
 pub const REVALUATION_SOURCE: &str = "fx_revaluation";
 /// Kapanış fişlerinin kaynağı; kaynak kimliği `year_end_closings.id`.
 pub const CLOSING_SOURCE: &str = "year_end_close";
-/// Kapanış hesaplarının kuralları (`posting_rules`): 690, 692, 590, 591.
+/// Geçmiş yıllara devir fişinin kaynağı (yeni yılın ilk günü); kaynak kimliği
+/// `year_end_closings.id`.
+pub const CARRY_SOURCE: &str = "year_end_carry";
+/// Kapanış hesaplarının kuralları (`posting_rules`): 690, 692, 590, 591, 570, 580.
 const RESULT_RULE: &str = RuleKey::YearEndResult.as_str();
 const NET_RULE: &str = RuleKey::YearEndNet.as_str();
 const PROFIT_RULE: &str = RuleKey::YearEndProfit.as_str();
 const LOSS_RULE: &str = RuleKey::YearEndLoss.as_str();
+const RETAINED_PROFIT_RULE: &str = RuleKey::RetainedProfit.as_str();
+const RETAINED_LOSS_RULE: &str = RuleKey::RetainedLoss.as_str();
 /// Ayar satırı yoksa değerlenen gruplar (göçteki varsayılanla aynı).
 const DEFAULT_GROUPS: [&str; 11] = [
     "10", "12", "13", "22", "23", "30", "32", "33", "40", "42", "43",
@@ -784,12 +791,14 @@ impl RuleAccount {
     }
 }
 
-/// Kapanışın hesapları: 690, 692, 590, 591.
+/// Kapanışın hesapları: 690, 692, 590, 591 ve devrin hedefleri 570, 580.
 struct ClosingAccounts {
     result: RuleAccount,
     net: RuleAccount,
     profit: RuleAccount,
     loss: RuleAccount,
+    retained_profit: RuleAccount,
+    retained_loss: RuleAccount,
 }
 
 async fn rule_accounts(connection: &mut PgConnection) -> Result<Option<ClosingAccounts>, ApiError> {
@@ -798,7 +807,16 @@ async fn rule_accounts(connection: &mut PgConnection) -> Result<Option<ClosingAc
            FROM posting_rules r JOIN accounts a ON a.id = r.account_id
           WHERE r.rule_key = ANY($1)",
     )
-    .bind(&[RESULT_RULE, NET_RULE, PROFIT_RULE, LOSS_RULE][..])
+    .bind(
+        &[
+            RESULT_RULE,
+            NET_RULE,
+            PROFIT_RULE,
+            LOSS_RULE,
+            RETAINED_PROFIT_RULE,
+            RETAINED_LOSS_RULE,
+        ][..],
+    )
     .fetch_all(connection)
     .await?;
     let find = |key: &str| {
@@ -816,12 +834,23 @@ async fn rule_accounts(connection: &mut PgConnection) -> Result<Option<ClosingAc
             find(NET_RULE),
             find(PROFIT_RULE),
             find(LOSS_RULE),
+            find(RETAINED_PROFIT_RULE),
+            find(RETAINED_LOSS_RULE),
         ) {
-            (Some(result), Some(net), Some(profit), Some(loss)) => Some(ClosingAccounts {
+            (
+                Some(result),
+                Some(net),
+                Some(profit),
+                Some(loss),
+                Some(retained_profit),
+                Some(retained_loss),
+            ) => Some(ClosingAccounts {
                 result,
                 net,
                 profit,
                 loss,
+                retained_profit,
+                retained_loss,
             }),
             _ => None,
         },
@@ -1043,8 +1072,59 @@ async fn load_closing(
 struct ClosingPlan {
     preview: YearEndPreview,
     closing: YearEndClosing,
+    /// Yeni yılın ilk günü 590 / 591'in geçmiş yıllara devri.
+    carry: ResultCarryForward,
     /// 690'ın devredildiği hesap (692), "kod ad".
     net_account: String,
+}
+
+/// Geçmiş yıllara devir: 590 / 591'in kapanış sonrası bakiyesi (devreden satırlardan, bütün
+/// para birimleri; TL ve EUR, borç artı) ve devrin önizleme cümleleri ("590 Dönem Net Kârı →
+/// 570 Geçmiş Yıllar Kârları: 47.116,00 TL"). Kurallar [`ResultCarryForward::entry`] ile aynı.
+fn result_carry(
+    carried: &[CarriedRow],
+    accounts: &ClosingAccounts,
+) -> Result<(ResultCarryForward, Vec<String>), ApiError> {
+    let balance = |id: Uuid| -> Result<(Money, Money), ApiError> {
+        let (try_balance, eur_balance) = carried
+            .iter()
+            .filter(|row| row.account_id == id)
+            .fold((Decimal::ZERO, Decimal::ZERO), |(t, e), row| {
+                (t + row.balance_try, e + row.balance_eur)
+            });
+        Ok((
+            Money::new(try_balance, Currency::Try).map_err(internal)?,
+            Money::new(eur_balance, Currency::Eur).map_err(internal)?,
+        ))
+    };
+    let profit = balance(accounts.profit.id)?;
+    let loss = balance(accounts.loss.id)?;
+    let mut texts = Vec::new();
+    for (from, to, amount, skip) in [
+        (&accounts.profit, &accounts.retained_profit, profit.0, false),
+        (
+            &accounts.loss,
+            &accounts.retained_loss,
+            loss.0,
+            accounts.loss.id == accounts.profit.id,
+        ),
+    ] {
+        if !skip && from.id != to.id && !amount.is_zero() {
+            texts.push(format!(
+                "{} → {}: {}",
+                from.label(),
+                to.label(),
+                try_money(amount.amount().abs())
+            ));
+        }
+    }
+    let carry = ResultCarryForward {
+        profit: (AccountRef::Account(accounts.profit.id), profit.0, profit.1),
+        loss: (AccountRef::Account(accounts.loss.id), loss.0, loss.1),
+        retained_profit: AccountRef::Account(accounts.retained_profit.id),
+        retained_loss: AccountRef::Account(accounts.retained_loss.id),
+    };
+    Ok((carry, texts))
 }
 
 async fn plan_closing(
@@ -1066,8 +1146,8 @@ async fn plan_closing(
     let mut nothing_to_do = None;
     let Some(rule_accounts) = rule_accounts(connection).await? else {
         return Err(ApiError::Conflict(
-            "Yıl sonu kapanış hesapları (690, 692, 590, 591) eşlenmemiş; hesap eşlemelerini \
-             kontrol edin."
+            "Yıl sonu kapanış hesapları (690, 692, 590, 591, 570, 580) eşlenmemiş; hesap \
+             eşlemelerini kontrol edin."
                 .to_owned(),
         ));
     };
@@ -1181,6 +1261,7 @@ async fn plan_closing(
         }
     }
 
+    let (carry, carry_forward) = result_carry(&carried, &rule_accounts)?;
     let net = closed.as_ref().map_or(entries.net.amount(), |c| c.net_try);
     let result_account = if net < Decimal::ZERO {
         rule_accounts.loss.label()
@@ -1226,6 +1307,7 @@ async fn plan_closing(
         net_try: net,
         result_account,
         carried,
+        carry_forward,
         closed,
         problems,
         warnings,
@@ -1234,6 +1316,7 @@ async fn plan_closing(
     Ok(ClosingPlan {
         preview,
         closing,
+        carry,
         net_account: rule_accounts.net.label(),
     })
 }
@@ -1326,6 +1409,21 @@ async fn close_year(
                 source_id: id,
             },
             entry,
+        )
+        .await?;
+    }
+    // Yeni yılın ilk günü: dönemin sonucu (ve devredilmemiş eski sonuç) geçmiş yıllara.
+    if let Some(entry) = plan.carry.entry().map_err(internal)? {
+        ledger::write(
+            &mut tx,
+            &user,
+            ledger::Header {
+                date: plan.preview.opening_date,
+                description: &format!("{year} yılının sonucu geçmiş yıllar hesabına"),
+                source_type: CARRY_SOURCE,
+                source_id: id,
+            },
+            &entry,
         )
         .await?;
     }

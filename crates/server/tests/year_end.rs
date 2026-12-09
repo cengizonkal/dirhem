@@ -342,6 +342,11 @@ async fn a_year_of_work_closes_and_the_next_year_carries_on(db: PgPool) {
         (dec!(123116), dec!(76000), dec!(47116))
     );
     assert_eq!(preview.result_account, "590 Dönem Net Kârı");
+    // Yeni yılın ilk günü kâr geçmiş yıllara devreder.
+    assert_eq!(
+        preview.carry_forward,
+        ["590 Dönem Net Kârı → 570 Geçmiş Yıllar Kârları: 47.116,00 TL"]
+    );
     // Devreden bakiyeler cari, para birimi ve döviz tutarıyla; 590 kapanış sonrası hâliyle.
     let carried = |code: &str, party: Option<Uuid>| {
         preview
@@ -416,6 +421,24 @@ async fn a_year_of_work_closes_and_the_next_year_carries_on(db: PgPool) {
         );
     }
     assert_eq!(balance_on(&db, "590", year_end).await, dec!(-47116));
+    // 01.01.2027: 590 → 570 (590 yalnız dönemin kârıdır).
+    let new_year = date(2027, Month::January, 1);
+    assert_eq!(balance_on(&db, "590", new_year).await, Decimal::ZERO);
+    assert_eq!(balance_on(&db, "570", new_year).await, dec!(-47116));
+    let carry: Vec<(Date, String)> = sqlx::query_as(
+        "SELECT entry_date, description FROM journal_entries WHERE source_type = 'year_end_carry'",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        carry,
+        [(
+            new_year,
+            "2026 yılının sonucu geçmiş yıllar hesabına".to_owned()
+        )]
+    );
+    assert_eq!(closed.carry_forward, preview.carry_forward);
     let entries: Vec<(Date, String)> = sqlx::query_as(
         "SELECT entry_date, description FROM journal_entries
           WHERE source_type = 'year_end_close' ORDER BY entry_no",
@@ -535,7 +558,9 @@ async fn a_year_of_work_closes_and_the_next_year_carries_on(db: PgPool) {
         ("320", dec!(-5200), dec!(-5000)),
         ("391", dec!(-5380), dec!(-5620)),
         ("500", dec!(-321600), dec!(-321600)),
-        ("590", dec!(-47116), dec!(-47116)),
+        // 01.01 devri: 590 → 570.
+        ("570", dec!(0), dec!(-47116)),
+        ("590", dec!(-47116), dec!(0)),
         ("600", dec!(0), dec!(-1500)),
         ("621", dec!(0), dec!(1200)),
         // ters kayıt 19.226 − tahsilatın kur farkı 504

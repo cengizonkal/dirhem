@@ -1,7 +1,7 @@
 //! Kredi: kullandırım ve taksit ödemesi (Faz 5 3.4).
 //!
 //! Anapara `loan.principal` (300 Banka Kredileri), faiz `loan.interest` (780 Finansman
-//! Giderleri), BSMV ve masraflar `loan.charges` (varsayılan yine 780) hesabında izlenir.
+//! Giderleri), BSİV ve masraflar `loan.charges` (varsayılan yine 780) hesabında izlenir.
 //! Dövizli kredide satırlar kredinin para birimi ve döviz tutarıyla yazılır; dönem sonu
 //! değerlemesi bu satırları para birimine göre bulur.
 //!
@@ -80,7 +80,7 @@ pub struct LoanRepayment {
     /// kalanın kendisi). Taksitte anapara yoksa (ödemesiz dönem) sıfır.
     pub principal: Amounts,
     pub interest: Money,
-    /// BSMV, masraf, erken kapama komisyonu.
+    /// BSİV, masraf, erken kapama komisyonu.
     pub charges: Money,
     /// Ödeme günü kurları; para birimi kredininkiyle aynı.
     pub rates: DocumentRates,

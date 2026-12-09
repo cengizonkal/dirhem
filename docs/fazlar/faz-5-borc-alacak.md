@@ -76,7 +76,7 @@ Planda bu fazın maddeleri birer satırla geçer. Her iş paketine başlamadan �
   1. Ay ve yıl sonunda dövizli bakiyeler (kasa, banka, cari, çek, kredi) kurla değerlensin mi? Program farkı ertesi gün ters kayıtla geri alıyor; uygun mu? Alış kuru mu, alacak ve borç için ayrı kur mu?
   2. Yıl sonunda 7 grubu (760, 770, 780) 761 / 771 / 781 üzerinden 631 / 632 / 660'a yansıtılıyor; gelir ve gider hesapları 690'a, 690 692'ye, oradan 590/591'e kapatılıyor (KKTC Tek Düzen Hesap Planı Kılavuzu, 25.11.2026; bkz. [kktc-tekduzen-uyumu.md](../kktc-tekduzen-uyumu.md)). Uygun mu? Vergi karşılığını (691) siz mi ayıracaksınız?
   3. Programın yevmiyesine bilanço kapanış ve açılış fişi yazılmıyor; bunları kendi defterinizde ayrıca yapıyorsunuz. Uygun mu?
-  4. Kredi: tamamı 300'de mi kalsın, bir yıldan uzun vadeli kısım 400'e mi ayrılsın? Faiz ödendiği gün mü gider yazılsın, dönem sonunda tahakkuk mu? Bankanın kestiği BSMV ve masraflar da 780'e mi? (Kredinin kur zararı kılavuz gereği 656'ya değil 780'e yazılıyor.)
+  4. Kredi: tamamı 300'de mi kalsın, bir yıldan uzun vadeli kısım 400'e mi ayrılsın? Faiz ödendiği gün mü gider yazılsın, dönem sonunda tahakkuk mu? Bankanın kestiği BSİV ve masraflar da 780'e mi? (Kredinin kur zararı kılavuz gereği 656'ya değil 780'e yazılıyor.)
 - **Kapsam ince tanımlı:** Vade hatırlatmalarının kanalı ve kredi/taksit takibinin ne olduğu planda yazmıyor. Netleşmeden işe başlanmaz.
 - **Kur değerlemesi müşavire bağlı:** Cevaba göre bu iş hiç yapılmayabilir.
 - **Yıl sonu kuralları KKTC'ye özgü olabilir:** Kapanış hesapları ve sırası müşavirle birlikte belirlenir.

@@ -929,7 +929,7 @@ static LOAN: Topic = Topic {
          hesaba yazar. Kredi borcunu da kaydeder.",
         "Bir taksit ödenince, planda o taksitin \"Öde\" düğmesine basın. Taksitin altında bir \
          bölüm açılır.",
-        "Ödeme tarihini, faizi ve varsa BSMV gibi masrafı yazın.",
+        "Ödeme tarihini, faizi ve varsa BSİV gibi masrafı yazın.",
         "Ödenen hesabı seçin.",
         "\"Ödemeyi kaydet\"e basın.",
         "Kredi erken kapanacaksa, \"Erken kapat\"a basın. Bir bölüm açılır.",
@@ -3236,6 +3236,8 @@ static PERIOD_END: Topic = Topic {
         "Yılları sırayla kapatın. Önceki yıl kapanmadan sonraki yılı kapatamazsınız.",
         "Vergi karşılığını mali müşavir ayırır. Dirhem bilanço kapanış ve açılış kayıtlarını \
          yazmaz.",
+        "Kapanış, yeni yılın ilk gününe bir devir kaydı da yazar. Dönemin kârı 590'dan 570 \
+         Geçmiş Yıllar Kârları'na, zararı 591'den 580 Geçmiş Yıllar Zararları'na geçer.",
         "Bu sayfayı yalnız \"Dönem kilidi\" izni olanlar görür.",
     ],
     related: &[
