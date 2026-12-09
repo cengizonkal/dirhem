@@ -1,10 +1,14 @@
 //! Günlük kur tablosu (PLAN.md 6.4).
 //!
-//! Kurlar her iş günü TCMB'nin bülteninden çekilir (`dirhem-server fetch-rates`, systemd
-//! timer'ı çağırır). Kaynak cevap vermezse tablo son kurla kalır, deneme `job_runs`'a
-//! başarısız olarak yazılır ve ekranda uyarı görünür. Elle girilen kur TCMB kuruna üstün
-//! gelir: sonraki çekme onu ezmez. Kesilmiş belgeler kendi kurunu taşıdığı için kur
-//! düzeltmesi onları değiştirmez.
+//! Kurlar KKTC Merkez Bankası'nın bülteninden çekilir (`dirhem-server fetch-rates`, systemd
+//! timer'ı çağırır). Merkez Bankası bir günün kurunu bir önceki iş günü yayımlar; cuma bülteni
+//! hafta sonunu ve pazartesiyi, tatil öncesi bülten tatil günlerini de kapsar. Bülten geçerli
+//! olduğu her güne ayrı satır olarak yazılır. Kaynak cevap vermezse tablo son kurla kalır,
+//! deneme `job_runs`'a başarısız olarak yazılır ve ekranda uyarı görünür. Elle girilen kur
+//! Merkez Bankası kuruna üstün gelir: sonraki çekme onu ezmez. Kesilmiş belgeler kendi kurunu
+//! taşıdığı için kur düzeltmesi onları değiştirmez.
+//!
+//! 09.12.2026'ya kadar kurlar TCMB'den alınıyordu; o satırlar `tcmb` kaynağıyla kalır.
 
 use std::process::Command;
 use std::str::FromStr;
@@ -21,7 +25,7 @@ use dirhem_domain::{Currency, DocumentRates, format};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Deserialize;
 use sqlx::PgPool;
-use time::{Date, Month};
+use time::{Date, Duration, Month};
 
 use crate::error::{ApiError, ApiJson};
 use crate::{AppState, audit, authz, input, settings};
@@ -31,6 +35,15 @@ pub const JOB: &str = "rates.fetch";
 
 /// Programın tuttuğu dövizler.
 const CURRENCIES: [Currency; 2] = [Currency::Eur, Currency::Usd];
+
+/// Kaynağın veritabanındaki adı (`exchange_rates.source`).
+const SOURCE: &str = "kktcmb";
+
+/// Bir çekmede en çok kaç gün geriye gidilir: Pi kapalı kaldıysa aradaki günler doldurulur.
+const MAX_GAP_DAYS: i64 = 10;
+
+/// Bir bültenin en çok kaç gün geçerli olabileceği (bayram tatili bile bunun altında kalır).
+const MAX_VALID_DAYS: i64 = 15;
 
 pub fn protected_routes() -> Router<AppState> {
     Router::new()
@@ -44,53 +57,90 @@ pub fn protected_routes() -> Router<AppState> {
 // Bülten
 // ---------------------------------------------------------------------------
 
-/// TCMB bülteninden alınan kurlar.
+/// KKTC Merkez Bankası bülteninden alınan kurlar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bulletin {
+    /// Bültenin tarihi (`Kur_Tarihi`).
     pub date: Date,
+    /// Kurların geçerli olduğu ilk ve son gün, ikisi de dahil (`Gecerli_Tarih_Araligi`).
+    pub valid_from: Date,
+    pub valid_to: Date,
     pub rates: Vec<(Currency, RateKind, Decimal)>,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum BulletinError {
+    /// Merkez Bankası o günün kurunu henüz yayımlamamış.
+    #[error("bu tarihin kuru henüz yayımlanmamış")]
+    NotPublished,
     #[error("kur dosyası okunamadı: {0}")]
     Xml(#[from] roxmltree::Error),
-    #[error("kur dosyasında bülten tarihi yok ya da geçersiz")]
+    #[error("kur dosyası beklenen biçimde değil: {0}")]
+    Unexpected(String),
+    #[error("kur dosyasında bülten tarihi ya da geçerlilik aralığı yok ya da geçersiz")]
     Date,
     #[error("kur dosyasında {0} kuru yok ya da geçersiz")]
     Missing(Currency),
 }
 
-/// TCMB'nin günlük XML bültenini okur (`today.xml` ya da `YYYYMM/GGAAYYYY.xml`).
-/// Kur = döviz alış/satış ÷ birim, altı basamağa yuvarlanmış.
-pub fn parse_bulletin(xml: &str) -> Result<Bulletin, BulletinError> {
-    let document = roxmltree::Document::parse(xml)?;
+/// KKTC Merkez Bankası'nın günlük XML bültenini okur
+/// (`…/kur_sorgulama/XML/YYYY-AA-GG`). Kur = döviz alış/satış ÷ birim, altı basamağa
+/// yuvarlanmış. Yayımlanmamış gün için Merkez Bankası XML yerine düz bir cümle döndürür.
+pub fn parse_bulletin(text: &str) -> Result<Bulletin, BulletinError> {
+    let text = text.trim();
+    if !text.starts_with('<') {
+        if text.contains("bulunamad") {
+            return Err(BulletinError::NotPublished);
+        }
+        return Err(BulletinError::Unexpected(text.chars().take(80).collect()));
+    }
+    let document = roxmltree::Document::parse(text)?;
     let root = document.root_element();
-    let date = root
-        .attribute("Tarih")
-        .and_then(parse_turkish_date)
+    if !root.has_tag_name("KKTCMB_Doviz_Kurlari") {
+        return Err(BulletinError::Unexpected(root.tag_name().name().to_owned()));
+    }
+    let date = child_text(root, "Kur_Tarihi")
+        .and_then(parse_slash_date)
         .ok_or(BulletinError::Date)?;
+    let (valid_from, valid_to) = match child_text(root, "Gecerli_Tarih_Araligi") {
+        None | Some("") => (date, date),
+        Some(range) => {
+            let mut parts = range.splitn(2, '-');
+            let from = parts
+                .next()
+                .and_then(parse_slash_date)
+                .ok_or(BulletinError::Date)?;
+            let to = match parts.next() {
+                Some(to) => parse_slash_date(to).ok_or(BulletinError::Date)?,
+                None => from,
+            };
+            (from, to)
+        }
+    };
+    if valid_to < valid_from || (valid_to - valid_from).whole_days() >= MAX_VALID_DAYS {
+        return Err(BulletinError::Date);
+    }
 
+    let official = root
+        .children()
+        .find(|n| n.has_tag_name("Resmi_Kurlar"))
+        .ok_or(BulletinError::Unexpected("Resmi_Kurlar yok".to_owned()))?;
     let mut rates = Vec::new();
     for currency in CURRENCIES {
-        let node = root
+        let node = official
             .children()
             .find(|n| {
-                n.has_tag_name("Currency") && n.attribute("CurrencyCode") == Some(currency.code())
+                n.has_tag_name("Resmi_Kur") && child_text(*n, "Sembol") == Some(currency.code())
             })
             .ok_or(BulletinError::Missing(currency))?;
-        let number = |tag: &str| {
-            node.children()
-                .find(|n| n.has_tag_name(tag))
-                .and_then(|n| n.text())
-                .and_then(|text| Decimal::from_str(text.trim()).ok())
-        };
-        let unit = number("Unit")
+        let number =
+            |tag: &str| child_text(node, tag).and_then(|text| Decimal::from_str(text).ok());
+        let unit = number("Birim")
             .filter(|unit| *unit > Decimal::ZERO)
             .ok_or(BulletinError::Missing(currency))?;
         for (kind, tag) in [
-            (RateKind::Buying, "ForexBuying"),
-            (RateKind::Selling, "ForexSelling"),
+            (RateKind::Buying, "Doviz_Alis"),
+            (RateKind::Selling, "Doviz_Satis"),
         ] {
             let value = number(tag)
                 .filter(|value| *value > Decimal::ZERO)
@@ -101,57 +151,77 @@ pub fn parse_bulletin(xml: &str) -> Result<Bulletin, BulletinError> {
             rates.push((currency, kind, rate));
         }
     }
-    Ok(Bulletin { date, rates })
+    Ok(Bulletin {
+        date,
+        valid_from,
+        valid_to,
+        rates,
+    })
 }
 
-/// `24.11.2026` → tarih.
-fn parse_turkish_date(text: &str) -> Option<Date> {
-    let mut parts = text.trim().splitn(3, '.');
+/// Düğümün verilen adlı ilk alt düğümünün metni, boşlukları atılmış.
+fn child_text<'a>(node: roxmltree::Node<'a, '_>, tag: &str) -> Option<&'a str> {
+    node.children()
+        .find(|n| n.has_tag_name(tag))
+        .and_then(|n| n.text())
+        .map(str::trim)
+}
+
+/// `09/12/2026` → tarih.
+fn parse_slash_date(text: &str) -> Option<Date> {
+    let mut parts = text.trim().splitn(3, '/');
     let (day, month, year) = (parts.next()?, parts.next()?, parts.next()?);
-    let month = Month::try_from(month.parse::<u8>().ok()?).ok()?;
-    Date::from_calendar_date(year.parse().ok()?, month, day.parse().ok()?).ok()
+    let month = Month::try_from(month.trim().parse::<u8>().ok()?).ok()?;
+    Date::from_calendar_date(year.trim().parse().ok()?, month, day.trim().parse().ok()?).ok()
 }
 
-/// Bülteni kaydeder. Aynı günün TCMB kuru yenilenir; elle girilmiş kur olduğu gibi kalır.
+/// Bülteni geçerli olduğu her güne yazar. Elle girilmiş kur olduğu gibi kalır; Merkez
+/// Bankası'nın (ya da eskiden TCMB'nin) kuru yenilenir.
 pub async fn store(db: &PgPool, bulletin: &Bulletin) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
-    for (currency, kind, rate) in &bulletin.rates {
-        sqlx::query(
-            "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
-             VALUES ($1, $2, $3, $4, 'tcmb')
-             ON CONFLICT (rate_date, currency, rate_kind) DO UPDATE
-                SET rate = EXCLUDED.rate, updated_at = now()
-              WHERE exchange_rates.source = 'tcmb'",
-        )
-        .bind(bulletin.date)
-        .bind(currency.code())
-        .bind(kind.as_str())
-        .bind(rate)
-        .execute(&mut *tx)
-        .await?;
+    let mut day = bulletin.valid_from;
+    loop {
+        for (currency, kind, rate) in &bulletin.rates {
+            sqlx::query(
+                "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
+                 VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (rate_date, currency, rate_kind) DO UPDATE
+                    SET rate = EXCLUDED.rate, source = EXCLUDED.source, updated_at = now()
+                  WHERE exchange_rates.source <> 'manual'",
+            )
+            .bind(day)
+            .bind(currency.code())
+            .bind(kind.as_str())
+            .bind(rate)
+            .bind(SOURCE)
+            .execute(&mut *tx)
+            .await?;
+        }
+        match day.next_day() {
+            Some(next) if next <= bulletin.valid_to => day = next,
+            _ => break,
+        }
     }
     tx.commit().await
 }
 
 /// Kur dosyasını getiren işlem; testlerde yerine sahte bir kaynak konur.
 pub trait Source {
-    fn fetch(&self, date: Option<Date>) -> Result<String, String>;
+    fn fetch(&self, date: Date) -> Result<String, String>;
 }
 
-/// TCMB'den `curl` ile. Pi'de `curl` kuruludur; sunucuya TLS kütüphanesi eklemek gerekmez.
-pub struct Tcmb;
+/// KKTC Merkez Bankası'ndan `curl` ile. Pi'de `curl` kuruludur; sunucuya TLS kütüphanesi
+/// eklemek gerekmez.
+pub struct KktcMerkezBankasi;
 
-impl Source for Tcmb {
-    fn fetch(&self, date: Option<Date>) -> Result<String, String> {
-        let url = match date {
-            None => "https://www.tcmb.gov.tr/kurlar/today.xml".to_owned(),
-            Some(date) => format!(
-                "https://www.tcmb.gov.tr/kurlar/{y:04}{m:02}/{d:02}{m:02}{y:04}.xml",
-                y = date.year(),
-                m = u8::from(date.month()),
-                d = date.day()
-            ),
-        };
+impl Source for KktcMerkezBankasi {
+    fn fetch(&self, date: Date) -> Result<String, String> {
+        let url = format!(
+            "https://www.kktcmerkezbankasi.org/tr/veriler/doviz_kurlari/kur_sorgulama/XML/{y:04}-{m:02}-{d:02}",
+            y = date.year(),
+            m = u8::from(date.month()),
+            d = date.day()
+        );
         let output = Command::new("curl")
             .args([
                 "--fail",
@@ -165,31 +235,24 @@ impl Source for Tcmb {
             .map_err(|error| format!("curl çalıştırılamadı: {error}"))?;
         if !output.status.success() {
             let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(format!("TCMB'ye ulaşılamadı: {message}"));
+            return Err(format!("KKTC Merkez Bankası'na ulaşılamadı: {message}"));
         }
         String::from_utf8(output.stdout).map_err(|_| "kur dosyası UTF-8 değil".to_owned())
     }
 }
 
 /// Kurları çeker, kaydeder ve sonucu `job_runs`'a yazar. Başarısızlıkta tablo son kurla kalır.
+///
+/// Tarih verilirse yalnız o günün bülteni çekilir. Verilmezse bugünden yarına kadar çekilir
+/// (yarının kuru bugün yayımlanır); son çekilen kurla bugün arasında boşluk varsa (Pi kapalı
+/// kaldıysa) en çok [`MAX_GAP_DAYS`] gün geriden başlanır. Bülten birden çok güne geçerliyse
+/// kapsadığı günler yeniden çekilmez.
 pub async fn fetch_and_store(
     db: &PgPool,
     source: &impl Source,
     date: Option<Date>,
 ) -> Result<String, String> {
-    let result = match source.fetch(date) {
-        Err(error) => Err(error),
-        Ok(xml) => match parse_bulletin(&xml) {
-            Err(error) => Err(error.to_string()),
-            Ok(bulletin) => match store(db, &bulletin).await {
-                Err(error) => Err(format!("kurlar kaydedilemedi: {error}")),
-                Ok(()) => Ok(format!(
-                    "EUR ve USD kurları kaydedildi ({} bülteni).",
-                    format::date(bulletin.date)
-                )),
-            },
-        },
-    };
+    let result = fetch_days(db, source, date).await;
     let (ok, message) = match &result {
         Ok(message) => (true, message.clone()),
         Err(message) => (false, message.clone()),
@@ -202,6 +265,87 @@ pub async fn fetch_and_store(
         .await
         .map_err(|error| format!("{message} (iş kaydı yazılamadı: {error})"))?;
     result
+}
+
+async fn fetch_days(
+    db: &PgPool,
+    source: &impl Source,
+    date: Option<Date>,
+) -> Result<String, String> {
+    let (mut day, today) = match date {
+        Some(date) => (date, date),
+        None => {
+            let mut connection = db
+                .acquire()
+                .await
+                .map_err(|error| format!("veritabanına bağlanılamadı: {error}"))?;
+            let today = crate::payments::today(&mut connection)
+                .await
+                .map_err(|error| format!("bugünün tarihi okunamadı: {error}"))?;
+            let last: Option<Date> = sqlx::query_scalar(
+                "SELECT max(rate_date) FROM exchange_rates WHERE source = $1 AND rate_date <= $2",
+            )
+            .bind(SOURCE)
+            .bind(today)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(|error| format!("kur tablosu okunamadı: {error}"))?;
+            let start = match last.and_then(Date::next_day) {
+                Some(next) if next < today => next.max(today - Duration::days(MAX_GAP_DAYS)),
+                _ => today,
+            };
+            (start, today)
+        }
+    };
+    // Yarın: Merkez Bankası yarının kurunu bugün yayımlar. Tarih verildiyse yalnız o gün.
+    let last_day = if date.is_some() {
+        today
+    } else {
+        today.next_day().unwrap_or(today)
+    };
+    let mut stored: Option<(Date, Date)> = None;
+    while day <= last_day {
+        let text = source.fetch(day)?;
+        let bulletin = match parse_bulletin(&text) {
+            Ok(bulletin) => bulletin,
+            // Yarının kuru henüz yayımlanmadıysa çekme yine başarılıdır.
+            Err(BulletinError::NotPublished) if day > today && stored.is_some() => break,
+            Err(BulletinError::NotPublished) => {
+                return Err(format!(
+                    "KKTC Merkez Bankası {} kurunu yayımlamamış.",
+                    format::date(day)
+                ));
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        store(db, &bulletin)
+            .await
+            .map_err(|error| format!("kurlar kaydedilemedi: {error}"))?;
+        stored = Some(match stored {
+            None => (bulletin.valid_from, bulletin.valid_to),
+            Some((from, to)) => (from.min(bulletin.valid_from), to.max(bulletin.valid_to)),
+        });
+        // Bülten istenen günü kapsamıyorsa (eski bülten döndüyse) daha ileri gidilmez.
+        if bulletin.valid_to < day {
+            break;
+        }
+        match bulletin.valid_to.next_day() {
+            Some(next) => day = next,
+            None => break,
+        }
+    }
+    let Some((from, to)) = stored else {
+        return Err("kur çekilmedi".to_owned());
+    };
+    Ok(if from == to {
+        format!("EUR ve USD kurları kaydedildi ({}).", format::date(from))
+    } else {
+        format!(
+            "EUR ve USD kurları kaydedildi ({}–{}).",
+            format::date(from),
+            format::date(to)
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -244,6 +388,7 @@ async fn list(
                 kind: RateKind::from_db(&kind).ok_or_else(corrupt)?,
                 rate: rate.normalize(),
                 source: match source.as_str() {
+                    "kktcmb" => RateSource::Kktcmb,
                     "tcmb" => RateSource::Tcmb,
                     "manual" => RateSource::Manual,
                     _ => return Err(corrupt()),
@@ -286,14 +431,14 @@ async fn status(State(state): State<AppState>) -> Result<Json<RatesStatus>, ApiE
 
     let warning = match (&last_run, latest_date) {
         (Some((at, false, message)), latest) => Some(format!(
-            "Kurlar TCMB'den alınamadı ({at}): {message}. {}",
+            "Kurlar KKTC Merkez Bankası'ndan alınamadı ({at}): {message}. {}",
             match latest {
                 Some(date) => format!("Son kur ({}) kullanılıyor.", format::date(date)),
                 None => "Kur elle girilebilir.".to_owned(),
             }
         )),
         (_, None) => Some(
-            "Henüz kur yok. Kurlar her iş günü öğleden sonra TCMB'den alınır; elle de girilebilir."
+            "Henüz kur yok. Kurlar her gün KKTC Merkez Bankası'ndan alınır; elle de girilebilir."
                 .to_owned(),
         ),
         (_, Some(date)) if is_stale(date, today) => Some(format!(
@@ -521,7 +666,11 @@ async fn save_manual(
                 Some((old_rate, source)) => format!(
                     "Kur düzeltildi: {label} (önceki: {}{})",
                     format::decimal(*old_rate, 6),
-                    if source == "tcmb" { ", TCMB" } else { "" }
+                    match source.as_str() {
+                        "kktcmb" => ", KKTC Merkez Bankası",
+                        "tcmb" => ", TCMB",
+                        _ => "",
+                    }
                 ),
                 None => format!("Kur girildi: {label}"),
             },
@@ -558,31 +707,49 @@ mod tests {
 
     use super::*;
 
+    fn date(day: u8, month: Month) -> Date {
+        Date::from_calendar_date(2026, month, day).unwrap()
+    }
+
     #[test]
-    fn reads_the_tcmb_bulletin() {
-        let xml = include_str!("../tests/data/tcmb-2026-11-24.xml");
+    fn reads_the_kktc_central_bank_bulletin() {
+        let xml = include_str!("../tests/data/kktcmb-2026-12-09.xml");
         let bulletin = parse_bulletin(xml).unwrap();
+        assert_eq!(bulletin.date, date(9, Month::December));
         assert_eq!(
-            bulletin.date,
-            Date::from_calendar_date(2026, Month::November, 24).unwrap()
+            (bulletin.valid_from, bulletin.valid_to),
+            (date(9, Month::December), date(9, Month::December))
         );
         assert_eq!(
             bulletin.rates,
             [
-                (Currency::Eur, RateKind::Buying, dec!(55.219)),
-                (Currency::Eur, RateKind::Selling, dec!(55.3185)),
-                (Currency::Usd, RateKind::Buying, dec!(50.5376)),
-                (Currency::Usd, RateKind::Selling, dec!(50.6286)),
+                (Currency::Eur, RateKind::Buying, dec!(55.315)),
+                (Currency::Eur, RateKind::Selling, dec!(55.4147)),
+                (Currency::Usd, RateKind::Buying, dec!(50.955)),
+                (Currency::Usd, RateKind::Selling, dec!(51.0468)),
             ]
         );
     }
 
     #[test]
+    fn a_friday_bulletin_covers_the_weekend() {
+        let xml = include_str!("../tests/data/kktcmb-2026-12-07.xml");
+        let bulletin = parse_bulletin(xml).unwrap();
+        assert_eq!(bulletin.date, date(7, Month::December));
+        assert_eq!(
+            (bulletin.valid_from, bulletin.valid_to),
+            (date(5, Month::December), date(7, Month::December))
+        );
+    }
+
+    #[test]
     fn rates_are_divided_by_the_unit() {
-        let xml = r#"<Tarih_Date Tarih="02.01.2026">
-            <Currency CurrencyCode="EUR"><Unit>1</Unit><ForexBuying>50.1</ForexBuying><ForexSelling>50.2</ForexSelling></Currency>
-            <Currency CurrencyCode="USD"><Unit>100</Unit><ForexBuying>4210.12345</ForexBuying><ForexSelling>4220</ForexSelling></Currency>
-        </Tarih_Date>"#;
+        let xml = r#"<KKTCMB_Doviz_Kurlari><Kur_Tarihi>02/01/2026</Kur_Tarihi>
+            <Gecerli_Tarih_Araligi>02/01/2026</Gecerli_Tarih_Araligi>
+            <Resmi_Kurlar>
+            <Resmi_Kur><Birim>1</Birim><Sembol>EUR</Sembol><Doviz_Alis>50.1</Doviz_Alis><Doviz_Satis>50.2</Doviz_Satis></Resmi_Kur>
+            <Resmi_Kur><Birim>100</Birim><Sembol>USD</Sembol><Doviz_Alis>4210.12345</Doviz_Alis><Doviz_Satis>4220</Doviz_Satis></Resmi_Kur>
+            </Resmi_Kurlar></KKTCMB_Doviz_Kurlari>"#;
         let bulletin = parse_bulletin(xml).unwrap();
         assert_eq!(
             bulletin.rates[2],
@@ -595,14 +762,25 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_bulletin_is_an_error_not_a_zero_rate() {
+    fn an_unpublished_day_is_told_apart_from_a_broken_bulletin() {
+        assert!(matches!(
+            parse_bulletin("Seçtiğiniz tarihe ait döviz kurları bulunamadı!"),
+            Err(BulletinError::NotPublished)
+        ));
         for xml in [
+            "Geçersiz tarih!",
             "<html>bakım</html>",
-            r#"<Tarih_Date Tarih="32.13.2026"></Tarih_Date>"#,
-            r#"<Tarih_Date Tarih="02.01.2026"><Currency CurrencyCode="EUR"><Unit>1</Unit><ForexBuying></ForexBuying></Currency></Tarih_Date>"#,
+            "<KKTCMB_Doviz_Kurlari><Kur_Tarihi>32/13/2026</Kur_Tarihi></KKTCMB_Doviz_Kurlari>",
+            "<KKTCMB_Doviz_Kurlari><Kur_Tarihi>07/12/2026</Kur_Tarihi>\
+             <Gecerli_Tarih_Araligi>07/12/2026 - 05/12/2026</Gecerli_Tarih_Araligi>\
+             </KKTCMB_Doviz_Kurlari>",
+            "<KKTCMB_Doviz_Kurlari><Kur_Tarihi>02/01/2026</Kur_Tarihi><Resmi_Kurlar>\
+             <Resmi_Kur><Birim>1</Birim><Sembol>EUR</Sembol><Doviz_Alis></Doviz_Alis></Resmi_Kur>\
+             </Resmi_Kurlar></KKTCMB_Doviz_Kurlari>",
             "değil xml",
         ] {
-            assert!(parse_bulletin(xml).is_err(), "{xml}");
+            let error = parse_bulletin(xml).unwrap_err();
+            assert!(!matches!(error, BulletinError::NotPublished), "{xml}");
         }
     }
 }

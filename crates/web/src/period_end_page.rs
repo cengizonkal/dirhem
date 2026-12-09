@@ -354,7 +354,7 @@ fn RevaluationSection(version: RwSignal<u32>) -> impl IntoView {
                             let (day, reversal) = (shown.date, shown.reversal_date);
                             view! {
                                 <p class="mt-3 text-sm text-slate-600">
-                                    {format!("Kur: TCMB {kind}{}{rates}.", if rates.is_empty() { "" } else { " · " })}
+                                    {format!("Kur: KKTC Merkez Bankası {kind}{}{rates}.", if rates.is_empty() { "" } else { " · " })}
                                 </p>
                                 <AccountantNote text=format!("Değerlenen hesap grupları (hesap kodu önekleri): {groups}.") />
                                 {notices(

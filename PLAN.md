@@ -27,7 +27,7 @@ Programı kullanacak kişinin 52 soruya verdiği cevaplara göre:
 | Yeni kapsam | – | Teklif/proforma, çek, ödünç mal, üretim girişi, haftalık otomatik rapor, değişiklik geçmişi ekranı |
 | Açılış stoğunun maliyeti | Açık soru | Toplu alımın tahmini bedeli, satış değerine göre dağıtılacak |
 | Ofis dışı yedek | Açık soru | Bulut |
-| Rapor para birimi | Belirtilmemişti | Yönetim raporları EUR ile. Resmi defter TL, kur kaynağı TCMB. |
+| Rapor para birimi | Belirtilmemişti | Yönetim raporları EUR ile. Resmi defter TL, kur kaynağı KKTC Merkez Bankası (09.12.2026'ya kadar TCMB). |
 | Fatura baskısı | A4 ya da matbu form | A4 boyutunda PDF, yazıcı modelinden bağımsız. Matbu form için şablon matbaanın formuna uyarlanır. |
 
 ---
@@ -40,7 +40,7 @@ Programı kullanacak kişinin 52 soruya verdiği cevaplara göre:
 | Kullanıcılar | Yönetici ve çalışan. |
 | Mevcut durum | Başkasının Python ile yazdığı bir program kullanılıyor. Müşteri borçları da orada izleniyor. Veriler o programdan aktarılacak. |
 | Ülke ve vergi | **KKTC, KDV mükellefi.** Faturalarda %5 (çoğunluk), %16 ve %0 KDV var. |
-| Para birimi | **Satışların ana para birimi EUR.** TL ve USD faturalar da var. Resmi defter TL ile tutulur; kullanıcı raporlarına EUR ile bakar. Kur kaynağı Türkiye Cumhuriyet Merkez Bankası (TCMB). |
+| Para birimi | **Satışların ana para birimi EUR.** TL ve USD faturalar da var. Resmi defter TL ile tutulur; kullanıcı raporlarına EUR ile bakar. Kur kaynağı KKTC Merkez Bankası (09.12.2026 kararı; önce TCMB'ydi). |
 | Muhasebe kapsamı | Kullanıcı ön muhasebe ekranlarıyla çalışır. Arka planda her işlem çift taraflı kayda dönüşür. Resmi defterler mali müşavirde kalır. Program müşavire her ay firma bazında ödemeleri ve cari durumu hazırlar. |
 | Satış akışı | Sipariş telefonla gelir → ofiste fatura kesilir ve mal hazırlanır → müşteriye fatura ve ürünler teslim edilir. Her satış faturalıdır. İrsaliye kullanılmıyor. Teklif ve proforma PDF olarak gönderilir. |
 | Fiyat | Fiyat müşteriye göre değişir. Program o müşterinin anlaşmalı fiyatını ya da son fatura fiyatını önerir. İskonto da müşteriye göredir. |
@@ -69,7 +69,7 @@ Bu sorular mali müşavir için hazırlanmıştı. Bir kısmını kullanıcı ce
 | Konu | Cevap |
 |---|---|
 | Defter para birimi | Müşavir defterleri TL ile tutuyor. Kullanıcı kendi raporlarını EUR ile yapıyor. |
-| Kur kaynağı | Türkiye Cumhuriyet Merkez Bankası (TCMB) kuru. |
+| Kur kaynağı | İlk cevap TCMB'ydi. 09.12.2026'dan beri KKTC Merkez Bankası kuru: KKTC vergi mevzuatı dövizli işlemin matrahında KKTC Merkez Bankası kurunu esas alır. |
 | KDV oranı | Ürünün oranı ithalat belgelerinden ve alış faturasından belli oluyor. |
 | Fatura biçimi | Matbu form. Baskı, matbaanın verdiği şablona uyarlanacak. |
 | İthalat masrafları | Masraf kalemleri tek tek ya da toplu girilebilmeli. |
@@ -78,7 +78,7 @@ Bu sorular mali müşavir için hazırlanmıştı. Bir kısmını kullanıcı ce
 
 **Müşavire sorulacaklar:**
 
-1. **Kur:** TCMB'nin hangi kuru (döviz alış / döviz satış) ve hangi günün kuru (fatura günü / bir önceki iş günü) kullanılır?
+1. **Kur:** KKTC Merkez Bankası'nın hangi kuru (döviz alış / döviz satış / efektif satış) ve hangi günün kuru (fatura günü / bir önceki gün) kullanılır? Bir eski Bakanlar Kurulu kararnamesi "işlemin yapıldığı günkü KKTC Merkez Bankası'nın açıkladığı efektif satış kuru" diyor; program şimdilik döviz alış kullanıyor.
 2. **Kur farkı:** EUR alacak tahsil edilirken oluşan kur farkı nasıl kaydedilir? Kur farkı faturası gerekir mi? Dönem sonunda dövizli bakiyeler değerlenir mi?
 3. **KDV:** İthalatta ödenen KDV indirilebiliyor mu? KDV beyannamesi için hangi döküm gerekiyor?
 4. **Hesap planı:** Müşavirin kullandığı hesap planı ve kodlar.
@@ -173,7 +173,7 @@ dirhem/
 | HTTP | `axum`, `tower-http` (statik dosya, sıkıştırma, trace) |
 | Veritabanı | `sqlx` (derleme zamanında kontrol edilen sorgular, `rust_decimal`, `chrono`, `uuid` özellikleri açık) |
 | Para / tarih / kimlik | `rust_decimal`, `chrono` + `chrono-tz`, `uuid` (v7) |
-| Döviz kuru | Günlük kur TCMB'nin yayımladığı kur dosyasından `reqwest` ile çekilir. Elle giriş ve düzeltme her zaman mümkündür. |
+| Döviz kuru | Günlük kur KKTC Merkez Bankası'nın XML bülteninden `curl` ile çekilir; bülten geçerli olduğu her güne yazılır. Elle giriş ve düzeltme her zaman mümkündür. |
 | Oturum | Kendi `sessions` tablomuz: çerezde rastgele anahtar, veritabanında özeti. Kimin, hangi cihazdan bağlı olduğu görülür ve bir kullanıcının oturumları kapatılabilir. Cookie: HttpOnly, Secure, SameSite=Strict |
 | Parola | `argon2` (Argon2id) |
 | Doğrulama | `garde` (domain crate'inde durur) |
@@ -392,7 +392,7 @@ Tek web uygulamasının kazandırdıkları:
 - Kasa ve banka hesapları para birimi bazında açılır (ör. "İş Bankası EUR", "Kasa TL"). Aralarında virman yapılabilir.
 - Döviz bozdurma (EUR → TL) tek işlem olarak girilir, kur farkı otomatik oluşur.
 - **Günlük kur tablosu:**
-  - Kurlar her gün TCMB'den otomatik çekilir. Hangi kur türünün (döviz alış / döviz satış) ve hangi günün kurunun kullanılacağı ayardır; müşavirle netleşecek.
+  - Kurlar her gün KKTC Merkez Bankası'ndan otomatik çekilir (09.12.2026'ya kadar TCMB). Hangi kur türünün (döviz alış / döviz satış) ve hangi günün kurunun kullanılacağı ayardır; müşavirle netleşecek.
   - İnternet yoksa ya da kaynak cevap vermezse son kur kullanılır ve uyarı verilir.
   - Kur elle girilip düzeltilebilir. Kesilmiş belgelerin kuru değişmez.
 - İşletme sahibinin kasadan para alması ya da koyması ayrı bir işlem türüdür, gider sayılmaz.

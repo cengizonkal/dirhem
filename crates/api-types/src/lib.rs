@@ -528,7 +528,7 @@ pub struct CompanySettings {
     /// Bu yıl fatura kesildiyse değişmez (`Settings::invoice_prefix_locked`).
     #[serde(default = "default_invoice_prefix")]
     pub invoice_prefix: String,
-    /// Hangi TCMB kurunun kullanılacağı (müşavirle netleşecek).
+    /// KKTC Merkez Bankası'nın hangi kurunun kullanılacağı (müşavirle netleşecek).
     pub rate_kind: RateKind,
     /// Belge tarihine hangi günün kurunun uygulanacağı.
     pub rate_date_rule: RateDateRule,
@@ -606,6 +606,9 @@ pub struct FirstAdminInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RateSource {
+    /// KKTC Merkez Bankası (09.12.2026'dan beri).
+    Kktcmb,
+    /// TCMB: 09.12.2026'ya kadar çekilen kurlar.
     Tcmb,
     Manual,
 }

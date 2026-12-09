@@ -1,13 +1,14 @@
-# TCMB bülteni iş günleri 15:30'da (Türkiye saati) yayımlanır. 15:45'te çekilir, 17:30'da
-# yeniden denenir; her sabah 09:00'da da denenir ki Pi kapalı kaldıysa açığı kapansın.
-# Aynı bülteni tekrar çekmek zararsızdır; elle girilen kur ezilmez.
+# KKTC Merkez Bankası bir günün kurunu bir önceki iş günü yayımlar; cuma bülteni hafta sonunu ve
+# pazartesiyi de kapsar. Her gün sabah, öğleden sonra ve akşam çekilir: çekme bugünü ve yarını
+# alır, Pi kapalı kaldıysa aradaki günleri doldurur. Aynı bülteni tekrar çekmek zararsızdır;
+# elle girilen kur ezilmez.
 [Unit]
-Description=Dirhem TCMB kurları (%i)
+Description=Dirhem KKTC Merkez Bankası kurları (%i)
 
 [Timer]
-OnCalendar=Mon..Fri 15:45 Europe/Istanbul
-OnCalendar=Mon..Fri 17:30 Europe/Istanbul
-OnCalendar=*-*-* 09:00 Europe/Istanbul
+OnCalendar=*-*-* 09:00 Europe/Nicosia
+OnCalendar=*-*-* 16:00 Europe/Nicosia
+OnCalendar=*-*-* 18:30 Europe/Nicosia
 Persistent=true
 RandomizedDelaySec=120
 

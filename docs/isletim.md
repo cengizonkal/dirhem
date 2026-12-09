@@ -97,7 +97,7 @@ cargo run -p dirhem-migrate-legacy -- import documents --as ali --apply  # tek t
 ```sh
 cargo run -p dirhem-server -- migrate                # bekleyen göçleri uygular
 cargo run -p dirhem-server -- create-admin deneme    # ilk kullanıcı; parolayı sorar
-cargo run -p dirhem-server -- fetch-rates            # TCMB kurlarını çeker (Pi'de timer çağırır)
+cargo run -p dirhem-server -- fetch-rates            # KKTC Merkez Bankası kurlarını çeker (Pi'de timer çağırır)
 cargo run -p dirhem-server -- weekly-report          # haftalık özet (Pi'de pazartesi 07:00 timer çağırır)
 ```
 

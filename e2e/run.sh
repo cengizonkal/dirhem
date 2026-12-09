@@ -55,9 +55,9 @@ prepare() {
     if [[ -z "$fresh" ]]; then
         echo 'deneme-parola-1' | $server create-admin ali "Ali Yılmaz" > /dev/null
     fi
-    # Sabit kurlar: testler TCMB'ye bağlanmaz.
+    # Sabit kurlar: testler KKTC Merkez Bankası'na bağlanmaz.
     psql -d "$db" -c "INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
-                      SELECT d, c, k, CASE c WHEN 'EUR' THEN 50 ELSE 42 END, 'tcmb'
+                      SELECT d, c, k, CASE c WHEN 'EUR' THEN 50 ELSE 42 END, 'kktcmb'
                         FROM generate_series(current_date - 90, current_date + 30, '1 day') d,
                              (VALUES ('EUR'), ('USD')) AS cur(c), (VALUES ('buying'), ('selling')) AS kind(k)"
     if [[ -z "$fresh" ]]; then

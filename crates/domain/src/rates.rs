@@ -1,13 +1,14 @@
 //! Belge tarihine göre kur seçimi (PLAN.md 6.4).
 //!
-//! Kurlar TCMB'nin günlük bülteninden gelir; bülten iş günlerinde yayımlanır, hafta sonu ve
-//! tatilde yeni kur yoktur. Hangi kur türünün (döviz alış / satış) ve hangi günün kurunun
+//! Kurlar KKTC Merkez Bankası'nın günlük bülteninden gelir. Her günün bir kuru vardır: cuma
+//! bülteni hafta sonunu ve pazartesiyi, tatil öncesi bülten tatil günlerini de kapsar. Elle
+//! girilen kurlarda boş gün olabilir; o zaman önceki son kur kullanılır. Hangi kur türünün (döviz alış / satış) ve hangi günün kurunun
 //! kullanılacağı firma ayarıdır; müşavirin cevabıyla kesinleşir.
 
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
-/// TCMB kur türü.
+/// Kur türü (KKTC Merkez Bankası bülteninde döviz alış / döviz satış).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RateKind {
@@ -37,9 +38,9 @@ impl RateKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RateDateRule {
-    /// Belge günü yayımlanan bülten; o gün yoksa ondan önceki son bülten.
+    /// Belge gününde geçerli kur; o güne kur yoksa ondan önceki son kur.
     SameDay,
-    /// Belge gününden önceki son bülten (ör. pazartesi faturasına cuma kuru).
+    /// Belge gününden önceki günde geçerli kur (ör. salı faturasına pazartesi kuru).
     PreviousBusinessDay,
 }
 

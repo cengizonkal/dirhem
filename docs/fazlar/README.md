@@ -38,7 +38,7 @@ Sorular PLAN.md bölüm 1.1'de. Cevap gelene kadar her konu ayar olarak tasarlan
 
 | # | Soru | Beklettiği yer |
 |---|---|---|
-| 1 | Kur türü (alış/satış) ve hangi günün kuru | Faz 1'de ayarla başlanır. **Faz 2 başlamadan cevap gerekli.** |
+| 1 | Kur türü (alış/satış/efektif) ve hangi günün kuru. Kaynak 09.12.2026'dan beri KKTC Merkez Bankası. | Faz 1'de ayarla başlanır. **Faz 2 başlamadan cevap gerekli.** |
 | 2 | Kur farkının kaydı | **Faz 2 başlamadan cevap gerekli** (tahsilat ve eşleştirme). Dönem sonu değerleme: Faz 5. |
 | 3 | İthalat KDV'si, beyanname dökümü | **Faz 2 başlamadan cevap gerekli** (ithalat, KDV dökümü). |
 | 4 | Hesap planı ve kodlar | Faz 1 (hesap eşlemeleri, gider hesapları). Başlangıç planıyla ilerlenir. |

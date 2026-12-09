@@ -148,7 +148,7 @@ pub fn RateFields(
             <Field
                 label="Kur türü"
                 error=errors.get("rate_kind")
-                hint="Dövizli belgeler TL'ye TCMB'nin bu kuruyla çevrilir."
+                hint="Dövizli belgeler TL'ye KKTC Merkez Bankası'nın bu kuruyla çevrilir."
             >
                 <select
                     class=INPUT
@@ -161,10 +161,10 @@ pub fn RateFields(
                     }
                 >
                     <option value="buying" selected=move || rate_kind.get() == RateKind::Buying>
-                        "TCMB döviz alış"
+                        "Döviz alış"
                     </option>
                     <option value="selling" selected=move || rate_kind.get() == RateKind::Selling>
-                        "TCMB döviz satış"
+                        "Döviz satış"
                     </option>
                 </select>
             </Field>
@@ -187,13 +187,13 @@ pub fn RateFields(
                         value="same_day"
                         selected=move || rate_date_rule.get() == RateDateRule::SameDay
                     >
-                        "Belge günü yayımlanan kur"
+                        "Belge gününde geçerli kur"
                     </option>
                     <option
                         value="previous_business_day"
                         selected=move || rate_date_rule.get() == RateDateRule::PreviousBusinessDay
                     >
-                        "Belge gününden önceki iş gününün kuru"
+                        "Belge gününden önceki günün kuru"
                     </option>
                 </select>
             </Field>

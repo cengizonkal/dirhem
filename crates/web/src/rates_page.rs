@@ -1,4 +1,5 @@
-//! Günlük kur tablosu: TCMB'den gelen kurlar, çekme durumu, elle giriş ve düzeltme.
+//! Günlük kur tablosu: KKTC Merkez Bankası'ndan gelen kurlar, çekme durumu, elle giriş ve
+//! düzeltme.
 //! Giriş bölümü pencere değildir: başlığın altında açılır. Kur girme izni olan için tablodaki
 //! kur, basılabildiği belli olan bir düğmedir; elle girilen kurun yanında "elle" yazar.
 
@@ -36,10 +37,21 @@ struct Entry {
     currency: Currency,
     kind: RateKind,
     rate: Option<String>,
-    /// Düzeltilen kurun kaynağı: elle girildiyse giren kişi, TCMB'den geldiyse `None`.
+    /// Düzeltilen kuru elle giren kişi; bankadan geldiyse `None`.
     entered_by: Option<String>,
     /// Düzeltilen kur elle mi girilmişti.
     manual: bool,
+    /// Düzeltilen kurun kaynağı.
+    source: Option<RateSource>,
+}
+
+/// Kurun geldiği yerin adı.
+fn source_name(source: RateSource) -> &'static str {
+    match source {
+        RateSource::Kktcmb => "KKTC Merkez Bankası",
+        RateSource::Tcmb => "TCMB",
+        RateSource::Manual => "Elle girildi",
+    }
 }
 
 #[component]
@@ -66,7 +78,7 @@ pub fn RatesPage() -> impl IntoView {
     view! {
         <PageHeader
             title="Kurlar"
-            lead="Kurlar her iş günü öğleden sonra TCMB'den kendiliğinden alınır. Elle girilen kur TCMB kurunun yerine geçer ve sonraki çekmede ezilmez. Kesinleşmiş belgeler kendi kurunu taşır; buradaki düzeltme onları değiştirmez."
+            lead="Kurlar her gün KKTC Merkez Bankası'ndan kendiliğinden alınır. Elle girilen kur bankanın kurunun yerine geçer ve sonraki çekmede ezilmez. Kesinleşmiş belgeler kendi kurunu taşır; buradaki düzeltme onları değiştirmez."
             action="Kur gir"
             show_action=can_edit
             on_action=Callback::new(move |()| {
@@ -77,6 +89,7 @@ pub fn RatesPage() -> impl IntoView {
                     rate: None,
                     entered_by: None,
                     manual: false,
+                    source: None,
                 }))
             })
         />
@@ -201,10 +214,11 @@ fn RateCell(
         .as_ref()
         .is_some_and(|r| r.source == RateSource::Manual);
     let entered_by = found.as_ref().and_then(|r| r.entered_by.clone());
+    let source = found.as_ref().map(|r| r.source);
     let title = entered_by
         .clone()
         .map(|name| format!("Elle girdi: {name}"))
-        .unwrap_or_else(|| "TCMB".to_owned());
+        .unwrap_or_else(|| source.map(source_name).unwrap_or_default().to_owned());
     let text = found
         .as_ref()
         .map(|r| format::decimal(r.rate, 4))
@@ -243,6 +257,7 @@ fn RateCell(
                                     rate: rate.clone(),
                                     entered_by: entered_by.clone(),
                                     manual,
+                                    source,
                                 }))
                             }
                         >
@@ -293,10 +308,13 @@ fn RateForm(
         (None, _, _) => "Bu gün için kur yok; girdiğiniz kur elle girilmiş sayılır.".to_owned(),
         (Some(_), true, Some(name)) => format!("Bu kuru {name} elle girdi; düzeltme onun yerine geçer."),
         (Some(_), true, None) => "Bu kur elle girilmiş; düzeltme onun yerine geçer.".to_owned(),
-        (Some(_), false, _) => {
-            "Bu kur TCMB'den alındı. Düzeltirseniz elle girilen kur onun yerine geçer ve sonraki çekmede ezilmez."
-                .to_owned()
-        }
+        (Some(_), false, _) => format!(
+            "Bu kur {} alındı. Düzeltirseniz elle girilen kur onun yerine geçer ve sonraki çekmede ezilmez.",
+            match entry.source {
+                Some(RateSource::Tcmb) => "TCMB'den",
+                _ => "KKTC Merkez Bankası'ndan",
+            }
+        ),
     });
     let errors = FormErrors::new();
     let general = RwSignal::new(None::<String>);

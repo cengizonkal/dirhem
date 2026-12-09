@@ -8,7 +8,7 @@ KKTC'deki ticaret işletmeleri için muhasebe ve stok programı.
 - Kasa, banka, kredi, gider, maaş, demirbaş
 - KKTC Tek Düzen Hesap Planı ile çift taraflı defter, mizan, KDV listesi
 - Mali müşavire aylık Excel paketi
-- TL ve dövizler; kurlar TCMB'den
+- TL ve dövizler; kurlar KKTC Merkez Bankası'ndan
 
 Ofisteki bir Raspberry Pi ya da mini PC'de çalışır. Ofis ağından tarayıcıyla kullanılır. Rust (Axum, sqlx, Leptos) ve PostgreSQL.
 

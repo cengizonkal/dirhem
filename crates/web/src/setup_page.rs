@@ -497,7 +497,7 @@ fn RulesStep(saved: RwSignal<Settings>, go: Callback<Stage>) -> impl IntoView {
                 </p>
                 <h3 class="font-medium">"Kur"</h3>
                 <p class="text-sm text-slate-600">
-                    "Dirhem kurları her iş günü TCMB'den alır. Kesilmiş belgenin kuru sonradan değişmez."
+                    "Dirhem kurları her gün KKTC Merkez Bankası'ndan alır. Kesilmiş belgenin kuru sonradan değişmez."
                 </p>
                 <RateFields rate_kind rate_date_rule errors />
                 <h3 class="font-medium">"KDV"</h3>

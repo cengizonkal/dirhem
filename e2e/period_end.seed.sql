@@ -3,7 +3,7 @@
 INSERT INTO company_settings (legal_name) VALUES ('Deneme Ltd.');
 
 INSERT INTO exchange_rates (rate_date, currency, rate_kind, rate, source)
-SELECT d, 'EUR', k, CASE k WHEN 'buying' THEN 45 ELSE 46 END, 'tcmb'
+SELECT d, 'EUR', k, CASE k WHEN 'buying' THEN 45 ELSE 46 END, 'kktcmb'
   FROM generate_series('2025-12-01'::date, '2025-12-31'::date, '1 day') d,
        (VALUES ('buying'), ('selling')) AS kind(k);
 

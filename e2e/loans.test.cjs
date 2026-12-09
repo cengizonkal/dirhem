@@ -238,7 +238,7 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     const row = page.locator('tbody tr', { hasText: day });
     await row.getByRole('button', { name: `${day} USD satış kurunu düzelt: 42,0000` }).click();
     const panel = region('Kuru düzelt');
-    await panel.getByText(/Bu kur TCMB'den alındı/).waitFor();
+    await panel.getByText(/Bu kur KKTC Merkez Bankası'ndan alındı/).waitFor();
     await noDialog();
     await panel.getByLabel(/1 birim döviz kaç TL/).fill('43,5');
     await page.screenshot({ path: `${out}/loans-8-kur-duzelt.png`, fullPage: false });

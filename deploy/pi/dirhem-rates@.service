@@ -1,7 +1,7 @@
-# TCMB kurlarını çeker. Örnek: dirhem-rates@dirhem.
+# KKTC Merkez Bankası kurlarını çeker. Örnek: dirhem-rates@dirhem.
 # Sonuç veritabanındaki job_runs tablosuna da yazılır; başarısızlık ekranda uyarı olarak görünür.
 [Unit]
-Description=Dirhem TCMB kurları (%i)
+Description=Dirhem KKTC Merkez Bankası kurları (%i)
 After=postgresql@17-main.service network-online.target
 Wants=network-online.target
 

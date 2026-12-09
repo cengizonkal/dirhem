@@ -55,8 +55,8 @@ Kartlar girilebilir, muhasebe motoru testlidir. Faz bitince kullanıcı ürün, 
 
 ### 3.5 Kur tablosu
 
-- [x] TCMB'nin günlük kur dosyasından EUR ve USD kurlarını çekme (`server::rates`, `dirhem-server fetch-rates [tarih]`). Dosya `curl` ile alınır: Pi'de kurulu, sunucuya TLS kütüphanesi gerekmez. Elle girilen kur sonraki çekmede ezilmez.
-- [x] Zamanlama: systemd timer sunucunun komut satırı alt komutunu çağırır (`deploy/pi/dirhem-rates@.timer`; iş günleri 15:45 ve 17:30, her gün 09:00, Türkiye saati; canlı ve test için ayrı).
+- [x] TCMB'nin günlük kur dosyasından EUR ve USD kurlarını çekme (`server::rates`, `dirhem-server fetch-rates [tarih]`). 09.12.2026'dan beri kaynak KKTC Merkez Bankası (göç 0040). Dosya `curl` ile alınır: Pi'de kurulu, sunucuya TLS kütüphanesi gerekmez. Elle girilen kur sonraki çekmede ezilmez.
+- [x] Zamanlama: systemd timer sunucunun komut satırı alt komutunu çağırır (`deploy/pi/dirhem-rates@.timer`; 09.12.2026'dan beri her gün 09:00, 16:00 ve 18:30, Kıbrıs saati).
 - [x] Kaynak cevap vermezse son kurla devam ve uyarı (`job_runs`, `migrations/0013`; `GET /api/v1/rates/status`).
 - [x] Kur ekranı: günlük kurlar, elle giriş ve düzeltme (`rate.edit` izni; `/kurlar`). Çekme durumu ve uyarı görünür; elle girilen kur işaretlidir. Kesilmiş belgelerin kuru değişmez.
 - [x] Belge tarihine göre kur seçimi: kur türü ve gün kuralı ayardan (`domain::rates`, `GET /api/v1/rates/for`). Hafta sonu ve tatil kendiliğinden atlanır; 4 günden eski kur kullanılır ama "eski" diye işaretlenir.

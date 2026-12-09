@@ -276,7 +276,7 @@ fn SettingsForm(current: Settings) -> impl IntoView {
                 <section class="space-y-4 rounded-xl bg-white p-5 shadow-sm">
                     <h2 class="font-semibold">"Kur"</h2>
                     <p class="text-sm text-slate-600">
-                        "Kurlar her iş günü TCMB'den alınır. Hangi kurun ve hangi günün kurunun kullanılacağını \
+                        "Kurlar her gün KKTC Merkez Bankası'ndan alınır. Hangi kurun ve hangi günün kurunun kullanılacağını \
                          mali müşavirinize sorun; kesilmiş belgelerin kuru sonradan değişmez."
                     </p>
                     <RateFields rate_kind rate_date_rule errors />

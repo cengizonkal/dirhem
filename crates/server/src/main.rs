@@ -11,7 +11,7 @@ const USAGE: &str = "kullanım: dirhem-server [komut]
   serve                                    API sunucusunu başlatır (varsayılan)
   migrate                                  bekleyen veritabanı göçlerini uygular
   create-admin <kullanıcı adı> [görünen ad]  yönetici kullanıcısı oluşturur; parolayı sorar
-  fetch-rates [YYYY-AA-GG]                 TCMB kurlarını çeker (tarih yoksa son bülten)
+  fetch-rates [YYYY-AA-GG]                 KKTC Merkez Bankası kurlarını çeker (tarih yoksa bugün ve yarın)
   weekly-report [YYYY-AA-GG]               haftalık özeti hazırlar (tarih yoksa bu hafta)
   check-totals [\"YYYY-AA-GG SS:DD:ss\"]      mizan, cari ve parti bakiyelerinin özeti (geri yükleme
                                            testi); zaman verilirse o ana kadar yazılan kayıtlar";
@@ -72,7 +72,7 @@ async fn run(command: &str, args: &[String]) -> Result<(), AnyError> {
                 None => None,
             };
             // Başarısız deneme de job_runs'a yazılır; çıkış kodu systemd'nin görmesi içindir.
-            let message = rates::fetch_and_store(&db, &rates::Tcmb, date).await?;
+            let message = rates::fetch_and_store(&db, &rates::KktcMerkezBankasi, date).await?;
             tracing::info!("{message}");
             Ok(())
         }

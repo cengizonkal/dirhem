@@ -978,8 +978,8 @@ static LOAN: Topic = Topic {
 
 static RATES: Topic = Topic {
     title: "Kurlar",
-    about: "Bu sayfa günlük TCMB kurlarını gösterir: EUR ve USD, alış ve satış. Her belge kendi \
-            tarihindeki kuru bu tablodan alır.",
+    about: "Bu sayfa KKTC Merkez Bankası'nın günlük kurlarını gösterir: EUR ve USD, alış ve satış. \
+            Her belge kendi tarihindeki kuru bu tablodan alır.",
     steps: &[
         "Son 30 günün kurlarına tabloda bakın.",
         "Üstteki satıra bakın. Satır son kur çekmenin başarılı olup olmadığını söyler.",
@@ -990,13 +990,12 @@ static RATES: Topic = Topic {
         "\"1 birim döviz kaç TL\" kutusuna kuru yazın.",
         "\"Kaydet\"e basın.",
         "Var olan bir kuru düzeltmek için tablodaki çerçeveli rakama basın. Bölüm o günün kuruyla \
-         açılır. Bölüm kurun nereden geldiğini de yazar: TCMB ya da kuru elle yazan kişi.",
+         açılır. Bölüm kurun nereden geldiğini de yazar: KKTC Merkez Bankası ya da kuru elle yazan kişi.",
     ],
     terms: &[
         (
             "elle",
-            "Elle yazılan kurdur ve mavi görünür. TCMB'den sonra gelen kur bu kurun üstüne \
-             yazmaz.",
+            "Elle yazılan kurdur ve mavi görünür. Bankadan sonra gelen kur bu kurun üstüne yazmaz.",
         ),
         (
             "Çerçeveli rakam ve kalem",
@@ -1009,9 +1008,12 @@ static RATES: Topic = Topic {
         ),
     ],
     notes: &[
-        "Dirhem kurları her iş günü öğleden sonra TCMB'den kendiliğinden alır.",
+        "Dirhem kurları her gün KKTC Merkez Bankası'ndan kendiliğinden alır. Banka yarının kurunu \
+         bugün yayımlar.",
+        "09.12.2026'dan önceki kurlar TCMB'den alındı. Bu kurlar tabloda kalır.",
         "Kesilen belgeler kendi kurunu taşır. Bu sayfadaki düzeltme o belgeleri değiştirmez.",
-        "Hafta sonu ve tatil günlerinde belge, tarihinden önceki son kuru kullanır.",
+        "Cuma günü yayımlanan kur cumartesi, pazar ve pazartesi için geçerlidir. Tatil öncesi \
+         yayımlanan kur tatil günleri için de geçerlidir.",
         "Belgenin tarihinde ve öncesinde hiç kur yoksa, belge kesinleşmez. Bu durumda kuru bu \
          sayfada elle yazın.",
         "Hangi kurun kullanılacağını \"Firma ayarları\" sayfasında seçersiniz: alış ya da satış.",
@@ -1069,7 +1071,7 @@ static HOME: Topic = Topic {
         ),
         (
             "Bugünkü kur (TL)",
-            "Kullanılan son TCMB kurudur. Kur kırmızıysa, kur eskidir ya da yoktur.",
+            "Kullanılan son KKTC Merkez Bankası kurudur. Kur kırmızıysa, kur eskidir ya da yoktur.",
         ),
         (
             "Son yedek",
