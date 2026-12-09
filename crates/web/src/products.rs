@@ -24,8 +24,8 @@ use crate::api;
 use crate::buying_ui::{expiry_thresholds, expiry_warning, fix_summary, lot_title};
 use crate::history::CardHistory;
 use crate::ui::{
-    ActionIcon, Badge, CARD_LINK, EmptyState, ErrorAlert, Field, INPUT, IconLink, LEAD, LoadError,
-    NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
+    ActionIcon, BackLink, Badge, CARD_LINK, EmptyState, ErrorAlert, Field, INPUT, IconLink, LEAD,
+    LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
 };
 
 /// Sunucunun tek seferde döndürdüğü en çok kayıt.
@@ -404,10 +404,8 @@ fn ProductLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Ürünler" />
             <p class="text-red-700">{message}</p>
-            <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Ürünler"
-            </A>
         }
         .into_any(),
         Some(Ok(product)) => match view {
@@ -421,14 +419,12 @@ fn ProductLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
     }
 }
 
-/// Sayfa başlığı ve sağında geri bağlantısı.
+/// Sayfa başlığı ve üstünde geri bağlantısı.
 #[component]
 fn PageTitle(title: String, back_href: String, back_label: String) -> impl IntoView {
     view! {
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
-            <A href=back_href attr:class="text-sm text-sky-800 hover:underline">{back_label}</A>
-        </div>
+        <BackLink href=back_href label=back_label />
+        <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
     }
 }
 
@@ -462,7 +458,7 @@ fn ProductOverview(product: Product, lookups: Lookups) -> impl IntoView {
         "Hizmet kartı: stoğu tutulmaz. Satış faturasına kalem olarak yazılır."
     };
     view! {
-        <PageTitle title=fields.name.clone() back_href=LIST.to_owned() back_label="← Ürünler".to_owned() />
+        <PageTitle title=fields.name.clone() back_href=LIST.to_owned() back_label="Ürünler".to_owned() />
         <div class="mt-1 text-sm text-slate-600">
             {subtitle}
             {(!goods).then(|| view! { <Badge text="hizmet" /> })}
@@ -722,12 +718,12 @@ fn ProductEditor(product: Option<Product>, lookups: Lookups) -> impl IntoView {
     let (title, back_label, lead) = match &product {
         None => (
             "Yeni ürün".to_owned(),
-            "← Ürünler".to_owned(),
+            "Ürünler".to_owned(),
             "Ürünün kartını açın: stok kodu, ürün adı ve KDV oranı zorunludur. Kart stok eklemez; mal stoğa alış faturasıyla girer.",
         ),
         Some(p) => (
             "Ürünü düzenle".to_owned(),
-            format!("← {}", p.fields.name),
+            p.fields.name.clone(),
             "Kartın bilgilerini değiştirin. Kaydedince ürünün sayfası açılır.",
         ),
     };

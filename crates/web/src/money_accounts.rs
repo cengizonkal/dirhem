@@ -27,9 +27,9 @@ use crate::cash_page::{CashActions, RecentMoves};
 use crate::history::CardHistory;
 use crate::money_ui::money;
 use crate::ui::{
-    AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, EmptyState, ErrorAlert,
-    Field, FormActions, FormErrors, Guard, INPUT, IconLink, LIST_CARD, LoadError, NOTE_BOX,
-    PageHeader, SECONDARY_BUTTON, TextField, Toasts, can, grouped_iban, optional_text,
+    AccountantNote, ActionIcon, BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox, EmptyState,
+    ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, IconLink, LIST_CARD, LoadError,
+    NOTE_BOX, PageHeader, SECONDARY_BUTTON, TextField, Toasts, can, grouped_iban, optional_text,
     show_save_error,
 };
 
@@ -303,24 +303,14 @@ pub fn MoneyAccountPage() -> impl IntoView {
                     Ok(id) => view! { <AccountLoader id lookups /> }.into_any(),
                     Err(_) => {
                         view! {
+                            <BackLink href=LIST label="Kasa ve banka" />
                             <p class=NOTE_BOX>"Hesap bulunamadı."</p>
-                            <BackLink />
                         }
                             .into_any()
                     }
                 }
             }}
         </Guard>
-    }
-}
-
-/// Listeye dönüş bağlantısı (yüklenemeyen ya da bulunamayan hesabın altında).
-#[component]
-fn BackLink() -> impl IntoView {
-    view! {
-        <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-            "← Kasa ve banka"
-        </A>
     }
 }
 
@@ -333,8 +323,8 @@ fn AccountLoader(id: Uuid, lookups: Lookups) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Kasa ve banka" />
             <LoadError message />
-            <BackLink />
         }
         .into_any(),
         Some(Ok(account)) => {
@@ -376,9 +366,9 @@ fn AccountEditor(account: Option<MoneyAccount>, lookups: Lookups) -> impl IntoVi
     };
 
     view! {
+        <BackLink href=LIST label="Kasa ve banka" />
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
-            <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Kasa ve banka"</A>
         </div>
         <section class="mt-4 max-w-2xl rounded-xl bg-white shadow-sm">
             <AccountForm account lookups on_close=back on_saved=saved />

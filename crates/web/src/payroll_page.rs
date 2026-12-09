@@ -28,10 +28,11 @@ use crate::money_ui::{
     parse_iso, today,
 };
 use crate::ui::{
-    AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors, EmptyState,
-    ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, IconLink, LEAD, LIST_CARD, LoadError,
-    NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH,
-    THEAD, TextField, Toasts, can, show_save_error, status_badge,
+    AccountantNote, ActionIcon, BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors,
+    EmptyState, ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, IconLink, LEAD,
+    LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, Panel,
+    SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, TextField, Toasts, can, show_save_error,
+    status_badge,
 };
 
 /// Listenin adresi; personelin sayfasından dönüş buraya.
@@ -1218,25 +1219,15 @@ fn EmployeeRoute() -> impl IntoView {
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <EmployeeLoader id /> }.into_any(),
             Err(_) => view! {
+                <BackLink href=LIST label="Personel" />
                 <p class="text-slate-600">"Personel bulunamadı."</p>
-                <BackLink />
             }
             .into_any(),
         },
     }
 }
 
-/// Listeye dönüş bağlantısı (bulunamayan ya da yüklenemeyen kartın altında).
-#[component]
-fn BackLink() -> impl IntoView {
-    view! {
-        <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-            "← Personel"
-        </A>
-    }
-}
-
-/// Sayfa başlığı; sağında listeye dönüş ve (verildiyse) sayfanın işlemleri.
+/// Sayfa başlığı; üstünde listeye dönüş, sağında (verildiyse) sayfanın işlemleri.
 #[component]
 fn PageTitle(
     title: String,
@@ -1244,13 +1235,13 @@ fn PageTitle(
     #[prop(optional, into)] actions: Option<Signal<Vec<PageAction>>>,
 ) -> impl IntoView {
     view! {
+        <BackLink href=LIST label="Personel" />
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {title}
                 {departed.then(|| view! { <Badge text="ayrıldı" /> })}
             </h1>
             <div class="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
-                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Personel"</A>
                 {actions.map(|actions| view! { <PageActions actions /> })}
             </div>
         </div>
@@ -1303,13 +1294,13 @@ fn EmployeeLoader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Personel" />
             <LoadError message />
-            <BackLink />
         }
         .into_any(),
         Some(Ok(None)) => view! {
+            <BackLink href=LIST label="Personel" />
             <p class="text-slate-600">"Personel bulunamadı."</p>
-            <BackLink />
         }
         .into_any(),
         Some(Ok(Some(employee))) => view! { <EmployeeView employee on_reload=reload /> }.into_any(),
@@ -1489,11 +1480,11 @@ fn EmployeeStatementView(id: Uuid) -> impl IntoView {
                 <table class="w-full text-left text-sm">
                     <thead class=THEAD>
                         <tr>
-                            <th class=TH>"Tarih"</th>
-                            <th class=TH>"Açıklama"</th>
-                            <th class=format!("hidden {TH} text-right sm:table-cell")>"Maaş"</th>
-                            <th class=format!("hidden {TH} text-right sm:table-cell")>"Ödenen"</th>
-                            <th class=format!("{TH} text-right")>"Bakiye"</th>
+                            <th scope="col" class=TH>"Tarih"</th>
+                            <th scope="col" class=TH>"Açıklama"</th>
+                            <th scope="col" class=format!("hidden {TH} text-right sm:table-cell")>"Maaş"</th>
+                            <th scope="col" class=format!("hidden {TH} text-right sm:table-cell")>"Ödenen"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Bakiye"</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">

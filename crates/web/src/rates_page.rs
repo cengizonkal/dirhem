@@ -28,7 +28,7 @@ const COLUMNS: [(Currency, RateKind, &str); 4] = [
 ];
 
 /// Düzeltilebilir kur: çerçeveli, üstüne gelince renklenen düğme (yanında kalem).
-const RATE_BUTTON: &str = "inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1 tabular-nums hover:border-sky-600 hover:bg-sky-50 focus-visible:outline-2 focus-visible:outline-sky-600";
+const RATE_BUTTON: &str = "inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1 tabular-nums hover:border-sky-600 hover:bg-sky-50";
 
 /// Açık giriş bölümünün başlangıç değerleri.
 #[derive(Clone)]
@@ -159,10 +159,10 @@ pub fn RatesPage() -> impl IntoView {
                     <table class="block w-full text-left text-sm sm:table">
                         <thead class=format!("hidden {THEAD} sm:table-header-group")>
                             <tr>
-                                <th class=TH>"Tarih"</th>
+                                <th scope="col" class=TH>"Tarih"</th>
                                 {COLUMNS
                                     .iter()
-                                    .map(|(_, _, label)| view! { <th class=format!("{TH} text-right")>{*label}</th> })
+                                    .map(|(_, _, label)| view! { <th scope="col" class=format!("{TH} text-right")>{*label}</th> })
                                     .collect_view()}
                             </tr>
                         </thead>

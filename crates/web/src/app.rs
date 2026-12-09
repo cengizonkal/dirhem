@@ -25,6 +25,7 @@ use crate::month_end_pages::{FormsPage, VatPage};
 use crate::old_program_page::OldProgramPage;
 use crate::opening_item_page::OpeningItemPage;
 use crate::opening_page::OpeningPage;
+use crate::page;
 use crate::parties::{Parties, PartyPage};
 use crate::payments_page::{CollectionsPage, DisbursementsPage, PaymentPage};
 use crate::payroll_page::{EmployeePage, PayrollPage};
@@ -69,19 +70,9 @@ impl Session {
     pub fn refresh_branding(self) {
         spawn_local(async move {
             if let Ok(branding) = api::branding().await {
-                set_title(branding.name.as_deref());
+                // Sekme başlığı firma adını buradan alır (`page::install_title`).
                 self.branding.set(branding);
             }
-        });
-    }
-}
-
-/// Sekmenin başlığı: "Örnek Medikal · Dirhem"; firma adı yoksa "Dirhem".
-fn set_title(name: Option<&str>) {
-    if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-        document.set_title(&match name {
-            Some(name) => format!("{name} · Dirhem"),
-            None => "Dirhem".to_owned(),
         });
     }
 }
@@ -103,6 +94,7 @@ pub fn App() -> impl IntoView {
     provide_context(session);
     provide_context(Toasts::new());
     Unsaved::install();
+    page::install_title(session);
     // Hiç kullanıcı yok: giriş ekranı yerine ilk yöneticinin formu açılır.
     let needs_admin = RwSignal::new(false);
 

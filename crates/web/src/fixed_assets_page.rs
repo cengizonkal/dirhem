@@ -22,7 +22,7 @@ use crate::money_ui::{
     Attachments, CurrencySelect, PartyChoice, PartyPicker, iso, money, parse_iso, today,
 };
 use crate::ui::{
-    AccountantNote, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
+    AccountantNote, BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
     ErrorAlert, Field, FormActions, FormErrors, Guard, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX,
     PageHeader, TextField, Toasts, can, show_save_error,
 };
@@ -225,32 +225,24 @@ pub fn FixedAssetPage() -> impl IntoView {
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <AssetLoader id /> }.into_any(),
             Err(_) => view! {
+                <BackLink href=LIST label="Demirbaşlar" />
                 <p class="text-slate-600">"Demirbaş bulunamadı."</p>
-                <BackLink />
             }
             .into_any(),
         },
     }
 }
 
-/// Listeye dönüş bağlantısı (bulunamayan ya da yüklenemeyen kartın altında).
-#[component]
-fn BackLink() -> impl IntoView {
-    view! {
-        <A href=LIST attr:class=format!("mt-2 inline-block text-sm {LINK}")>"← Demirbaşlar"</A>
-    }
-}
-
-/// Sayfa başlığı ve sağında listeye dönüş.
+/// Sayfa başlığı ve üstünde listeye dönüş.
 #[component]
 fn PageTitle(title: String, #[prop(optional)] disposed: bool) -> impl IntoView {
     view! {
+        <BackLink href=LIST label="Demirbaşlar" />
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {title}
                 {disposed.then(|| view! { <Badge text="elden çıktı" /> })}
             </h1>
-            <A href=LIST attr:class=format!("text-sm {LINK}")>"← Demirbaşlar"</A>
         </div>
     }
 }
@@ -298,8 +290,8 @@ fn AssetLoader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Demirbaşlar" />
             <LoadError message />
-            <BackLink />
         }
         .into_any(),
         Some(Ok(asset)) => view! { <AssetView asset on_changed=replace /> }.into_any(),

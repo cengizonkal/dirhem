@@ -588,11 +588,11 @@ fn Report(report: OldProgramReport) -> impl IntoView {
                 <table class="w-full text-left text-sm">
                     <thead class=THEAD>
                         <tr>
-                            <th class=TH>"Kayıt"</th>
-                            <th class=format!("{TH} text-right")>"Yeni"</th>
-                            <th class=format!("{TH} text-right")>"Tamamlanan"</th>
-                            <th class=format!("{TH} text-right")>"Değişmeyen"</th>
-                            <th class=format!("{TH} text-right")>"Aktarılmayan"</th>
+                            <th scope="col" class=TH>"Kayıt"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Yeni"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Tamamlanan"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Değişmeyen"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Aktarılmayan"</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">

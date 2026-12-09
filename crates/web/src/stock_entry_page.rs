@@ -24,7 +24,7 @@ use crate::buying_ui::{
 };
 use crate::sales_invoice::ProductPicker;
 use crate::ui::{
-    AccountantNote, ClientErrors, Confirm, ErrorAlert, Field, FormErrors, INPUT, LEAD,
+    AccountantNote, BackLink, ClientErrors, Confirm, ErrorAlert, Field, FormErrors, INPUT, LEAD,
     PRIMARY_BUTTON, SECONDARY_BUTTON, Toasts,
 };
 
@@ -248,9 +248,9 @@ pub fn StockEntryPage() -> impl IntoView {
     });
 
     view! {
+        <BackLink href="/stok" label="Stok durumu" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Stok girişi"</h1>
-            <A href="/stok" attr:class="text-sm text-sky-800 hover:underline">"← Stok durumu"</A>
         </div>
         <p class=LEAD>
             "Stoğa mal, nereden geldiğine göre üç yoldan girer. Stok elle değiştirilmez: her giriş \

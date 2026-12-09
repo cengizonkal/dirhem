@@ -29,7 +29,7 @@ use crate::money_ui::{
     SMALL_BUTTON, amount, fix_summary, iso, money, no_error, parse_iso, today,
 };
 use crate::ui::{
-    AccountantNote, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
+    AccountantNote, BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
     ErrorAlert, Field, FormErrors, INPUT, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
     PageHeader, Panel, SECONDARY_BUTTON, THEAD, Toasts, Tone, can,
 };
@@ -153,8 +153,6 @@ fn amount_field(value: Decimal) -> String {
 /// Metin bağlantısı.
 /// Telefonda ödeme planı kutusunun üstündeki küçük ad (geniş ekranda sütun başlığı var).
 const PHONE_LABEL: &str = "mb-1 block text-xs text-slate-500 sm:hidden";
-
-const LINK: &str = "text-sky-800 hover:underline";
 
 /// Ödeme planının sütunları (çok geniş ekranda): #, vade, anapara, faiz, masraf, toplam, durum.
 /// Daha dar ekranda satır iki satırlı karta döner (`PlanList`).
@@ -387,9 +385,9 @@ fn NewLoan() -> impl IntoView {
     });
     let cancel = Callback::new(move |()| back("/krediler", Default::default()));
     view! {
+        <BackLink href="/krediler" label="Krediler" />
         <div class="flex items-center justify-between">
             <h1 class="text-xl font-semibold">"Yeni kredi"</h1>
-            <A href="/krediler" attr:class="text-sm text-sky-800 hover:underline">"← Krediler"</A>
         </div>
         <p class="mt-1 text-sm text-slate-600">
             "Önce kredinin kartını, sonra bankanın ödeme planını girin; kullandırım plan girildikten sonra kaydedilir."
@@ -410,16 +408,14 @@ fn LoanLoader(id: Uuid) -> impl IntoView {
     };
     load();
     let reload = Callback::new(move |()| load());
-    move || {
-        match state.get() {
+    move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href="/krediler" label="Krediler" />
             <LoadError message />
-            <A href="/krediler" attr:class=format!("mt-2 inline-block text-sm {LINK}")>"← Krediler"</A>
         }
         .into_any(),
         Some(Ok(loan)) => view! { <LoanView loan on_reload=reload /> }.into_any(),
-    }
     }
 }
 
@@ -534,9 +530,9 @@ fn LoanView(loan: Loan, on_reload: Callback<()>) -> impl IntoView {
     ));
 
     view! {
+        <BackLink href="/krediler" label="Krediler" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
-                <A href="/krediler" attr:class=format!("text-sm {LINK}")>"← Krediler"</A>
                 <h1 class="break-words text-xl font-semibold">{input.name.clone()}{status_badge(status)}</h1>
             </div>
             <div class="flex flex-wrap items-center justify-end gap-2">
@@ -1483,12 +1479,12 @@ fn PlanEditor(loan: Loan, on_saved: Callback<Loan>, on_close: Callback<()>) -> i
                     <table class="block w-full text-left text-sm sm:table">
                         <thead class=format!("hidden {THEAD} sm:table-header-group")>
                             <tr>
-                                <th class="px-2 py-2">"#"</th>
-                                <th class="px-2 py-2">"Vade"</th>
-                                <th class="px-2 py-2 text-right">"Anapara"</th>
-                                <th class="px-2 py-2 text-right">"Faiz"</th>
-                                <th class="px-2 py-2 text-right">"Masraf"</th>
-                                <th class="px-2 py-2"><span class="sr-only">"İşlem"</span></th>
+                                <th scope="col" class="px-2 py-2">"#"</th>
+                                <th scope="col" class="px-2 py-2">"Vade"</th>
+                                <th scope="col" class="px-2 py-2 text-right">"Anapara"</th>
+                                <th scope="col" class="px-2 py-2 text-right">"Faiz"</th>
+                                <th scope="col" class="px-2 py-2 text-right">"Masraf"</th>
+                                <th scope="col" class="px-2 py-2"><span class="sr-only">"İşlem"</span></th>
                             </tr>
                         </thead>
                         <tbody class="block divide-y divide-slate-100 sm:table-row-group sm:divide-y-0">

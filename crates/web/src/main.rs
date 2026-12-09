@@ -33,6 +33,7 @@ mod month_end_pages;
 mod old_program_page;
 mod opening_item_page;
 mod opening_page;
+mod page;
 mod parties;
 mod payments_page;
 mod payroll_page;

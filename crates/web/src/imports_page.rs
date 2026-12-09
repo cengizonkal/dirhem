@@ -25,8 +25,8 @@ use crate::buying_ui::{
 use crate::history::CardHistory;
 use crate::money_ui::AccountSelect;
 use crate::ui::{
-    Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert, Field,
-    FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
+    BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert,
+    Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
     PageHeader, Panel, SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone, sized_input,
 };
 
@@ -227,10 +227,8 @@ fn Loader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href="/ithalat" label="Dosyalar" />
             <LoadError message />
-            <A href="/ithalat" attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Dosyalar"
-            </A>
         }
         .into_any(),
         Some(Ok(file)) => view! { <FileView file on_changed=replace /> }.into_any(),
@@ -249,9 +247,9 @@ fn NewFile() -> impl IntoView {
         navigate(&format!("/ithalat/{}", file.id), Default::default());
     });
     view! {
+        <BackLink href="/ithalat" label="Dosyalar" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Yeni ithalat dosyası"</h1>
-            <A href="/ithalat" attr:class="text-sm text-sky-800 hover:underline">"← Dosyalar"</A>
         </div>
         <p class=LEAD>
             "Sevkiyat için dosya açın. Faturalar, ön ödemeler ve masraflar sonra dosyanın sayfasından eklenir."
@@ -482,12 +480,12 @@ fn FileView(file: ImportFile, on_changed: Callback<ImportFile>) -> impl IntoView
     });
 
     view! {
+        <BackLink href="/ithalat" label="Dosyalar" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {format!("İthalat {} · {}", file.file_no, file.supplier_name)}
                 {status_badge(status)}
             </h1>
-            <A href="/ithalat" attr:class="text-sm text-sky-800 hover:underline">"← Dosyalar"</A>
         </div>
         <p class=LEAD>{lead}</p>
         <section class="mt-4 grid gap-3 rounded-xl bg-white p-4 text-sm shadow-sm sm:grid-cols-4">
@@ -702,12 +700,12 @@ fn FileView(file: ImportFile, on_changed: Callback<ImportFile>) -> impl IntoView
                         <table class="w-full text-left text-sm">
                             <thead class=THEAD>
                                 <tr>
-                                    <th class=TH>"Ürün"</th>
-                                    <th class=format!("{TH} text-right")>"Miktar"</th>
-                                    <th class=format!("{TH} text-right")>"Elde"</th>
-                                    <th class=format!("{TH} text-right")>"Birim maliyet"</th>
-                                    <th class=format!("{TH} hidden text-right md:table-cell")>"TL"</th>
-                                    <th class=format!("{TH} hidden text-right md:table-cell")>"EUR"</th>
+                                    <th scope="col" class=TH>"Ürün"</th>
+                                    <th scope="col" class=format!("{TH} text-right")>"Miktar"</th>
+                                    <th scope="col" class=format!("{TH} text-right")>"Elde"</th>
+                                    <th scope="col" class=format!("{TH} text-right")>"Birim maliyet"</th>
+                                    <th scope="col" class=format!("{TH} hidden text-right md:table-cell")>"TL"</th>
+                                    <th scope="col" class=format!("{TH} hidden text-right md:table-cell")>"EUR"</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">

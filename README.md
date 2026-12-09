@@ -54,6 +54,7 @@ Yedek, geri yükleme testi, kök sertifika, baskı denemesi ve diğer ayrıntıl
 - [PLAN.md](PLAN.md): genel plan
 - [docs/fazlar](docs/fazlar/README.md): fazlar ve iş listeleri
 - [docs/veritabani-tasarimi.md](docs/veritabani-tasarimi.md): veritabanı
+- [docs/arayuz-standardi.md](docs/arayuz-standardi.md): arayüz kuralları (WCAG 2.2 AA, GOV.UK ve MoJ tasarım sistemleri)
 - [docs/aktarim-dosyasi.md](docs/aktarim-dosyasi.md): tek Excel ile geçiş
 
 ## Dizinler

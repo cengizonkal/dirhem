@@ -27,11 +27,11 @@ use crate::money_ui::{
     fix_summary, iso, money, month_start, no_error, parse_iso, today,
 };
 use crate::ui::{
-    ACTION_BAR, AccountantNote, ActionIcon, Badge, CARD_LINK, CARD_LIST, Checkbox, ClientErrors,
-    EmptyState, ErrorAlert, Field, FilterField, FormActions, FormErrors, INPUT, IconButton, LEAD,
-    LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, PageHeader, Panel,
-    SECONDARY_BUTTON, TextField, Toasts, Unsaved, UnsavedGuard, can, show_save_error, sized_input,
-    status_badge,
+    ACTION_BAR, AccountantNote, ActionIcon, BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox,
+    ClientErrors, EmptyState, ErrorAlert, Field, FilterField, FormActions, FormErrors, INPUT,
+    IconButton, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions,
+    PageHeader, Panel, SECONDARY_BUTTON, TextField, Toasts, Unsaved, UnsavedGuard, can,
+    show_save_error, sized_input, status_badge,
 };
 
 /// Listenin adresi; fişin sayfasından dönüş buraya.
@@ -469,21 +469,11 @@ pub fn ExpensePage() -> impl IntoView {
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <ExpenseLoader id /> }.into_any(),
             Err(_) => view! {
+                <BackLink href=LIST label="Giderler" />
                 <p class="text-slate-600">"Masraf fişi bulunamadı."</p>
-                <BackLink />
             }
             .into_any(),
         },
-    }
-}
-
-/// Listeye dönüş bağlantısı (bulunamayan ya da yüklenemeyen fişin altında).
-#[component]
-fn BackLink() -> impl IntoView {
-    view! {
-        <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-            "← Giderler"
-        </A>
     }
 }
 
@@ -497,8 +487,8 @@ fn ExpenseLoader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Giderler" />
             <LoadError message />
-            <BackLink />
         }
         .into_any(),
         Some(Ok(expense)) => view! { <ExpenseView expense on_changed=replace /> }.into_any(),
@@ -516,18 +506,16 @@ fn CorrectionLoader(id: Uuid) -> impl IntoView {
         match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Giderler" />
             <LoadError message />
-            <BackLink />
         }
         .into_any(),
         Some(Ok(expense)) if correctable(&expense) => {
             view! { <ExpenseEditor replaces=expense /> }.into_any()
         }
         Some(Ok(expense)) => view! {
+            <BackLink href=format!("/giderler/{}", expense.id) label="Masraf fişi" />
             <p class="text-slate-600">"Bu masraf fişi düzeltilemez: kesinleşmiş değil ya da geçiş öncesinden."</p>
-            <A href=format!("/giderler/{}", expense.id) attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Masraf fişi"
-            </A>
         }
         .into_any(),
     }
@@ -619,10 +607,10 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     });
 
     view! {
+        <BackLink href=LIST label="Giderler" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Masraf fişi" {status_badge(status)}</h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A>
                 <PageActions actions />
             </div>
         </div>
@@ -1081,6 +1069,12 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
 
     view! {
         <UnsavedGuard>
+            // Prim fişi "Personel" sayfasından açılır; oraya döner.
+            {if premium {
+                view! { <BackLink href="/personel" label="Personel" /> }
+            } else {
+                view! { <BackLink href=LIST label="Giderler" /> }
+            }}
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h1 class="text-xl font-semibold">
                     {if correcting {
@@ -1091,15 +1085,6 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                         "Yeni masraf fişi"
                     }}
                 </h1>
-                {if premium {
-                    view! {
-                        <A href="/personel" attr:class="text-sm text-sky-800 hover:underline">"← Personel"</A>
-                    }
-                        .into_any()
-                } else {
-                    view! { <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Giderler"</A> }
-                        .into_any()
-                }}
             </div>
             <p class=LEAD>
                 {if correcting {

@@ -16,9 +16,9 @@ use uuid::Uuid;
 use crate::api;
 use crate::app::Session;
 use crate::ui::{
-    Badge, CARD_LINK, CARD_LIST, Checkbox, EmptyState, ErrorAlert, Field, FormActions, FormErrors,
-    INPUT, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, TextField,
-    Toasts, Tone, show_save_error,
+    BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox, EmptyState, ErrorAlert, Field, FormActions,
+    FormErrors, INPUT, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader,
+    SECONDARY_BUTTON, TextField, Toasts, Tone, show_save_error,
 };
 
 /// Kullanıcı listesinin adresi.
@@ -138,9 +138,7 @@ pub fn UserPage() -> impl IntoView {
     let roles = LocalResource::new(api::roles);
     let back = || {
         view! {
-            <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Kullanıcılar"
-            </A>
+            <BackLink href=LIST label="Kullanıcılar" />
         }
     };
     move || {
@@ -150,8 +148,8 @@ pub fn UserPage() -> impl IntoView {
         let (users, roles) = match (users.get(), roles.get()) {
             (Some(Err(error)), _) | (_, Some(Err(error))) => {
                 return view! {
-                    <LoadError message=format!("Kullanıcı yüklenemedi: {}", error.message()) />
                     {back()}
+                    <LoadError message=format!("Kullanıcı yüklenemedi: {}", error.message()) />
                 }
                 .into_any();
             }
@@ -168,8 +166,8 @@ pub fn UserPage() -> impl IntoView {
         match found {
             Some(user) => view! { <UserEditor user=Some(user) roles /> }.into_any(),
             None => view! {
-                <p class="text-slate-600">"Kullanıcı bulunamadı."</p>
                 {back()}
+                <p class="text-slate-600">"Kullanıcı bulunamadı."</p>
             }
             .into_any(),
         }
@@ -201,9 +199,9 @@ fn UserEditor(user: Option<UserSummary>, roles: Vec<Role>) -> impl IntoView {
         Some(user) => format!("Kullanıcıyı düzenle: {}", user.display_name),
     };
     view! {
+        <BackLink href=LIST label="Kullanıcılar" />
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
-            <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Kullanıcılar"</A>
         </div>
         <EveryoneCan />
         <section class="mt-4 max-w-3xl rounded-xl bg-white shadow-sm">

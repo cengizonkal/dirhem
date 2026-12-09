@@ -31,8 +31,8 @@ use crate::api_money;
 use crate::money_ui::{PartyChoice, PartyPicker};
 use crate::sales_invoice::{ProductPicker, iso, today};
 use crate::ui::{
-    EmptyState, FilterField, LoadError, NOTE_BOX, PageHeader, SECONDARY_BUTTON, TABLE_BOX, TD, TH,
-    THEAD, sized_input,
+    BackLink, EmptyState, FilterField, LoadError, NOTE_BOX, PageHeader, SECONDARY_BUTTON,
+    TABLE_BOX, TD, TH, THEAD, sized_input,
 };
 
 const LINK: &str = "font-medium text-sky-800 hover:underline";
@@ -137,15 +137,15 @@ pub fn ReportPage() -> impl IntoView {
         Some(match reports.get() {
             None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
             Some(Err(error)) => view! {
+                <BackLink href="/raporlar" label="Raporlar" />
                 <LoadError message=format!("Rapor yüklenemedi: {}", error.message()) />
-                <A href="/raporlar" attr:class=format!("mt-2 inline-block text-sm {LINK}")>"← Raporlar"</A>
             }
             .into_any(),
             Some(Ok(list)) => match list.into_iter().find(|r| r.key == key) {
                 Some(info) => view! { <ReportScreen info /> }.into_any(),
                 None => view! {
+                    <BackLink href="/raporlar" label="Raporlar" />
                     <p class="text-slate-600">"Bu rapor yok ya da açma izniniz yok."</p>
-                    <A href="/raporlar" attr:class=LINK>"← Raporlar"</A>
                 }
                 .into_any(),
             },
@@ -295,9 +295,9 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
 
     view! {
         <style>{PRINT_CSS}</style>
+        <BackLink href="/raporlar" label="Raporlar" />
         <div class="flex flex-wrap items-baseline justify-between gap-3 print:hidden">
             <h1 class="text-xl font-semibold">{info.title.clone()}</h1>
-            <A href="/raporlar" attr:class=format!("text-sm {LINK}")>"← Raporlar"</A>
         </div>
         <p class="mt-1 max-w-3xl text-sm text-slate-600 print:hidden">{info.description.clone()}</p>
 
@@ -629,7 +629,7 @@ pub fn ReportView(table: ReportTable, #[prop(optional)] phone_cards: bool) -> im
                             .enumerate()
                             .map(|(i, c)| {
                                 let base = if i == 0 { th_first.clone() } else { th.clone() };
-                                view! { <th class=format!("{base} {}", head_align(c.kind))>{c.label.clone()}</th> }
+                                view! { <th scope="col" class=format!("{base} {}", head_align(c.kind))>{c.label.clone()}</th> }
                             })
                             .collect_view()}
                     </tr>

@@ -168,7 +168,7 @@ pub fn GlobalSearch() -> impl IntoView {
                     set_timeout(move || open.set(false), std::time::Duration::from_millis(150))
                 }
                 on:keydown=on_key
-                class="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm outline-none focus:border-sky-600 focus:bg-white focus:ring-2 focus:ring-sky-200"
+                class="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm outline-none focus:border-sky-600 focus:bg-white focus:ring-2 focus:ring-sky-600"
             />
             <Show when=move || open.get() && query.with(|q| q.trim().chars().count() >= 2)>
                 <ul

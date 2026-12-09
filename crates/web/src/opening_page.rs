@@ -2352,12 +2352,12 @@ pub(crate) fn StockBox(status: Status, refresh: Callback<()>, proposal: Proposal
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=TH>"Ürün"</th>
-                                <th class=TH>"SKT"</th>
-                                <th class=format!("{TH} text-right")>"Adet"</th>
-                                <th class=format!("{TH} text-right")>"Tipik fiyat (EUR)"</th>
-                                <th class=format!("{TH} text-right")>"Birim maliyet (EUR)"</th>
-                                <th class=TH><span class="sr-only">"İşlem"</span></th>
+                                <th scope="col" class=TH>"Ürün"</th>
+                                <th scope="col" class=TH>"SKT"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Adet"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Tipik fiyat (EUR)"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Birim maliyet (EUR)"</th>
+                                <th scope="col" class=TH><span class="sr-only">"İşlem"</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -2498,11 +2498,11 @@ pub(crate) fn StockBox(status: Status, refresh: Callback<()>, proposal: Proposal
                                 <table class="w-full text-left text-sm">
                                     <thead class=THEAD>
                                         <tr>
-                                            <th class=TH>"Ürün"</th>
-                                            <th class=format!("{TH} text-right")>"Adet"</th>
-                                            <th class=format!("{TH} text-right")>"Tipik fiyat"</th>
-                                            <th class=format!("{TH} text-right")>"Bedel (EUR)"</th>
-                                            <th class=format!("{TH} text-right")>"Birim maliyet (EUR)"</th>
+                                            <th scope="col" class=TH>"Ürün"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Adet"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Tipik fiyat"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Bedel (EUR)"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Birim maliyet (EUR)"</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">

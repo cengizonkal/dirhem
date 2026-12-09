@@ -30,9 +30,10 @@ use crate::history::CardHistory;
 use crate::money_ui::{CurrencySelect, ReasonPanel};
 use crate::sales_invoice::ProductPicker;
 use crate::ui::{
-    ACTION_BAR, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert, Field,
-    FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction,
-    PageActions, PageHeader, SECONDARY_BUTTON, Toasts, Unsaved, UnsavedGuard, can, sized_input,
+    ACTION_BAR, BackLink, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
+    ErrorAlert, Field, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
+    PageAction, PageActions, PageHeader, SECONDARY_BUTTON, Toasts, Unsaved, UnsavedGuard, can,
+    sized_input,
 };
 
 /// Listenin adresi.
@@ -494,9 +495,9 @@ fn ProductionForm() -> impl IntoView {
     };
     view! {
         <UnsavedGuard>
+        <BackLink href=LIST label="Üretim" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Yeni üretim"</h1>
-            <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Üretim"</A>
         </div>
         <p class=LEAD>
             "Üretilen mal yeni bir parti olarak stoğa girer. Reçete tutulmaz: kullanılan malzemeyi her üretimde siz seçersiniz."
@@ -657,10 +658,8 @@ fn EntryLoader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Üretim" />
             <LoadError message />
-            <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Üretim"
-            </A>
         }
         .into_any(),
         Some(Ok(entry)) => view! { <EntryView entry on_changed=replace /> }.into_any(),
@@ -752,13 +751,13 @@ fn EntryView(entry: ProductionEntry, on_changed: Callback<ProductionEntry>) -> i
         list
     });
     view! {
+        <BackLink href=LIST label="Üretim" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {entry.product.clone()}
                 {document_badge(entry.status)}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href=LIST attr:class="text-sm text-sky-800 hover:underline">"← Üretim"</A>
                 <PageActions actions />
             </div>
         </div>

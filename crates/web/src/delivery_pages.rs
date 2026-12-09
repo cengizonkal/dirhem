@@ -21,8 +21,8 @@ use crate::api::{ApiError, get, post};
 use crate::money_ui::{ReasonPanel, money};
 use crate::share::{SharePdf, file_safe};
 use crate::ui::{
-    ConfirmButton, EmptyState, ErrorAlert, INPUT, LEAD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
+    BackLink, ConfirmButton, EmptyState, ErrorAlert, INPUT, LEAD, LoadError, NOTE_BOX,
+    PRIMARY_BUTTON, PageAction, PageActions, SECONDARY_BUTTON, Toasts, can,
 };
 
 // ---------------------------------------------------------------------------
@@ -261,16 +261,14 @@ fn PickingLoader(id: Uuid) -> impl IntoView {
     spawn_local(async move {
         state.set(Some(picking(id).await.map_err(|e| e.message())));
     });
-    move || {
-        match state.get() {
+    move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=format!("/satis/{id}") label="Fatura" />
             <LoadError message />
-            <A href=format!("/satis/{id}") attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">"← Fatura"</A>
         }
         .into_any(),
         Some(Ok(list)) => view! { <PickingView list /> }.into_any(),
-    }
     }
 }
 
@@ -320,7 +318,7 @@ fn PickingView(list: PickingList) -> impl IntoView {
         <style>{PRINT_CSS}</style>
         <div class="max-w-3xl print:max-w-none">
             <div class="flex flex-wrap items-center justify-between gap-3 print:hidden">
-                <A href=format!("/satis/{id}") attr:class="text-sm text-sky-800 hover:underline">"← Fatura"</A>
+                <BackLink href=format!("/satis/{id}") label="Fatura" />
                 <PageActions actions />
             </div>
             <div class="mt-2 print:hidden"><ErrorAlert message=problem /></div>

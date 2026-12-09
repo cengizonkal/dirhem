@@ -34,7 +34,7 @@ use crate::money_ui::{
     today,
 };
 use crate::ui::{
-    ACTION_BAR, AccountantNote, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton,
+    ACTION_BAR, AccountantNote, BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton,
     EmptyState, ErrorAlert, Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError,
     NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, THEAD, Toasts, Unsaved,
     UnsavedGuard, can, error_row, message_row, sized_input, status_badge,
@@ -54,11 +54,11 @@ fn noun(direction: PaymentDirection) -> &'static str {
     }
 }
 
-/// Listeye dönüş bağlantısının metni.
+/// Listeye dönüş bağlantısının metni: listenin adı.
 fn back_label(direction: PaymentDirection) -> &'static str {
     match direction {
-        PaymentDirection::In => "← Tahsilatlar",
-        PaymentDirection::Out => "← Ödemeler",
+        PaymentDirection::In => "Tahsilatlar",
+        PaymentDirection::Out => "Ödemeler",
     }
 }
 
@@ -1243,14 +1243,12 @@ fn Editor(
     let other_code = move || other_currency.get().map(|c| c.code()).unwrap_or_default();
     view! {
         <UnsavedGuard>
+        <BackLink href=base(direction) label=back_label(direction) />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {title}
                 {status_badge(DocumentStatus::Draft)}
             </h1>
-            <A href=base(direction) attr:class="text-sm text-sky-800 hover:underline">
-                {back_label(direction)}
-            </A>
         </div>
         <p class=LEAD>{lead}</p>
         <section class="mt-4 space-y-4 rounded-xl bg-white p-4 shadow-sm sm:p-5">
@@ -1417,12 +1415,12 @@ fn Editor(
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=CTH>"Belge"</th>
-                                <th class=format!("hidden {CTH} sm:table-cell")>"Tarih"</th>
-                                <th class=format!("hidden {CTH} sm:table-cell")>"Vade"</th>
-                                <th class=format!("hidden {CTH} text-right sm:table-cell")>"Açık tutar"</th>
-                                <th class=format!("{CTH} text-center")>"Kapat"</th>
-                                <th class=format!("{CTH} text-right")>
+                                <th scope="col" class=CTH>"Belge"</th>
+                                <th scope="col" class=format!("hidden {CTH} sm:table-cell")>"Tarih"</th>
+                                <th scope="col" class=format!("hidden {CTH} sm:table-cell")>"Vade"</th>
+                                <th scope="col" class=format!("hidden {CTH} text-right sm:table-cell")>"Açık tutar"</th>
+                                <th scope="col" class=format!("{CTH} text-center")>"Kapat"</th>
+                                <th scope="col" class=format!("{CTH} text-right")>
                                     {move || match column_currency() {
                                         Some(code) => format!("Kapatılan ({code})"),
                                         None => "Kapatılan".to_owned(),
@@ -2027,15 +2025,13 @@ fn PaymentView(payment: Payment, on_changed: Callback<Payment>) -> impl IntoView
     };
 
     view! {
+        <BackLink href=base(direction) label=back_label(direction) />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {heading}
                 {status_badge(payment.status)}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href=base(direction) attr:class="text-sm text-sky-800 hover:underline">
-                    {back_label(direction)}
-                </A>
                 <Show when=move || posted && !cheque_gone && can_cancel.get()>
                     <button
                         type="button"

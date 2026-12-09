@@ -1,4 +1,5 @@
-//! Giriş sonrası çerçeve: solda menü, üstte arama ve "Yardım", ortada sayfa.
+//! Giriş sonrası çerçeve: solda menü, üstte arama ve "Yardım", ortada sayfa. İlk bağlantı
+//! "Ana içeriğe geç"tir (`page::SkipLink`).
 //!
 //! Dar ekranda (telefon) üst çubukta menü düğmesi, arama ve "Yardım" kalır; kullanıcının adı ve
 //! "Çıkış" açılan menünün altına iner. Böylece arama kutusu kullanılabilir genişlikte kalır.
@@ -15,6 +16,7 @@ use leptos_router::components::{A, Outlet};
 use crate::api;
 use crate::app::Session;
 use crate::help::{HelpButton, HelpPanel};
+use crate::page::{self, SkipLink};
 use crate::search::GlobalSearch;
 use crate::ui::UnsavedBar;
 
@@ -441,9 +443,11 @@ pub fn Shell() -> impl IntoView {
     };
 
     let server = LocalResource::new(api::health);
+    page::focus_main_on_navigation();
 
     view! {
         <div class="flex flex-1">
+            <SkipLink />
             <Show when=move || menu_open.get()>
                 <button
                     type="button"
@@ -543,7 +547,13 @@ pub fn Shell() -> impl IntoView {
                     </div>
                 </header>
 
-                <main class="flex-1 p-4 sm:p-6">
+                // Odak buraya "Ana içeriğe geç" ile ve sayfa değişince gelir (`page.rs`); çerçeve
+                // çizilmez.
+                <main
+                    id=page::MAIN_ID
+                    class="flex-1 p-4 outline-none sm:p-6"
+                    on:blur=move |_| page::release_main()
+                >
                     <Outlet />
                 </main>
                 <UnsavedBar />

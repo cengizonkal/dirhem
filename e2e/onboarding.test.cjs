@@ -63,7 +63,8 @@ const YEAR = new Date().getFullYear();
     await page.waitForURL('**/kurulum?adim=2');
     // Menü firmanın kısa adını gösterir; sekmenin başlığı da.
     await menu.getByText('Örnek Medikal', { exact: true }).waitFor();
-    if (!(await page.title()).startsWith('Örnek Medikal')) throw new Error(`sekme başlığı: ${await page.title()}`);
+    await page.waitForFunction(() => document.title === 'Kurulum – Örnek Medikal · Dirhem')
+      .catch(async () => { throw new Error(`sekme başlığı: ${await page.title()}`); });
   });
 
   await step('logo', async () => {

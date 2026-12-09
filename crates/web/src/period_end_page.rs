@@ -117,14 +117,14 @@ fn RevaluationLines(lines: Vec<RevaluationLine>) -> impl IntoView {
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=TH>"Hesap"</th>
-                        <th class=TH>"Cari"</th>
-                        <th class=TH>"Para birimi"</th>
-                        <th class=format!("{TH} text-right")>"Döviz bakiyesi"</th>
-                        <th class=format!("{TH} text-right")>"Kur"</th>
-                        <th class=format!("{TH} text-right")>"Olması gereken TL"</th>
-                        <th class=format!("{TH} text-right")>"Defterdeki TL"</th>
-                        <th class=format!("{TH} text-right")>"Fark"</th>
+                        <th scope="col" class=TH>"Hesap"</th>
+                        <th scope="col" class=TH>"Cari"</th>
+                        <th scope="col" class=TH>"Para birimi"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Döviz bakiyesi"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Kur"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Olması gereken TL"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Defterdeki TL"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Fark"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -563,12 +563,12 @@ fn CarriedTable(rows: Vec<CarriedBalance>) -> impl IntoView {
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=TH>"Hesap"</th>
-                        <th class=TH>"Cari"</th>
-                        <th class=TH>"Para birimi"</th>
-                        <th class=format!("{TH} text-right")>"Bakiye"</th>
-                        <th class=format!("{TH} text-right")>"TL"</th>
-                        <th class=format!("{TH} text-right")>"EUR"</th>
+                        <th scope="col" class=TH>"Hesap"</th>
+                        <th scope="col" class=TH>"Cari"</th>
+                        <th scope="col" class=TH>"Para birimi"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Bakiye"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"TL"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"EUR"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
@@ -722,9 +722,9 @@ fn YearEndSection(version: RwSignal<u32>) -> impl IntoView {
                                 <table class="w-full text-left text-sm">
                                     <thead class=THEAD>
                                         <tr>
-                                            <th class=TH>"Hesap"</th>
-                                            <th class=format!("{TH} text-right")>"Borç bakiye"</th>
-                                            <th class=format!("{TH} text-right")>"Alacak bakiye"</th>
+                                            <th scope="col" class=TH>"Hesap"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Borç bakiye"</th>
+                                            <th scope="col" class=format!("{TH} text-right")>"Alacak bakiye"</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">

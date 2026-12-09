@@ -23,9 +23,9 @@ use crate::money_ui::{
     parse_iso, source_link, today,
 };
 use crate::ui::{
-    AccountantNote, ActionIcon, EmptyState, ErrorAlert, Field, FilterField, INPUT, IconLink, LEAD,
-    LoadError, NOTE_BOX, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts,
-    can, sized_input, status_badge,
+    AccountantNote, ActionIcon, BackLink, EmptyState, ErrorAlert, Field, FilterField, INPUT,
+    IconLink, LEAD, LoadError, NOTE_BOX, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TABLE_BOX, TD,
+    TH, THEAD, Toasts, can, sized_input, status_badge,
 };
 
 /// Düğmelerin altında açılan form.
@@ -572,6 +572,7 @@ pub fn AccountMovementsPage() -> impl IntoView {
         to.set(String::new());
     };
     view! {
+        <BackLink href="/kasa-banka" label="Kasa ve banka" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {move || match statement.get() {
@@ -580,9 +581,6 @@ pub fn AccountMovementsPage() -> impl IntoView {
                 }}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href="/kasa-banka" attr:class="text-sm font-medium text-sky-800 hover:underline">
-                    "← Kasa ve banka"
-                </A>
                 {move || {
                     id.get()
                         .filter(|_| can_edit.get())
@@ -625,13 +623,13 @@ pub fn AccountMovementsPage() -> impl IntoView {
                         <table class="w-full text-left text-sm">
                             <thead class=THEAD>
                                 <tr>
-                                    <th class=format!("hidden {TH} sm:table-cell")>"Tarih"</th>
-                                    <th class=TH>"Açıklama"</th>
-                                    <th class=format!("hidden {TH} text-right sm:table-cell")>"Giren"</th>
-                                    <th class=format!("hidden {TH} text-right sm:table-cell")>"Çıkan"</th>
-                                    <th class=format!("hidden {TH} text-right sm:table-cell")>"Bakiye"</th>
-                                    <th class=format!("hidden {TH} text-right md:table-cell")>"TL bakiye"</th>
-                                    <th class=format!("{TH} text-right sm:hidden")>"Tutar / bakiye"</th>
+                                    <th scope="col" class=format!("hidden {TH} sm:table-cell")>"Tarih"</th>
+                                    <th scope="col" class=TH>"Açıklama"</th>
+                                    <th scope="col" class=format!("hidden {TH} text-right sm:table-cell")>"Giren"</th>
+                                    <th scope="col" class=format!("hidden {TH} text-right sm:table-cell")>"Çıkan"</th>
+                                    <th scope="col" class=format!("hidden {TH} text-right sm:table-cell")>"Bakiye"</th>
+                                    <th scope="col" class=format!("hidden {TH} text-right md:table-cell")>"TL bakiye"</th>
+                                    <th scope="col" class=format!("{TH} text-right sm:hidden")>"Tutar / bakiye"</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">

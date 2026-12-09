@@ -16,8 +16,8 @@ use crate::api_month;
 use crate::history::CardHistory;
 use crate::money_ui::{CurrencySelect, iso, money, parse_iso};
 use crate::ui::{
-    AccountantNote, ClientErrors, ConfirmButton, ErrorAlert, FormActions, FormErrors, LEAD,
-    LoadError, TextField, Toasts, can, optional_text, show_save_error,
+    AccountantNote, BackLink, ClientErrors, ConfirmButton, ErrorAlert, FormActions, FormErrors,
+    LEAD, LoadError, TextField, Toasts, can, optional_text, show_save_error,
 };
 
 /// Metin bağlantısı.
@@ -41,17 +41,17 @@ pub fn OpeningItemPage() -> impl IntoView {
             }
         }
     });
-    move || {
-        match item.get() {
+    move || match item.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(error)) => view! {
+            <BackLink href="/cariler" label="Cariler" />
             <LoadError message=error.message() />
-            <A href="/cariler" attr:class=format!("mt-2 inline-block text-sm {LINK}")>"← Cariler"</A>
         }
         .into_any(),
-        Some(Ok(None)) => view! { <p class="text-slate-600">"Açılış kalemi bulunamadı."</p> }.into_any(),
+        Some(Ok(None)) => {
+            view! { <p class="text-slate-600">"Açılış kalemi bulunamadı."</p> }.into_any()
+        }
         Some(Ok(Some(item))) => view! { <ItemView item /> }.into_any(),
-    }
     }
 }
 
@@ -191,11 +191,9 @@ fn ItemView(item: OpeningItemDetail) -> impl IntoView {
     let payments = item.payments.clone();
     let item_currency = item.currency;
     view! {
+        <BackLink href=party_href.clone() label=item.party_name.clone() />
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
-            <A href=party_href.clone() attr:class=format!("text-sm {LINK}")>
-                {format!("← {}", item.party_name)}
-            </A>
         </div>
         <p class=LEAD>{lead}</p>
 

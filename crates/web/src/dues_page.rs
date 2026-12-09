@@ -310,9 +310,9 @@ fn BalanceList() -> impl IntoView {
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=TH>"Cari"</th>
-                                <th class=format!("{TH} text-right")>"Bakiye"</th>
-                                <th class=format!("{TH} text-right")>"EUR karşılığı"</th>
+                                <th scope="col" class=TH>"Cari"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Bakiye"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"EUR karşılığı"</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">

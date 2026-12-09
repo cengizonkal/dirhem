@@ -176,9 +176,9 @@ pub fn VatPage() -> impl IntoView {
                             <table class="w-full text-left text-sm">
                                 <thead class=THEAD>
                                     <tr>
-                                        <th class=TH>"Hesaplanan"</th>
-                                        <th class=format!("{TH} text-right")>"Matrah"</th>
-                                        <th class=format!("{TH} text-right")>"KDV"</th>
+                                        <th scope="col" class=TH>"Hesaplanan"</th>
+                                        <th scope="col" class=format!("{TH} text-right")>"Matrah"</th>
+                                        <th scope="col" class=format!("{TH} text-right")>"KDV"</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-100">
@@ -211,8 +211,8 @@ pub fn VatPage() -> impl IntoView {
                             <table class="w-full text-left text-sm">
                                 <thead class=THEAD>
                                     <tr>
-                                        <th class=TH>"İndirilecek"</th>
-                                        <th class=format!("{TH} text-right")>"KDV"</th>
+                                        <th scope="col" class=TH>"İndirilecek"</th>
+                                        <th scope="col" class=format!("{TH} text-right")>"KDV"</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-slate-100">

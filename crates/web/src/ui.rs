@@ -4,6 +4,9 @@
 //! Kayıtlar kendi sayfasında açılır (`/x/yeni`, `/x/{id}`), küçük formlar sayfanın içinde,
 //! ilgili düğmenin yanında açılır (`Panel`). Pencere (modal) yalnızca evet/hayır onayı içindir
 //! (`Confirm`, `ConfirmButton`).
+//!
+//! Kurallar `docs/arayuz-standardi.md` belgesindedir (WCAG 2.2 AA, GOV.UK ve MoJ tasarım
+//! sistemleri); her kuralın buradaki karşılığı ve bilerek ayrılınan yerler orada yazar.
 
 use std::time::Duration;
 
@@ -22,8 +25,9 @@ use wasm_bindgen::closure::Closure;
 use crate::api::ApiError;
 use crate::app::Session;
 
-/// Metin kutularının ortak görünümü.
-pub const INPUT: &str = "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-200 aria-[invalid=true]:border-red-500 disabled:bg-slate-50 disabled:text-slate-400 sm:text-sm";
+/// Metin kutularının ortak görünümü. Odakta çerçeve kalınlaşır ve koyulaşır (kenar + halka, 3 px):
+/// öteki öğelerin odak çerçevesiyle (`input.css`, `:focus-visible`) aynı renk ve kalınlık.
+pub const INPUT: &str = "block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600 aria-[invalid=true]:border-red-500 disabled:bg-slate-50 disabled:text-slate-400 sm:text-sm";
 
 /// Sabit genişlikli alan (`sized_input("w-40")`): `INPUT`'taki `w-full`, derlenen CSS'te `w-40`
 /// gibi sınıflardan sonra geldiği için onları ezer; burada çıkarılır.
@@ -73,11 +77,14 @@ impl Toasts {
         }
     }
 
-    /// Bildirimi gösterir; birkaç saniye sonra kendiliğinden kaybolur.
+    /// Bildirimi gösterir; birkaç saniye sonra kendiliğinden kaybolur. Uzun metin daha uzun
+    /// durur (`toast_duration`). Bildirim yalnız biten işi söyler; hata bildirimle verilmez.
     pub fn show(self, text: impl Into<String>) {
         let id = self.counter.get_value().wrapping_add(1);
         self.counter.set_value(id);
-        self.current.set(Some((id, text.into())));
+        let text = text.into();
+        let duration = toast_duration(&text);
+        self.current.set(Some((id, text)));
         set_timeout(
             move || {
                 // Arada yeni bildirim geldiyse onu silme.
@@ -85,9 +92,17 @@ impl Toasts {
                     self.current.set(None);
                 }
             },
-            Duration::from_secs(4),
+            duration,
         );
     }
+}
+
+/// Bildirimin ekranda kalma süresi: en az 4 sn; 40 harften sonraki her harf 70 ms ekler, en çok
+/// 9 sn. Ölçü okuma hızıdır: uzun cümle 4 saniyede okunmaz.
+fn toast_duration(text: &str) -> Duration {
+    let extra = text.chars().count().saturating_sub(40);
+    let millis = 4000 + 70 * u64::try_from(extra).unwrap_or(u64::MAX).min(100);
+    Duration::from_millis(millis.min(9000))
 }
 
 /// Bildirimin ekrandaki yeri: altta ortada.
@@ -158,7 +173,7 @@ pub fn Panel(
             role="region"
             aria-label=move || title.get()
             tabindex="-1"
-            class="my-4 scroll-mb-24 scroll-mt-20 rounded-xl border border-sky-200 bg-white text-left shadow-sm outline-none"
+            class="my-4 scroll-mb-24 scroll-mt-2 rounded-xl border border-sky-200 bg-white text-left shadow-sm outline-none"
             on:keydown=move |event| {
                 if event.key() == "Escape" {
                     event.stop_propagation();
@@ -326,7 +341,9 @@ pub fn ConfirmButton(
     }
 }
 
-/// Etiketli form alanı; hata varsa altında gösterir.
+/// Etiketli form alanı. Altında önce hata (varsa), sonra ipucu yazar: hata çıkınca ipucu
+/// kaybolmaz. Hata metni ekran okuyucuya "Hata: " ile başlar; kırmızı renk tek işaret değildir.
+/// Hata ve ipucu etiketin içindedir: ekran okuyucu alanın adıyla birlikte okur.
 #[component]
 pub fn Field(
     label: &'static str,
@@ -339,15 +356,19 @@ pub fn Field(
         <label class=format!("block space-y-1 {class}")>
             <span class="text-sm font-medium text-slate-700">{label}</span>
             {children()}
-            {move || match error.get() {
-                Some(message) => {
-                    view! { <span class="block text-sm text-red-700">{message}</span> }.into_any()
-                }
-                None => {
-                    hint.map(|hint| view! { <span class="block text-xs text-slate-500">{hint}</span> })
-                        .into_any()
-                }
+            {move || {
+                error
+                    .get()
+                    .map(|message| {
+                        view! {
+                            <span class="block text-sm font-medium text-red-700">
+                                <span class="sr-only">"Hata: "</span>
+                                {message}
+                            </span>
+                        }
+                    })
             }}
+            {hint.map(|hint| view! { <span class="block text-xs text-slate-500">{hint}</span> })}
         </label>
     }
 }
@@ -573,7 +594,7 @@ pub fn Checkbox(
     #[prop(optional, into)] disabled: Signal<bool>,
 ) -> impl IntoView {
     view! {
-        <label class="flex items-center gap-2 text-sm">
+        <label class="flex min-h-6 items-center gap-2 text-sm">
             <input
                 type="checkbox"
                 class="h-4 w-4 rounded border-slate-300"
@@ -639,7 +660,13 @@ pub fn ErrorAlert(message: RwSignal<Option<String>>) -> impl IntoView {
     });
     view! {
         <Show when=move || message.with(Option::is_some)>
-            <p node_ref=node role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            // İşaret (`data-form-error`): sekme başlığı "Hata: " ile başlar (`page.rs`).
+            <p
+                node_ref=node
+                role="alert"
+                data-form-error=""
+                class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800"
+            >
                 {move || message.get()}
             </p>
         </Show>
@@ -688,6 +715,19 @@ pub fn FormActions(busy: RwSignal<bool>, on_cancel: Callback<()>) -> impl IntoVi
                 {move || if busy.get() { "Kaydediliyor…" } else { "Kaydet" }}
             </button>
         </div>
+    }
+}
+
+/// Geri bağlantısı: üst sayfaya döner ("← Cariler"). Her sayfada aynı yerdedir: başlığın
+/// üstünde, solda. `label` üst sayfanın adıdır; ok işaretini bileşen koyar.
+#[component]
+pub fn BackLink(#[prop(into)] href: String, #[prop(into)] label: String) -> impl IntoView {
+    view! {
+        <p class="mb-1 text-sm print:hidden">
+            <A href attr:class="inline-flex min-h-6 items-center text-sky-800 hover:underline">
+                {format!("← {label}")}
+            </A>
+        </p>
     }
 }
 
@@ -1231,7 +1271,7 @@ impl ActionIcon {
 }
 
 /// Yalnızca ikonlu işlem bağlantısı: 40 px dokunma alanı.
-const ICON_LINK: &str = "inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-sky-800 focus-visible:outline-2 focus-visible:outline-sky-600";
+const ICON_LINK: &str = "inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-sky-800";
 /// İkonlu ve yazılı işlem bağlantısı (kartın kendi sayfasında).
 const ICON_TEXT_LINK: &str = "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-sky-800";
 

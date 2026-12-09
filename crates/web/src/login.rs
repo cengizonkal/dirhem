@@ -53,7 +53,7 @@ pub fn Login() -> impl IntoView {
                         required
                         autofocus
                         bind:value=username
-                        class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-200"
+                        class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600"
                     />
                 </label>
 
@@ -65,7 +65,7 @@ pub fn Login() -> impl IntoView {
                         autocomplete="current-password"
                         required
                         bind:value=password
-                        class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-200"
+                        class="block w-full rounded-lg border border-slate-300 px-3 py-2 text-base outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-600"
                     />
                 </label>
 

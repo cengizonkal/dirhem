@@ -32,9 +32,9 @@ use crate::customer_prices::CustomerPrices;
 use crate::history::CardHistory;
 use crate::money_ui::{fix_summary, method_label, money, source_label, source_link};
 use crate::ui::{
-    AccountantNote, ActionIcon, Badge, Checkbox, ClientErrors, ErrorAlert, Field, FormActions,
-    FormErrors, INPUT, IconLink, PageHeader, TextArea, TextField, Toasts, Tone, Unsaved,
-    UnsavedGuard, can, grouped_iban, optional_text, show_save_error,
+    AccountantNote, ActionIcon, BackLink, Badge, Checkbox, ClientErrors, ErrorAlert, Field,
+    FormActions, FormErrors, INPUT, IconLink, PageHeader, TextArea, TextField, Toasts, Tone,
+    Unsaved, UnsavedGuard, can, grouped_iban, optional_text, show_save_error,
 };
 
 /// Sunucunun tek seferde döndürdüğü en çok kayıt.
@@ -652,10 +652,8 @@ fn PartyLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href=LIST label="Cariler" />
             <p class="text-red-700">{message}</p>
-            <A href=LIST attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Cariler"
-            </A>
         }
         .into_any(),
         Some(Ok(party)) => match view {
@@ -667,14 +665,12 @@ fn PartyLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
     }
 }
 
-/// Sayfa başlığı ve sağında geri bağlantısı.
+/// Sayfa başlığı ve üstünde geri bağlantısı.
 #[component]
 fn PageTitle(title: String, back_href: String, back_label: String) -> impl IntoView {
     view! {
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
-            <A href=back_href attr:class="text-sm text-sky-800 hover:underline">{back_label}</A>
-        </div>
+        <BackLink href=back_href label=back_label />
+        <h1 class="min-w-0 break-words text-xl font-semibold">{title}</h1>
     }
 }
 
@@ -699,7 +695,7 @@ fn PartyOverview(party: Party) -> impl IntoView {
     let name = fields.name.clone();
 
     view! {
-        <PageTitle title=fields.name.clone() back_href=LIST.to_owned() back_label="← Cariler".to_owned() />
+        <PageTitle title=fields.name.clone() back_href=LIST.to_owned() back_label="Cariler".to_owned() />
         <div class="mt-1">
             {fields.is_customer.then(|| view! { <Badge text="müşteri" tone=Tone::Info /> })}
             {fields.is_supplier.then(|| view! { <Badge text="tedarikçi" tone=Tone::Warning /> })}
@@ -1147,8 +1143,8 @@ fn PartyEditor(party: Option<Party>, lookups: Lookups) -> impl IntoView {
         navigate(&format!("/cariler/{}", party.id), Default::default());
     });
     let (title, back_label) = match &party {
-        None => ("Yeni cari".to_owned(), "← Cariler".to_owned()),
-        Some(p) => ("Cariyi düzenle".to_owned(), format!("← {}", p.fields.name)),
+        None => ("Yeni cari".to_owned(), "Cariler".to_owned()),
+        Some(p) => ("Cariyi düzenle".to_owned(), p.fields.name.clone()),
     };
 
     view! {

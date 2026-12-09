@@ -393,11 +393,11 @@ fn Report(report: TransferReport) -> impl IntoView {
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=TH>"Kayıt"</th>
-                                <th class=format!("{TH} text-right")>"Yeni"</th>
-                                <th class=format!("{TH} text-right")>"Değişen"</th>
-                                <th class=format!("{TH} text-right")>"Aynı"</th>
-                                <th class=format!("{TH} text-right")>"Yazılmayan"</th>
+                                <th scope="col" class=TH>"Kayıt"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Yeni"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Değişen"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Aynı"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Yazılmayan"</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">
@@ -428,10 +428,10 @@ fn Report(report: TransferReport) -> impl IntoView {
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=TH>"Toplam"</th>
-                                <th class=format!("{TH} text-right")>"Eski program"</th>
-                                <th class=format!("{TH} text-right")>"Dirhem"</th>
-                                <th class=TH><span class="sr-only">"Durum"</span></th>
+                                <th scope="col" class=TH>"Toplam"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Eski program"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Dirhem"</th>
+                                <th scope="col" class=TH><span class="sr-only">"Durum"</span></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100">

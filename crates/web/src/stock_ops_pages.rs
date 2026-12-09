@@ -31,9 +31,10 @@ use crate::history::CardHistory;
 use crate::money_ui::ReasonPanel;
 use crate::sales_invoice::ProductPicker;
 use crate::ui::{
-    ACTION_BAR, AccountantNote, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
-    ErrorAlert, Field, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    PageHeader, Panel, SECONDARY_BUTTON, Toasts, Tone, Unsaved, UnsavedGuard, can, sized_input,
+    ACTION_BAR, AccountantNote, BackLink, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton,
+    EmptyState, ErrorAlert, Field, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX,
+    PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, Toasts, Tone, Unsaved, UnsavedGuard, can,
+    sized_input,
 };
 
 fn no_error() -> Signal<Option<String>> {
@@ -261,10 +262,8 @@ fn CountLoader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href="/sayim" label="Sayımlar" />
             <LoadError message />
-            <A href="/sayim" attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Sayımlar"
-            </A>
         }
         .into_any(),
         Some(Ok(count)) => view! { <CountEditor count on_changed=replace /> }.into_any(),
@@ -572,12 +571,12 @@ fn CountEditor(count: StockCount, on_changed: Callback<StockCount>) -> impl Into
 
     view! {
         <UnsavedGuard>
+        <BackLink href="/sayim" label="Sayımlar" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {format!("Sayım · {}", format::date(counted_on))}
                 {document_badge(count.status)}
             </h1>
-            <A href="/sayim" attr:class="text-sm text-sky-800 hover:underline">"← Sayımlar"</A>
         </div>
         <p class=LEAD>{lead}</p>
         <p class="mt-2 text-sm text-slate-600">
@@ -1159,9 +1158,9 @@ pub fn StockIssueNew() -> impl IntoView {
     };
     view! {
         <UnsavedGuard>
+        <BackLink href="/stok-cikis" label="Hediye ve imha" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Yeni çıkış"</h1>
-            <A href="/stok-cikis" attr:class="text-sm text-sky-800 hover:underline">"← Hediye ve imha"</A>
         </div>
         <p class=LEAD>
             "Hediye, numune ya da imha için stoktan çıkan malı partisiyle girin. Kaydedince mal hemen stoktan düşer."

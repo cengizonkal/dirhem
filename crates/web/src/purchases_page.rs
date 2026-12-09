@@ -35,10 +35,10 @@ use crate::money_ui::ReasonPanel;
 use crate::sales_invoice::ProductPicker;
 use crate::sales_list::payment_badge;
 use crate::ui::{
-    ACTION_BAR, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState, ErrorAlert,
-    Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
-    PageAction, PageActions, PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Toasts,
-    Tone, Unsaved, UnsavedGuard, can, sized_input,
+    ACTION_BAR, BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton, EmptyState,
+    ErrorAlert, Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError, NOTE_BOX,
+    PRIMARY_BUTTON, PageAction, PageActions, PageHeader, Panel, SECONDARY_BUTTON, TABLE_BOX, TD,
+    TH, THEAD, Toasts, Tone, Unsaved, UnsavedGuard, can, sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -292,10 +292,8 @@ fn Loader(id: Uuid) -> impl IntoView {
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
+            <BackLink href="/alis" label="Alışlar" />
             <LoadError message />
-            <A href="/alis" attr:class="mt-2 inline-block text-sm text-sky-800 hover:underline">
-                "← Alışlar"
-            </A>
         }
         .into_any(),
         Some(Ok(invoice)) if invoice.status == DocumentStatus::Draft => {
@@ -1032,12 +1030,12 @@ fn Editor(
 
     view! {
         <UnsavedGuard>
+        <BackLink href="/alis" label="Alışlar" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {if initial.is_some() { "Alış faturası" } else { "Yeni alış" }}
                 {document_badge(DocumentStatus::Draft)}
             </h1>
-            <A href="/alis" attr:class="text-sm text-sky-800 hover:underline">"← Alışlar"</A>
         </div>
         <p class=LEAD>
             "Tedarikçinin faturasını kalem kalem girin. Taslak stoğu ve hesapları etkilemez; kesinleşince her kalem bir parti olarak stoğa girer."
@@ -1615,6 +1613,7 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
         list
     });
     view! {
+        <BackLink href="/alis" label="Alışlar" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="min-w-0 break-words text-xl font-semibold">
                 {format!("Alış · {} · {}", invoice.supplier_name, invoice.supplier_invoice_no)}
@@ -1622,7 +1621,6 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
                 {payment_badge(open_amount, invoice.gross_amount, currency)}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href="/alis" attr:class="text-sm text-sky-800 hover:underline">"← Alışlar"</A>
                 <PageActions actions />
             </div>
         </div>
@@ -1681,13 +1679,13 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=TH>"Ürün"</th>
-                        <th class=format!("{TH} text-right")>"Miktar"</th>
-                        <th class=format!("{TH} text-right")>
+                        <th scope="col" class=TH>"Ürün"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Miktar"</th>
+                        <th scope="col" class=format!("{TH} text-right")>
                             {if invoice.prices_include_vat { "Birim fiyat (KDV dahil)" } else { "Birim fiyat" }}
                         </th>
-                        <th class=format!("{TH} hidden md:table-cell")>"SKT"</th>
-                        <th class=format!("{TH} text-right")>"Parti maliyeti"</th>
+                        <th scope="col" class=format!("{TH} hidden md:table-cell")>"SKT"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Parti maliyeti"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

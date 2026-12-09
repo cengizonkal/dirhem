@@ -32,9 +32,9 @@ use crate::sales_invoice::{
 use crate::sales_list::status_badge;
 use crate::share::{SharePdf, file_safe};
 use crate::ui::{
-    ACTION_BAR, CARD_LINK, CARD_LIST, ConfirmButton, EmptyState, ErrorAlert, Field, FilterField,
-    INPUT, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, TD,
-    TH, THEAD, Toasts, Unsaved, UnsavedGuard, can, sized_input,
+    ACTION_BAR, BackLink, CARD_LINK, CARD_LIST, ConfirmButton, EmptyState, ErrorAlert, Field,
+    FilterField, INPUT, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel,
+    SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Unsaved, UnsavedGuard, can, sized_input,
 };
 
 /// Yeni teklifin geçerlilik süresi (gün). Taslakta değiştirilir.
@@ -659,6 +659,7 @@ fn Editor(
 
     view! {
         <UnsavedGuard>
+        <BackLink href="/teklifler" label="Teklifler" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 // İlk kayıttan sonra yeni teklif de taslaktır (yenileyince de böyle görünür);
@@ -669,7 +670,6 @@ fn Editor(
                 }}
                 {move || (!saved_once.get()).then(|| quote_badge(QuoteStatus::Draft))}
             </h1>
-            <A href="/teklifler" attr:class="text-sm text-sky-800 hover:underline">"← Teklifler"</A>
         </div>
         {revises_no.clone().map(|no| view! {
             <p class=format!("{NOTE_BOX} mt-3 max-w-3xl")>
@@ -987,13 +987,13 @@ fn QuoteView(quote: Quote, on_changed: Callback<Quote>) -> impl IntoView {
     });
 
     view! {
+        <BackLink href="/teklifler" label="Teklifler" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {title.clone()}
                 {quote_badge(status)}
                 {expired.then(expired_badge)}
             </h1>
-            <A href="/teklifler" attr:class="text-sm text-sky-800 hover:underline">"← Teklifler"</A>
         </div>
 
         <div class="mt-3 flex flex-wrap items-start gap-2">
@@ -1164,12 +1164,12 @@ fn QuoteView(quote: Quote, on_changed: Callback<Quote>) -> impl IntoView {
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=TH>"Kalem"</th>
-                        <th class=format!("{TH} text-right")>"Miktar"</th>
-                        <th class=format!("{TH} text-right")>"Birim fiyat"</th>
-                        <th class=format!("{TH} text-right")>"İsk."</th>
-                        <th class=format!("{TH} text-right")>"KDV"</th>
-                        <th class=format!("{TH} text-right")>"Tutar"</th>
+                        <th scope="col" class=TH>"Kalem"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Miktar"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Birim fiyat"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"İsk."</th>
+                        <th scope="col" class=format!("{TH} text-right")>"KDV"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Tutar"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

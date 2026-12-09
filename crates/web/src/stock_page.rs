@@ -102,14 +102,14 @@ pub fn StockPage() -> impl IntoView {
                     <table class="w-full text-left text-sm">
                         <thead class=THEAD>
                             <tr>
-                                <th class=TH>"Ürün / parti"</th>
-                                <th class=TH>"SKT"</th>
-                                <th class=format!("{TH} hidden md:table-cell")>"Giriş"</th>
-                                <th class=format!("{TH} text-right")>"Miktar"</th>
+                                <th scope="col" class=TH>"Ürün / parti"</th>
+                                <th scope="col" class=TH>"SKT"</th>
+                                <th scope="col" class=format!("{TH} hidden md:table-cell")>"Giriş"</th>
+                                <th scope="col" class=format!("{TH} text-right")>"Miktar"</th>
                                 {show_cost
                                     .then(|| {
                                         view! {
-                                            <th class=format!("{TH} hidden text-right lg:table-cell")>
+                                            <th scope="col" class=format!("{TH} hidden text-right lg:table-cell")>
                                                 "Birim maliyet"
                                             </th>
                                         }

@@ -30,7 +30,7 @@ use crate::delivery_pages::InvoiceDelivery;
 use crate::history::CardHistory;
 use crate::sales_list::{payment_badge, status_badge};
 use crate::ui::{
-    ACTION_BAR, Badge, Confirm, ConfirmButton, DANGER_BUTTON, ErrorAlert, Field, INPUT,
+    ACTION_BAR, BackLink, Badge, Confirm, ConfirmButton, DANGER_BUTTON, ErrorAlert, Field, INPUT,
     PRIMARY_BUTTON, PageAction, PageActions, Panel, SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone,
     Unsaved, UnsavedGuard, can, sized_input,
 };
@@ -648,6 +648,7 @@ fn Editor(
 
     view! {
         <UnsavedGuard>
+        <BackLink href="/satis" label="Satış faturaları" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             // İlk kayıttan sonra yeni fatura da taslaktır (yenileyince de böyle görünür).
             <h1 class="text-xl font-semibold">
@@ -655,7 +656,6 @@ fn Editor(
                 // "Taslak fatura" başlığı durumu zaten söyler; rozet yalnız yenide.
                 {move || (!saved_once.get()).then(|| status_badge(DocumentStatus::Draft))}
             </h1>
-            <A href="/satis" attr:class="text-sm text-sky-800 hover:underline">"← Satış faturaları"</A>
         </div>
         {replaces.map(|old| view! {
             <p class="mt-2 text-sm text-slate-600">
@@ -1740,10 +1740,10 @@ fn LotPicker(
                 <table class="w-full text-left text-sm">
                     <thead class=THEAD>
                         <tr>
-                            <th class=TH>"SKT"</th>
-                            <th class=format!("{TH} hidden sm:table-cell")>"Giriş"</th>
-                            <th class=format!("{TH} text-right")>"Eldeki"</th>
-                            <th class=format!("{TH} text-right")>"Bu satıra"</th>
+                            <th scope="col" class=TH>"SKT"</th>
+                            <th scope="col" class=format!("{TH} hidden sm:table-cell")>"Giriş"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Eldeki"</th>
+                            <th scope="col" class=format!("{TH} text-right")>"Bu satıra"</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -1833,10 +1833,10 @@ fn PriceHistory(
                 <table class="w-full text-left text-sm">
                     <thead class=THEAD>
                         <tr>
-                            <th class=format!("{CELL_TH} hidden sm:table-cell")>"Tarih"</th>
-                            <th class=CELL_TH>"Fatura"</th>
-                            <th class=format!("{CELL_TH} text-right")>"Miktar"</th>
-                            <th class=format!("{CELL_TH} text-right")>"Fiyat"</th>
+                            <th scope="col" class=format!("{CELL_TH} hidden sm:table-cell")>"Tarih"</th>
+                            <th scope="col" class=CELL_TH>"Fatura"</th>
+                            <th scope="col" class=format!("{CELL_TH} text-right")>"Miktar"</th>
+                            <th scope="col" class=format!("{CELL_TH} text-right")>"Fiyat"</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -2368,6 +2368,7 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
     let number_for_cancel = number.clone();
 
     view! {
+        <BackLink href="/satis" label="Satış faturaları" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {if number.is_empty() { "Fatura".to_owned() } else { number.clone() }}
@@ -2375,7 +2376,6 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
                 {payment_badge(open_amount, invoice.gross_amount, currency)}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
-                <A href="/satis" attr:class="text-sm text-sky-800 hover:underline">"← Satış faturaları"</A>
                 <PageActions actions />
             </div>
         </div>
@@ -2441,12 +2441,12 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=CELL_TH>"Kalem"</th>
-                        <th class=format!("{CELL_TH} text-right")>"Miktar"</th>
-                        <th class=format!("{CELL_TH} text-right")>"Birim fiyat"</th>
-                        <th class=format!("{CELL_TH} hidden text-right sm:table-cell")>"İsk."</th>
-                        <th class=format!("{CELL_TH} hidden text-right sm:table-cell")>"KDV"</th>
-                        <th class=format!("{CELL_TH} text-right")>"Tutar"</th>
+                        <th scope="col" class=CELL_TH>"Kalem"</th>
+                        <th scope="col" class=format!("{CELL_TH} text-right")>"Miktar"</th>
+                        <th scope="col" class=format!("{CELL_TH} text-right")>"Birim fiyat"</th>
+                        <th scope="col" class=format!("{CELL_TH} hidden text-right sm:table-cell")>"İsk."</th>
+                        <th scope="col" class=format!("{CELL_TH} hidden text-right sm:table-cell")>"KDV"</th>
+                        <th scope="col" class=format!("{CELL_TH} text-right")>"Tutar"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">

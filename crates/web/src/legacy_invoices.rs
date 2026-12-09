@@ -16,8 +16,9 @@ use uuid::Uuid;
 
 use crate::api::{self, ApiError, get, read};
 use crate::ui::{
-    Badge, CARD_LINK, CARD_LIST, EmptyState, FilterField, INPUT, LIST_CARD, LoadError, NOTE_BOX,
-    PageHeader, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Tone, message_row, sized_input,
+    BackLink, Badge, CARD_LINK, CARD_LIST, EmptyState, FilterField, INPUT, LIST_CARD, LoadError,
+    NOTE_BOX, PageHeader, SECONDARY_BUTTON, TABLE_BOX, TD, TH, THEAD, Tone, message_row,
+    sized_input,
 };
 
 const LINK: &str = "font-medium text-sky-800 hover:underline";
@@ -293,10 +294,8 @@ pub fn LegacyInvoicePage() -> impl IntoView {
     move || match invoice.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(error)) => view! {
+            <BackLink href="/eski-faturalar" label="Eski faturalar" />
             <LoadError message=error.message() />
-            <A href="/eski-faturalar" attr:class=format!("mt-2 inline-block text-sm {LINK}")>
-                "← Eski faturalar"
-            </A>
         }
         .into_any(),
         Some(Ok(None)) => view! { <p class="text-slate-600">"Fatura bulunamadı."</p> }.into_any(),
@@ -332,12 +331,12 @@ fn InvoiceView(invoice: LegacyInvoice) -> impl IntoView {
     let line_count = lines.len();
 
     view! {
+        <BackLink href="/eski-faturalar" label="Eski faturalar" />
         <div class="flex flex-wrap items-baseline justify-between gap-3">
             <h1 class="text-xl font-semibold">
                 {format!("Eski fatura {}", invoice.legacy_no)}
                 {invoice.cancelled.then(|| view! { <Badge text="iptal" tone=Tone::Neutral /> })}
             </h1>
-            <A href="/eski-faturalar" attr:class=format!("text-sm {LINK}")>"← Eski faturalar"</A>
         </div>
         <p class="mt-1 text-sm text-slate-600">
             "Mevcut programdan aktarıldı; salt okunurdur, stoğu ve hesapları etkilemez."
@@ -367,10 +366,10 @@ fn InvoiceView(invoice: LegacyInvoice) -> impl IntoView {
             <table class="w-full text-left text-sm">
                 <thead class=THEAD>
                     <tr>
-                        <th class=TH>"Ürün"</th>
-                        <th class=format!("{TH} text-right")>"Miktar"</th>
-                        <th class=format!("{TH} text-right")>"KDV"</th>
-                        <th class=format!("{TH} text-right")>"Birim fiyat"</th>
+                        <th scope="col" class=TH>"Ürün"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Miktar"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"KDV"</th>
+                        <th scope="col" class=format!("{TH} text-right")>"Birim fiyat"</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
