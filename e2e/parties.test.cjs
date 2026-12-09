@@ -71,6 +71,24 @@ const C1 = '01900000-0000-7000-8000-0000000000c1';
     await shot('1-liste');
   });
 
+  // Bakiye süzgeci: avans verdiği için Işık "biz borçluyuz"da var, "bize borçlu"da yok.
+  // "En eski borç" sırası açık faturası olmayanı da gösterir (sonda).
+  await step('balance-filter', async () => {
+    const filter = page.getByRole('combobox', { name: 'Bakiye' });
+    const order = page.getByRole('combobox', { name: 'Sıra' });
+    const list = page.getByRole('list', { name: 'Cariler' });
+    await filter.selectOption({ label: 'Biz borçluyuz' });
+    await card('Işık Tüp Bebek Merkezi').waitFor();
+    await order.selectOption({ label: 'En eski borç' });
+    await card('Işık Tüp Bebek Merkezi').waitFor();
+    await filter.selectOption({ label: 'Bize borçlu' });
+    await main().getByText('Bize borçlu cari yok.').waitFor();
+    if (await list.count()) throw new Error('süzgeç boş listeyi göstermedi');
+    await filter.selectOption({ label: 'Tümü' });
+    await order.selectOption({ label: 'Unvan' });
+    await card('Işık Tüp Bebek Merkezi').waitFor();
+  });
+
   // Hata: tıklanınca adres değişiyor ama kart açılmıyordu (yenileyince açılıyordu).
   await step('click-opens-overview', async () => {
     await page.getByRole('searchbox', { name: 'Cari ara' }).fill('ışık');

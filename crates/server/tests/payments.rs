@@ -825,6 +825,9 @@ async fn a_bounced_cheque_reopens_the_customer_debt(db: PgPool) {
         .unwrap();
     assert_eq!(row.balances[0].currency, Currency::Eur);
     assert_eq!(row.balances[0].amount, dec!(1050.00));
+    // Cariler sayfası borcu en eski açık faturanın tarihine göre sıralar.
+    assert_eq!(row.oldest_receivable, Some(day(24)));
+    assert_eq!(row.oldest_payable, None);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

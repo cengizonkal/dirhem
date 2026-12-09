@@ -198,6 +198,10 @@ static PARTIES: Topic = Topic {
         "Bir cariyi bulmak için kutuya unvanını, vergi numarasını ya da telefonunu yazın.",
         "Yalnız müşterileri ya da yalnız tedarikçileri görmek için \"Müşteriler\" ya da \
          \"Tedarikçiler\" düğmesine basın.",
+        "Yalnız size borcu olan carileri görmek için \"Bakiye\" kutusundan \"Bize borçlu\"yu \
+         seçin. Bakiyesi olmayan cariler listeden çıkar.",
+        "Borcu en eski olan cariyi başta görmek için \"Sıra\" kutusundan \"En eski borç\"u seçin. \
+         Açık faturası en eski olan cari listenin başına gelir.",
         "Carinin hesabını görmek için karttaki adına basın. Carinin sayfası açılır ve bakiyeyi, \
          açık faturaları ve son işlemleri gösterir.",
         "Sık yapılan bir iş için kartın sağındaki simgeye basın. Simgelerin anlamı \"Ekranda \
@@ -216,6 +220,12 @@ static PARTIES: Topic = Topic {
         (
             "bize borçlu / biz borçluyuz",
             "Carinin bakiyesidir. Her para biriminin bakiyesi ayrı yazar.",
+        ),
+        (
+            "En eski açık fatura",
+            "Carinin açık faturalarından en eskisinin tarihidir. Gün sayısı, faturanın tarihinden \
+             bugüne geçen gündür. Yazı 31 günden sonra sarı, 61 günden sonra turuncu, 91 günden \
+             sonra kırmızıdır.",
         ),
         (
             "pasif",

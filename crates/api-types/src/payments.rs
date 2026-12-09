@@ -450,6 +450,10 @@ pub struct PartyBalance {
     pub balances: Vec<CurrencyBalance>,
     /// Bugünün kuruyla EUR karşılığı toplamı; kur yoksa boş.
     pub total_eur: Option<Decimal>,
+    /// Carinin en eski açık satış faturasının (ya da devralınan alacağının) tarihi; yoksa boş.
+    pub oldest_receivable: Option<Date>,
+    /// Carinin en eski açık alış faturasının (ya da devralınan borcumuzun) tarihi; yoksa boş.
+    pub oldest_payable: Option<Date>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

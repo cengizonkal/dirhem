@@ -8,9 +8,10 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use dirhem_api_types::{
-    CreditLimit, CurrencyBalance, Lookups, Party, PartyAccount, PartyInput, PartySummary,
-    PaymentDirection, Permission, SupplierOrigin, SupplierPaymentTerms,
+    CreditLimit, CurrencyBalance, Lookups, Party, PartyAccount, PartyBalance, PartyInput,
+    PartySummary, PaymentDirection, Permission, SupplierOrigin, SupplierPaymentTerms,
 };
+use dirhem_domain::aging::{self, AgingStatus};
 use dirhem_domain::format::{self, turkish_cmp};
 use dirhem_domain::reminders::tel_link;
 use dirhem_domain::{Currency, checks};
@@ -21,10 +22,12 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_location, use_navigate};
 use rust_decimal::Decimal;
+use time::Date;
 use uuid::Uuid;
 
 use crate::api::{self, PartyRole};
 use crate::api_money;
+use crate::buying_ui::today;
 use crate::customer_prices::CustomerPrices;
 use crate::history::CardHistory;
 use crate::money_ui::{fix_summary, method_label, money, source_label, source_link};
@@ -44,6 +47,51 @@ enum Order {
     Name,
     Term,
     Currency,
+    /// En eski açık faturası en eski olan önce; açık faturası olmayanlar sonda.
+    Oldest,
+}
+
+/// Bakiyeye göre süzgeç.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum BalanceFilter {
+    #[default]
+    All,
+    /// Bir para biriminde artı bakiyesi olan cariler.
+    TheyOwe,
+    /// Bir para biriminde eksi bakiyesi olan cariler.
+    WeOwe,
+}
+
+impl BalanceFilter {
+    fn matches(self, balance: Option<&PartyBalance>) -> bool {
+        let any = |test: fn(&Decimal) -> bool| {
+            balance.is_some_and(|b| b.balances.iter().any(|c| test(&c.amount)))
+        };
+        match self {
+            Self::All => true,
+            Self::TheyOwe => any(|amount| *amount > Decimal::ZERO),
+            Self::WeOwe => any(|amount| *amount < Decimal::ZERO),
+        }
+    }
+
+    /// Sıralamada ve kartta kullanılan açık faturalar: süzgeç alacaksa yalnız satış, borçsa
+    /// yalnız alış tarafı.
+    fn sides(self) -> (bool, bool) {
+        match self {
+            Self::All => (true, true),
+            Self::TheyOwe => (true, false),
+            Self::WeOwe => (false, true),
+        }
+    }
+
+    /// Süzgecin tarafındaki en eski açık faturanın tarihi.
+    fn oldest(self, balance: Option<&PartyBalance>) -> Option<Date> {
+        let balance = balance?;
+        let (receivable, payable) = self.sides();
+        let receivable = balance.oldest_receivable.filter(|_| receivable);
+        let payable = balance.oldest_payable.filter(|_| payable);
+        receivable.into_iter().chain(payable).min()
+    }
 }
 
 /// Listenin süzgeçleri. Sayfadan çıkınca da saklanır: carinin sayfasından listeye dönünce
@@ -53,6 +101,7 @@ struct ListFilter {
     search: String,
     role: PartyRole,
     show_inactive: bool,
+    balance: BalanceFilter,
     order: Order,
 }
 
@@ -81,12 +130,14 @@ pub fn Parties() -> impl IntoView {
     let search = RwSignal::new(start.search);
     let role = RwSignal::new(start.role);
     let show_inactive = RwSignal::new(start.show_inactive);
+    let balance_filter = RwSignal::new(start.balance);
     let order = RwSignal::new(start.order);
     Effect::new(move || {
         let filter = ListFilter {
             search: search.get(),
             role: role.get(),
             show_inactive: show_inactive.get(),
+            balance: balance_filter.get(),
             order: order.get(),
         };
         FILTER.with(|f| *f.borrow_mut() = filter);
@@ -155,6 +206,35 @@ pub fn Parties() -> impl IntoView {
                 "Pasifleri de göster"
             </label>
             <label class="flex items-center gap-2 text-sm text-slate-700">
+                "Bakiye"
+                <select
+                    class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                    on:change=move |event| {
+                        balance_filter
+                            .set(
+                                match event_target_value(&event).as_str() {
+                                    "alacak" => BalanceFilter::TheyOwe,
+                                    "borc" => BalanceFilter::WeOwe,
+                                    _ => BalanceFilter::All,
+                                },
+                            );
+                    }
+                >
+                    <option value="hepsi" selected=move || balance_filter.get() == BalanceFilter::All>
+                        "Tümü"
+                    </option>
+                    <option
+                        value="alacak"
+                        selected=move || balance_filter.get() == BalanceFilter::TheyOwe
+                    >
+                        "Bize borçlu"
+                    </option>
+                    <option value="borc" selected=move || balance_filter.get() == BalanceFilter::WeOwe>
+                        "Biz borçluyuz"
+                    </option>
+                </select>
+            </label>
+            <label class="flex items-center gap-2 text-sm text-slate-700">
                 "Sıra"
                 <select
                     class="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
@@ -164,6 +244,7 @@ pub fn Parties() -> impl IntoView {
                                 match event_target_value(&event).as_str() {
                                     "vade" => Order::Term,
                                     "para" => Order::Currency,
+                                    "eski-borc" => Order::Oldest,
                                     _ => Order::Name,
                                 },
                             );
@@ -173,6 +254,9 @@ pub fn Parties() -> impl IntoView {
                     <option value="vade" selected=move || order.get() == Order::Term>"Vade"</option>
                     <option value="para" selected=move || order.get() == Order::Currency>
                         "Para birimi"
+                    </option>
+                    <option value="eski-borc" selected=move || order.get() == Order::Oldest>
+                        "En eski borç"
                     </option>
                 </select>
             </label>
@@ -186,8 +270,25 @@ pub fn Parties() -> impl IntoView {
                 }
                 Some(Ok(rows)) => rows,
             };
+            let filter = balance_filter.get();
             let order = order.get();
+            // Bakiyeler gelmeden kartlar görünür; gelince bakiye satırı eklenir. Hata olursa
+            // (yetki, bağlantı) kartlar bakiyesiz kalır. Bakiyeye göre süzgeç ya da sıra
+            // seçiliyse liste bakiyeleri bekler.
+            let balance_of: Option<HashMap<Uuid, PartyBalance>> = match balances.get() {
+                Some(Ok(list)) => Some(list.into_iter().map(|b| (b.party_id, b)).collect()),
+                Some(Err(error)) if filter != BalanceFilter::All || order == Order::Oldest => {
+                    return view! { <p class=NOTE_BOX>{error.message()}</p> }.into_any();
+                }
+                None if filter != BalanceFilter::All || order == Order::Oldest => {
+                    return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any();
+                }
+                _ => None,
+            };
+            let balance = |id: &Uuid| balance_of.as_ref().and_then(|all| all.get(id));
+            rows.retain(|party| filter.matches(balance(&party.id)));
             rows.sort_by(|a, b| {
+                let (a_id, b_id) = (a.id, b.id);
                 let (a, b) = (&a.fields, &b.fields);
                 let by_name = turkish_cmp(&a.name, &b.name);
                 match order {
@@ -198,38 +299,43 @@ pub fn Parties() -> impl IntoView {
                         .map(|c| c.code())
                         .cmp(&b.default_currency.map(|c| c.code()))
                         .then(by_name),
+                    // Açık faturası olmayan (`None`) sona gider.
+                    Order::Oldest => {
+                        let key = |id: Uuid| {
+                            let date = filter.oldest(balance(&id));
+                            (date.is_none(), date)
+                        };
+                        key(a_id).cmp(&key(b_id)).then(by_name)
+                    }
                 }
             });
             if rows.is_empty() {
-                let text = if search.with(|s| s.trim().is_empty()) {
-                    "Cari yok.".to_owned()
-                } else {
-                    format!("\"{}\" için cari bulunamadı.", search.get().trim())
+                let searched = !search.with(|s| s.trim().is_empty());
+                let text = match (filter, searched) {
+                    (_, true) => format!("\"{}\" için cari bulunamadı.", search.get().trim()),
+                    (BalanceFilter::All, false) => "Cari yok.".to_owned(),
+                    (BalanceFilter::TheyOwe, false) => "Bize borçlu cari yok.".to_owned(),
+                    (BalanceFilter::WeOwe, false) => "Borçlu olduğumuz cari yok.".to_owned(),
                 };
                 return view! { <p class=NOTE_BOX>{text}</p> }.into_any();
             }
-            // Bakiyeler gelmeden kartlar görünür; gelince bakiye satırı eklenir. Hata olursa
-            // (yetki, bağlantı) kartlar bakiyesiz kalır.
-            let mut balance_of: Option<HashMap<Uuid, Vec<CurrencyBalance>>> =
-                balances.get().and_then(Result::ok).map(|list| {
-                    list.into_iter()
-                        .map(|balance| (balance.party_id, balance.balances))
-                        .collect()
-                });
             let count = if rows.len() >= LIST_LIMIT {
                 format!("İlk {LIST_LIMIT} cari gösteriliyor; aramayı daraltın.")
             } else {
                 format!("{} cari", rows.len())
             };
+            let today = today();
             view! {
                 <ul class="mt-4 grid gap-2 lg:grid-cols-2" aria-label="Cariler">
                     {rows
                         .into_iter()
                         .map(|party| {
+                            let found = balance(&party.id);
                             let balances = balance_of
-                                .as_mut()
-                                .map(|all| all.remove(&party.id).unwrap_or_default());
-                            view! { <PartyCard party balances can_edit /> }
+                                .as_ref()
+                                .map(|_| found.map(|b| b.balances.clone()).unwrap_or_default());
+                            let oldest = oldest_lines(filter, found, today);
+                            view! { <PartyCard party balances oldest can_edit /> }
                         })
                         .collect_view()}
                 </ul>
@@ -240,12 +346,70 @@ pub fn Parties() -> impl IntoView {
     }
 }
 
+/// Kartta en eski açık faturanın satırı: ad, tarih ile gün ve bekleme gününe göre renk.
+struct OldestLine {
+    label: String,
+    when: String,
+    tone: &'static str,
+}
+
+/// Carinin en eski açık faturaları, süzgecin tarafında. İki taraf da varsa satırlar "satış" ve
+/// "alış" diye ayrılır.
+fn oldest_lines(
+    filter: BalanceFilter,
+    balance: Option<&PartyBalance>,
+    today: Date,
+) -> Vec<OldestLine> {
+    let Some(balance) = balance else {
+        return Vec::new();
+    };
+    let (receivable, payable) = filter.sides();
+    let sides: Vec<(&str, Date)> = [
+        balance
+            .oldest_receivable
+            .filter(|_| receivable)
+            .map(|d| ("satış", d)),
+        balance
+            .oldest_payable
+            .filter(|_| payable)
+            .map(|d| ("alış", d)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let both = sides.len() > 1;
+    sides
+        .into_iter()
+        .map(|(kind, date)| {
+            let days = aging::waiting_days(date, today);
+            let what = if both {
+                format!("En eski açık {kind} faturası")
+            } else {
+                "En eski açık fatura".to_owned()
+            };
+            let tone = match AgingStatus::from_waiting_days(days) {
+                AgingStatus::Waiting => "text-slate-600",
+                AgingStatus::Attention => "text-amber-800",
+                AgingStatus::Late => "text-orange-800",
+                AgingStatus::Critical => "text-red-700",
+            };
+            OldestLine {
+                label: format!("{what}:"),
+                when: format!("{} · {days} gün", format::date(date)),
+                tone,
+            }
+        })
+        .collect()
+}
+
 /// Listedeki cari: solda ad, bakiye ve kısa bilgiler; sağda yapılabilecek işlemler.
 /// `balances`: `None` bakiyeler henüz gelmedi, boş liste carinin bakiyesi yok.
+/// `oldest`: en eski açık faturanın satırları.
 #[component]
 fn PartyCard(
     party: Party,
     balances: Option<Vec<CurrencyBalance>>,
+    oldest: Vec<OldestLine>,
     #[prop(into)] can_edit: Signal<bool>,
 ) -> impl IntoView {
     let id = party.id;
@@ -277,6 +441,18 @@ fn PartyCard(
                 {fields.is_supplier.then(|| view! { <Badge text="tedarikçi" tone=Tone::Warning /> })}
                 {inactive.then(|| view! { <Badge text="pasif" /> })}
                 {balances.map(|balances| view! { <CardBalance balances /> })}
+                {oldest
+                    .into_iter()
+                    .map(|line| {
+                        view! {
+                            <p class=format!("mt-0.5 text-sm {}", line.tone)>
+                                {line.label}
+                                " "
+                                <span class="whitespace-nowrap">{line.when}</span>
+                            </p>
+                        }
+                    })
+                    .collect_view()}
                 {line(contact)}
                 {line(terms)}
             </div>

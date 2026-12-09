@@ -2965,7 +2965,8 @@ async fn summary(
     }))
 }
 
-/// Bakiye listesi: cari başına para birimi bazında bakiye; bugünün kuruyla EUR karşılığı.
+/// Bakiye listesi: cari başına para birimi bazında bakiye; bugünün kuruyla EUR karşılığı ve
+/// en eski açık belgenin tarihi (Cariler sayfası borcu eskiden yeniye sıralar).
 async fn balances(State(state): State<AppState>) -> Result<Json<Vec<PartyBalance>>, ApiError> {
     let rows: Vec<(Uuid, String, String, Decimal)> = sqlx::query_as(
         "SELECT l.party_id, p.name, l.currency,
@@ -2993,7 +2994,20 @@ async fn balances(State(state): State<AppState>) -> Result<Json<Vec<PartyBalance
                 party_name,
                 balances: vec![CurrencyBalance { currency, amount }],
                 total_eur: None,
+                oldest_receivable: None,
+                oldest_payable: None,
             }),
+        }
+    }
+    let mut connection = state.db.acquire().await?;
+    let mut oldest: HashMap<(Uuid, bool), Date> = HashMap::new();
+    for direction in [PaymentDirection::In, PaymentDirection::Out] {
+        let receivable = direction == PaymentDirection::In;
+        for document in open_documents(&mut connection, direction, None, None, false).await? {
+            oldest
+                .entry((document.party_id, receivable))
+                .and_modify(|date| *date = (*date).min(document.document_date))
+                .or_insert(document.document_date);
         }
     }
     for party in &mut result {
@@ -3003,6 +3017,8 @@ async fn balances(State(state): State<AppState>) -> Result<Json<Vec<PartyBalance
             .map(|b| eur.value(b.currency, b.amount))
             .sum::<Option<Decimal>>()
             .map(round2);
+        party.oldest_receivable = oldest.get(&(party.party_id, true)).copied();
+        party.oldest_payable = oldest.get(&(party.party_id, false)).copied();
     }
     Ok(Json(result))
 }
