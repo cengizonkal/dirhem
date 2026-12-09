@@ -363,7 +363,8 @@ pub fn Field(
                         view! {
                             <span class="block text-sm font-medium text-red-700">
                                 <span class="sr-only">"Hata: "</span>
-                                {message}
+                                // Metin kendi öğesindedir: ön ek metnin kendisini değiştirmez.
+                                <span>{message}</span>
                             </span>
                         }
                     })
