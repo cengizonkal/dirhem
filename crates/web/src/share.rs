@@ -5,6 +5,7 @@
 //! iPhone paylaşım menüsünü ancak dokunmanın hemen ardından açar; arada PDF indirilirse izin
 //! düşer. Bu yüzden PDF düğme görünür görünmez arka planda indirilir, dokununca hazırdır.
 
+use crate::api::Fetch as _;
 use js_sys::{Array, Function, Object, Reflect, Uint8Array};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -58,9 +59,9 @@ fn navigator_call(name: &str, data: &JsValue) -> Result<JsValue, JsValue> {
 
 async fn download(url: &str, file_name: &str) -> Result<File, String> {
     let response = gloo_net::http::Request::get(url)
-        .send()
+        .fetch()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.message())?;
     if !response.ok() {
         return Err(format!("PDF alınamadı ({}).", response.status()));
     }

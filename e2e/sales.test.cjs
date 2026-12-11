@@ -190,7 +190,7 @@ const { chromium, exe, BASE, out, action, hasAction, actionNames, actionHref } =
     await page.getByRole('heading', { name: /KM-2026-00002/ }).getByText('ödenmedi', { exact: true }).waitFor();
     // Kesilen faturanın işlemleri sağ üstteki "İşlemler" menüsündedir; iptal kırmızı yazar.
     const names = (await actionNames(page)).join(' | ');
-    if (names !== 'Yazdır (PDF) | Tahsilat gir | İptal et') throw new Error('fatura işlemleri: ' + names);
+    if (names !== 'Yazdır (PDF) | Tahsilat gir | Aynısından yeni | İptal et') throw new Error('fatura işlemleri: ' + names);
     const collect = await actionHref(page, 'Tahsilat gir');
     if (collect !== `/tahsilat/yeni?cari=${customer}&fatura=${id}`) throw new Error('tahsilat bağlantısı ' + collect);
     const gross = Number((await page.evaluate(async id => (await (await fetch('/api/v1/sales-invoices/' + id)).json()).gross_amount, id)));

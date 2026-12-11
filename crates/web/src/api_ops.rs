@@ -8,7 +8,7 @@ use gloo_net::http::Request;
 use time::Date;
 use uuid::Uuid;
 
-use crate::api::{ApiError, empty, get, post, put};
+use crate::api::{ApiError, Fetch, empty, get, post, put};
 
 pub async fn production_entries() -> Result<Vec<ProductionEntry>, ApiError> {
     get("/api/v1/production").await
@@ -46,7 +46,7 @@ pub async fn cancel_production(id: Uuid, reason: String) -> Result<ProductionEnt
 pub async fn delete_production(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/production/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -67,7 +67,7 @@ pub async fn save_fixed_asset(id: Uuid, input: &FixedAssetInput) -> Result<Fixed
 pub async fn delete_fixed_asset(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/fixed-assets/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await

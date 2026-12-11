@@ -8,7 +8,7 @@ use dirhem_api_types::{
 use gloo_net::http::Request;
 use uuid::Uuid;
 
-use crate::api::{ApiError, empty, get, post, put, read};
+use crate::api::{ApiError, Fetch, empty, get, post, put, read};
 
 pub async fn opening_status() -> Result<OpeningStatus, ApiError> {
     get("/api/v1/opening").await
@@ -49,7 +49,7 @@ pub async fn edit_opening_item(
 pub async fn delete_opening_item(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/opening/items/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -62,7 +62,7 @@ pub async fn open_money(input: &OpeningMoneyInput) -> Result<OpeningStatus, ApiE
 /// Geçiş gününde ve öncesinde hareketi olan kasa/banka hesapları; `as_of`: `2026-11-27`.
 pub async fn money_movements(as_of: &str) -> Result<Vec<OpeningMovementCount>, ApiError> {
     let request = Request::get("/api/v1/opening/money-movements").query([("as_of", as_of)]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn set_series(input: &InvoiceSeriesInput) -> Result<OpeningStatus, ApiError> {
@@ -72,14 +72,14 @@ pub async fn set_series(input: &InvoiceSeriesInput) -> Result<OpeningStatus, Api
 /// `from`, `to`: `2026-11-01`.
 pub async fn vat_report(from: &str, to: &str) -> Result<VatReport, ApiError> {
     let request = Request::get("/api/v1/reports/vat").query([("from", from), ("to", to)]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn set_period_lock(lock: &PeriodLock) -> Result<(), ApiError> {
     empty(
         Request::put("/api/v1/settings/period-lock")
             .json(lock)?
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -89,7 +89,7 @@ pub async fn void_form(input: &VoidFormInput) -> Result<(), ApiError> {
     empty(
         Request::post("/api/v1/void-forms")
             .json(input)?
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -116,7 +116,7 @@ pub async fn save_invoice_layout(
 pub async fn reset_invoice_layout() -> Result<(), ApiError> {
     empty(
         Request::delete("/api/v1/print-layouts/invoice-form")
-            .send()
+            .fetch()
             .await?,
     )
     .await

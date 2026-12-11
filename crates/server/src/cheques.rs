@@ -143,7 +143,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::cheque)
         .map(Json)
 }
 
@@ -242,7 +242,9 @@ async fn portfolio_cheque(
         .bind(id)
         .execute(&mut *connection)
         .await?;
-    let cheque = load(connection, id).await?.ok_or(ApiError::NotFound)?;
+    let cheque = load(connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::cheque)?;
     let value = cheque_value(&cheque)?;
     Ok((cheque, value))
 }
@@ -365,7 +367,9 @@ async fn collect(
         },
     )
     .await?;
-    let updated = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let updated = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::cheque)?;
     tx.commit().await?;
     Ok(Json(updated))
 }
@@ -542,7 +546,7 @@ async fn endorse(
     .await?;
     let payment = payments::load(&mut tx, payment_id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok(Json(payment))
 }
@@ -585,7 +589,7 @@ async fn bounce(
         .await?;
     let payment = payments::load(&mut tx, payment_id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::payment)?;
     let what = if request.returned {
         "Çek iade edildi"
     } else {
@@ -643,7 +647,9 @@ async fn bounce(
         },
     )
     .await?;
-    let updated = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let updated = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::cheque)?;
     tx.commit().await?;
     Ok(Json(updated))
 }

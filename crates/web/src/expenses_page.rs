@@ -28,10 +28,10 @@ use crate::money_ui::{
 };
 use crate::ui::{
     ACTION_BAR, AccountantNote, ActionIcon, BackLink, Badge, CARD_LINK, CARD_LIST, Checkbox,
-    ClientErrors, EmptyState, ErrorAlert, Field, FilterField, FormActions, FormErrors, INPUT,
-    IconButton, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions,
-    PageHeader, Panel, SECONDARY_BUTTON, TextField, Toasts, Unsaved, UnsavedGuard, can,
-    show_save_error, sized_input, status_badge,
+    ClientErrors, DateWarnings, EmptyState, ErrorAlert, Field, FilterField, FormActions,
+    FormErrors, INPUT, IconButton, LEAD, LIST_CARD, LoadError, NOTE_BOX, PRIMARY_BUTTON,
+    PageAction, PageActions, PageHeader, Panel, SECONDARY_BUTTON, TextField, Toasts, Unsaved,
+    UnsavedGuard, can, show_save_error, sized_input, status_badge,
 };
 
 /// Listenin adresi; fişin sayfasından dönüş buraya.
@@ -460,11 +460,16 @@ pub fn ExpensePage() -> impl IntoView {
     let corrects = Memo::new(move |_| {
         query.with(|q| q.get_str("duzelt").and_then(|id| id.parse::<Uuid>().ok()))
     });
+    // "Aynısından yeni" (`?kopya=`): form o fişin değerleriyle açılır; eski fişe dokunulmaz.
+    let copies = Memo::new(move |_| {
+        query.with(|q| q.get_str("kopya").and_then(|id| id.parse::<Uuid>().ok()))
+    });
     move || match key.get() {
         None => ().into_any(),
-        Some(key) if key == "yeni" => match corrects.get() {
-            Some(id) => view! { <CorrectionLoader id /> }.into_any(),
-            None => view! { <ExpenseEditor /> }.into_any(),
+        Some(key) if key == "yeni" => match (corrects.get(), copies.get()) {
+            (Some(id), _) => view! { <CorrectionLoader id /> }.into_any(),
+            (None, Some(id)) => view! { <CopyLoader id /> }.into_any(),
+            (None, None) => view! { <ExpenseEditor /> }.into_any(),
         },
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <ExpenseLoader id /> }.into_any(),
@@ -492,6 +497,24 @@ fn ExpenseLoader(id: Uuid) -> impl IntoView {
         }
         .into_any(),
         Some(Ok(expense)) => view! { <ExpenseView expense on_changed=replace /> }.into_any(),
+    }
+}
+
+/// "Aynısından yeni": kaynak fişi okur ve yeni fiş formunu onun değerleriyle açar.
+#[component]
+fn CopyLoader(id: Uuid) -> impl IntoView {
+    let state = RwSignal::new(None::<Result<Expense, String>>);
+    spawn_local(async move {
+        state.set(Some(api_money::expense(id).await.map_err(|e| e.message())));
+    });
+    move || match state.get() {
+        None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
+        Some(Err(message)) => view! {
+            <BackLink href=LIST label="Giderler" />
+            <LoadError message />
+        }
+        .into_any(),
+        Some(Ok(expense)) => view! { <ExpenseEditor copy_of=expense /> }.into_any(),
     }
 }
 
@@ -550,6 +573,7 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     let status = expense.status;
     let posted = status == DocumentStatus::Posted;
     let can_correct = correctable(&expense);
+    let record_name = expense.input.description.clone();
     let code = expense.input.currency;
     let vat = expense.gross_amount - expense.input.net_amount;
     let cancelling = RwSignal::new(false);
@@ -592,16 +616,19 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     });
     let actions = Signal::derive(move || {
         let mut list = Vec::new();
-        if can_cancel.get() {
-            if can_correct {
-                list.push(PageAction::link(
-                    "Düzelt",
-                    format!("/giderler/yeni?duzelt={id}"),
-                ));
-            }
-            if posted {
-                list.push(PageAction::run("İptal et", start_cancel).danger());
-            }
+        if can_cancel.get() && can_correct {
+            list.push(PageAction::link(
+                "Düzelt",
+                format!("/giderler/yeni?duzelt={id}"),
+            ));
+        }
+        // Her ay gelen fatura gibi yinelenen masraf: form bu fişin değerleriyle açılır.
+        list.push(PageAction::link(
+            "Aynısından yeni",
+            format!("/giderler/yeni?kopya={id}"),
+        ));
+        if can_cancel.get() && posted {
+            list.push(PageAction::run("İptal et", start_cancel).danger());
         }
         list
     });
@@ -609,7 +636,11 @@ fn ExpenseView(expense: Expense, on_changed: Callback<Expense>) -> impl IntoView
     view! {
         <BackLink href=LIST label="Giderler" />
         <div class="flex flex-wrap items-center justify-between gap-3">
-            <h1 class="text-xl font-semibold">"Masraf fişi" {status_badge(status)}</h1>
+            // "Son açılanlar"da fiş açıklamasıyla görünür (`page::RECORD_NAME_ATTR`).
+            <h1 class="text-xl font-semibold" data-kayit-adi=record_name>
+                "Masraf fişi"
+                {status_badge(status)}
+            </h1>
             <div class="flex flex-wrap items-center gap-3">
                 <PageActions actions />
             </div>
@@ -729,8 +760,15 @@ fn vat_of(amount: Decimal, percent: Decimal, included: bool) -> Option<Decimal> 
 ///
 /// `replaces`: düzeltme (`/giderler/yeni?duzelt={id}`). Form o fişin değerleriyle açılır;
 /// "Düzeltilmiş fişi kes" eski fişi iptal eder ve yerine bu fişi keser.
+///
+/// `copy_of`: "Aynısından yeni" (`/giderler/yeni?kopya={id}`). Form o fişin kategorisi,
+/// açıklaması, ödeme yeri ve tutarıyla açılır; tarih bugündür, belge numarası boştur. Eski fişe
+/// dokunulmaz.
 #[component]
-fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
+fn ExpenseEditor(
+    #[prop(optional)] replaces: Option<Expense>,
+    #[prop(optional)] copy_of: Option<Expense>,
+) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
     let unsaved = expect_context::<Unsaved>();
     let navigate = use_navigate();
@@ -738,15 +776,22 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
     let accounts = LocalResource::new(|| api::money_accounts(false));
     let account_list =
         Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
-    let old = replaces.as_ref();
-    let old_input = old.map(|e| &e.input);
-    let replaces_id = old.map(|e| e.id);
+    let replaces_id = replaces.as_ref().map(|e| e.id);
     let correcting = replaces_id.is_some();
+    let copying = !correcting && copy_of.is_some();
+    // Alanların başlangıcı: düzeltilen ya da kopyalanan fiş.
+    let old = replaces.as_ref().or(copy_of.as_ref());
+    let old_input = old.map(|e| &e.input);
+    // Kopyada tarih ve belge numarası yenidir.
+    let kept = old_input.filter(|_| correcting);
+    let copied_from = old
+        .filter(|_| copying)
+        .map(|e| (e.id, e.input.description.clone()));
     let text = |value: Option<&String>| value.cloned().unwrap_or_default();
-    let date = RwSignal::new(iso(old_input.map_or_else(today, |i| i.expense_date)));
+    let date = RwSignal::new(iso(kept.map_or_else(today, |i| i.expense_date)));
     let category = RwSignal::new(old_input.map(|i| i.category_id));
     let description = RwSignal::new(text(old_input.map(|i| &i.description)));
-    let document_no = RwSignal::new(text(old_input.and_then(|i| i.document_no.as_ref())));
+    let document_no = RwSignal::new(text(kept.and_then(|i| i.document_no.as_ref())));
     let on_credit = RwSignal::new(old_input.is_some_and(|i| i.payee_id.is_some()));
     let account = RwSignal::new(old_input.and_then(|i| i.money_account_id));
     let supplier = RwSignal::new(old.and_then(|e| {
@@ -761,7 +806,7 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
     // kategori yoksa hepsi kalır.
     let asked =
         use_query_map().with_untracked(|q| q.get_str("prim").map(|id| id.parse::<Uuid>().ok()));
-    let premium = !correcting && asked.is_some();
+    let premium = !correcting && !copying && asked.is_some();
     let asked_category = asked.flatten();
     // Prim fişinin personeli: `&personel={kimlik}` (personelin sayfasındaki prim düğmeleri) ya da
     // düzeltilen fişteki personel. "Personel" alanı yalnız prim kategorisinde çıkar.
@@ -798,7 +843,7 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
     let currency = RwSignal::new(old_input.map_or(Currency::Try, |i| i.currency));
     // Para birimi etkin hesapların para birimiyle başlar; kullanıcı seçtiyse (ya da fişten
     // geldiyse) dokunulmaz. Prim fişi TL başlar: primler, maaşlar gibi, TL ödenir.
-    let currency_chosen = RwSignal::new(correcting || premium);
+    let currency_chosen = RwSignal::new(correcting || copying || premium);
     Effect::new(move |_| {
         let list = account_list.get();
         if !currency_chosen.get_untracked()
@@ -940,7 +985,7 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
     };
 
     // Düzeltmede hiçbir alan değişmediyse fiş kesilmez: eski fiş boşuna iptal olmasın.
-    let old_fields = old_input.cloned();
+    let old_fields = kept.cloned();
     let unchanged = move |new: &ExpenseInput| {
         old_fields.as_ref().is_some_and(|old| {
             new.expense_date == old.expense_date
@@ -1086,6 +1131,12 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                     }}
                 </h1>
             </div>
+            {copied_from.map(|(source_id, title)| view! {
+                <p class=crate::sales_invoice::COPY_NOTE data-kopya="">
+                    <A href=format!("/giderler/{source_id}") attr:class="font-medium text-sky-800 hover:underline">{title}</A>
+                    " fişinin kopyası. Kategori, ödeme yeri ve tutar aynıdır; tarih bugündür. Tutarı ve belge numarasını denetleyin, sonra fişi kesin."
+                </p>
+            })}
             <p class=LEAD>
                 {if correcting {
                     "Yanlış alanı düzeltin, sonra \"Düzeltilmiş fişi kes\"e basın. Eski fiş iptal edilir ve yerine bu fiş kesilir; belge ekleri yeni fişe geçer."
@@ -1105,6 +1156,7 @@ fn ExpenseEditor(#[prop(optional)] replaces: Option<Expense>) -> impl IntoView {
                             aria-invalid=errors.invalid("expense_date")
                         />
                     </Field>
+                    <DateWarnings date=date currency=currency class="order-last col-span-full" />
                     <Field
                         label="Kategori"
                         error=errors.get("category_id")

@@ -50,6 +50,9 @@ Sütunlar: kural, Dirhem'deki karşılığı, kuralı denetleyen test. "—" oto
 | Kaydetme hatasında formun altındaki kutu kaç yerde düzeltme gerektiğini söyler. Odak ilk hatalı alana gider. Sekme başlığı "Hata: " ile başlar. | `ui::ErrorAlert` (`role="alert"`), `fix_summary` | `standard`, senaryolar |
 | Hata metni ne yapılacağını söyler: "Unvanı yazın." Metinde "lütfen", "geçersiz", "hatalı giriş" yoktur. | Sunucu ve `ui::ClientErrors` | — |
 | Alanlar kaydetmeye basınca denetlenir; yazarken denetlenmez. Bir basışta bütün hatalar görünür. | `ClientErrors` | senaryolar |
+| Belge formu, kayıtta çıkacak sorunu tarih seçilince söyler: dönem kilitli, kur yok, kur eski. Kutu tarih alanlarının altındadır; cümle ve düğmeler kayıttaki hatanınkilerle aynıdır. | `ui::DateWarnings` (`GET /api/v1/date-check`) | `shortcuts` |
+| Kasa ya da banka hesabı seçilince bakiyesi alanın altında yazar. Boş kasada "Kasa eksiye düşemez" eklenir. | `money_ui::AccountSelect` | `shortcuts` |
+| Yinelenen belge sıfırdan yazılmaz: "Aynısından yeni" formu o belgenin bilgileriyle açar (`?kopya=`). Tarih bugündür; belgeye özel bilgi (belge numarası, SKT, parti) boş gelir. Kayıt kullanıcı kaydedince oluşur. | Satış, alış ve masraf fişi editörleri | `shortcuts` |
 | Alanın genişliği beklenen içeriğe uyar. Sayı alanı sağa yaslıdır; telefonda sayı klavyesi açılır. | `ui::sized_input`, `TextField numeric=`, `inputmode` | — |
 | Bir formda tek birincil düğme vardır. Düğmenin metni işi söyler: "Kaydet", "Faturayı kes". "Tamam" ve "Evet" yazılmaz. | `ui::PRIMARY_BUTTON`, `SECONDARY_BUTTON`, `FormActions` | — |
 | Silen ya da geri alınamayan işlemin düğmesi kırmızıdır ve işlemden önce onay sorulur. Odak "Vazgeç"te başlar. | `ui::DANGER_BUTTON`, `ui::Confirm`, `ConfirmButton` | senaryolar |
@@ -73,7 +76,13 @@ Sütunlar: kural, Dirhem'deki karşılığı, kuralı denetleyen test. "—" oto
 | Durum | Biçim | Karşılığı |
 |---|---|---|
 | İş bitti | Kısa bildirim, altta ortada. 4–9 saniye durur; uzun metin daha uzun durur. | `ui::Toasts` (`role="status"`) |
-| İş yapılamadı | Sayfada duran kırmızı kutu. Hata hiçbir zaman yalnız kısa bildirimle verilmez. | `ui::ErrorAlert`, `LoadError` (`role="alert"`) |
+| İş yapılamadı | Sayfada duran kırmızı kutu. Hata hiçbir zaman yalnız kısa bildirimle verilmez. | `ui::ErrorAlert`, `LoadError`, `ErrorNote` (`role="alert"`) |
+| Hatanın ardından yapılacak iş | Kutudaki düğme: "Kuru gir", "Dönem kilidini aç", "Kasaya koy". Düğmeyi sunucu verir; iznini taşımayan görmez. Açılan sayfa eksiği dolu getirir (gün, para birimi, kasa). Formda kaydedilmemiş bilgi varsa düğme yeni sekmede açılır. | `ApiError::guided` → `Problem::actions` |
+| Kayıt bulunamadı | Cümle kaydın adını söyler: "Fatura bulunamadı. Silinmiş olabilir." Kutuda listeye dönen düğme vardır. | `error::missing` |
+| Liste ya da bölüm yüklenemedi | Kırmızı kutu ve "Yeniden dene". Yalnız yüklenemeyen bölüm yeniden yüklenir; sayfa yenilenmez, formdaki bilgi kalır. Kayıt ya da izin yoksa düğme çıkmaz. | `ui::LoadError`, `problems.rs` |
+| Sunucuya ulaşılamadı | Okuma isteği üç kez kendiliğinden yeniden denenir (~5 sn). Sonra neden yazılır: ağ yok, program yeniden başlıyor ya da cevap okunamadı. Yazma isteği yeniden denenmez. | `api::Fetch`, `api::ApiError` |
+| Beklenmeyen hata | Kutuda altı harfli hata kodu ve "Kodu kopyala". Ayrıntı kullanıcıya gösterilmez; aynı kodla "Hata kayıtları"na yazılır. | `failures.rs`, `/hata-kayitlari` |
+| Oturum bitti | Sayfanın üstünde sarı çubuk; kullanıcı parolasını yazar. Giriş sayfasına atılmaz, formdaki bilgi kalır. | `login::ReLogin` |
 | Dikkat edilecek durum | Sayfada duran sarı kutu; metin "Dikkat:" ile başlayabilir. | Sayfanın kendi kutusu |
 | Geri alınamayan işlem | Onay penceresi. Pencere yalnız evet/hayır sorusu içindir. | `ui::Confirm` (`role="alertdialog"`) |
 | Küçük form ya da ayrıntı | Sayfanın içinde, ilgili düğmenin altında açılan bölüm. Pencere değildir. | `ui::Panel` |
@@ -87,6 +96,8 @@ Sütunlar: kural, Dirhem'deki karşılığı, kuralı denetleyen test. "—" oto
 | Klavye odağı her öğede aynı görünür: 3 px koyu mavi çerçeve. Metin kutusunda kenar ve halka aynı rengi alır. | `input.css` (`:focus-visible`), `ui::INPUT` | `standard` |
 | Yapışkan üst çubuk odaklanan öğeyi örtmez. | `input.css` (`scroll-padding-top`) | — |
 | Esc açık bölümü, menüyü ya da pencereyi kapatır. Odak onu açan düğmeye döner. | `ui::Panel`, `PageActions`, `Confirm`, `help.rs` | senaryolar |
+| Ctrl+S (Mac'te ⌘S) açık formu kaydeder: imlecin durduğu form, yoksa editörün "Taslağı kaydet" düğmesi (`data-kaydet`), yoksa sayfadaki tek form. Onay penceresi açıkken çalışmaz. | `page::install_save_shortcut` | `shortcuts` |
+| "/" imleci arama kutusuna götürür. Kutu boşken "Son açılanlar" görünür: kullanıcının en son açtığı sekiz kayıt. Liste tarayıcıda, kullanıcı başına tutulur. | `search.rs`, `recent.rs` | `shortcuts` |
 | Basılacak alan en az 24 × 24 px'tir. Yalnız ikonlu düğme 40 × 40 px'tir. | `ui::ICON_LINK`, `Checkbox` | `axe` (`target-size`) |
 | Hareket isteyen geçişler, hareketi azaltmak isteyende çalışmaz. | `motion-safe:` | — |
 
@@ -142,8 +153,9 @@ GOV.UK kuralları halka açık, tek sorulu sayfalar içindir. Dirhem yoğun, ço
 3. Üst sayfası varsa `ui::BackLink` başlığın üstünde.
 4. Sağ üstteki işlemler `ui::PageActions` ile verildi.
 5. Alanlar `ui::Field` ya da `TextField` ile yazıldı. Hata metni ne yapılacağını söylüyor.
-6. Kaydetme hatası `ui::ErrorAlert` ile, yükleme hatası `ui::LoadError` ile gösteriliyor.
+6. Kaydetme hatası `ui::ErrorAlert` ile, yükleme hatası `ui::LoadError` ile gösteriliyor. İstekler `api::Fetch` ile gidiyor (`send` değil). Sunucu olmayan kaydı `error::missing` ile, ardından yapılacak işi olan hatayı `ApiError::guided` ile veriyor.
 7. Boş liste `ui::EmptyState` ile gösteriliyor.
+8. Belge formunda tarih alanlarının altında `ui::DateWarnings` var. Kaydetmesi form gönderimi olmayan editörde "Taslağı kaydet" düğmesi `data-kaydet` taşıyor. Kayıt sayfasının adres başı `recent::KINDS` içinde.
 8. Geri alınamayan işlem `ui::Confirm` ile soruluyor.
 9. Tablo başlık hücreleri `scope="col"` taşıyor; sayılar sağa yaslı.
 10. Grafik varsa 3.7'ye uyuyor: sayılar tabloda da var, grafiğin adı içindekini söylüyor.
@@ -157,6 +169,8 @@ GOV.UK kuralları halka açık, tek sorulu sayfalar içindir. Dirhem yoğun, ço
 | `e2e/run.sh standard` | Tek `<h1>`, sekme başlığı, geri bağlantısının yeri, tablo `scope`'u, "Ana içeriğe geç", odak çerçevesi, sayfa değişince odak, alan hatası |
 | `e2e/run.sh responsive` | 390 px'te yatay taşma; "İşlemler" menüsü ve yardım paneli ekranda kalır |
 | `e2e/run.sh help` | Her sayfanın yardım metni açılır |
+| `e2e/run.sh errors` | Hata kutusunun düğmeleri, "Yeniden dene", kendiliğinden yeniden deneme, hata kodu, oturum bitince yeniden giriş |
+| `e2e/run.sh shortcuts` | Tarih uyarısı, hesap bakiyesi, "Aynısından yeni", Ctrl+S, "Son açılanlar" |
 | `cargo test -p dirhem-web` | Yardım metinlerinin yazım kuralları; her menü adresinin yardım konusu; sekme başlığının biçimi |
 
 axe kuralların bir bölümünü bulur. Okunurluk, iş akışı ve metin kuralları gözden geçirme ister.

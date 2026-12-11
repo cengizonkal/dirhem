@@ -414,7 +414,10 @@ async fn open_stock(
     let mut tx = state.db.begin().await?;
     if !already_done(&mut tx, input.id).await? {
         if lock.is_some_and(|lock| input.counted_on <= lock) {
-            return Err(ApiError::Conflict("Dönem kilitli.".to_owned()));
+            return Err(ApiError::guided(
+                "Dönem kilitli.".to_owned(),
+                [crate::error::period_lock_action()],
+            ));
         }
         let plan = plan_stock(&mut tx, &input).await?;
         sqlx::query(

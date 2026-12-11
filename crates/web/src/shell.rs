@@ -16,6 +16,7 @@ use leptos_router::components::{A, Outlet};
 use crate::api;
 use crate::app::Session;
 use crate::help::{HelpButton, HelpPanel};
+use crate::login::ReLogin;
 use crate::page::{self, SkipLink};
 use crate::search::GlobalSearch;
 use crate::ui::UnsavedBar;
@@ -156,6 +157,11 @@ const GROUPS: &[Group] = &[
             guarded("Açılış (geçiş günü)", "/acilis", Permission::SettingsEdit),
             guarded("Güncelleme", "/guncelleme", Permission::SettingsEdit),
             guarded("Yedek", "/yedek", Permission::SettingsEdit),
+            guarded(
+                "Hata kayıtları",
+                "/hata-kayitlari",
+                Permission::SettingsEdit,
+            ),
             guarded("Verileri sil", "/verileri-sil", Permission::SettingsEdit),
             link("Baskı denemesi", "/baski-denemesi"),
         ],
@@ -438,16 +444,19 @@ pub fn Shell() -> impl IntoView {
         spawn_local(async move {
             // Sunucuya ulaşılamasa da arayüz giriş ekranına döner; oturum sunucuda süresi dolunca düşer.
             let _ = api::logout().await;
+            session.expired.set(false);
             session.user.set(None);
         });
     };
 
     let server = LocalResource::new(api::health);
     page::focus_main_on_navigation();
+    page::install_save_shortcut();
 
     view! {
         <div class="flex flex-1">
             <SkipLink />
+            <ReLogin />
             <Show when=move || menu_open.get()>
                 <button
                     type="button"

@@ -16,10 +16,9 @@ use dirhem_api_types::{
 };
 use dirhem_domain::format;
 use dirhem_domain::reminders::{self as rules, DueLine};
-use js_sys::{Function, Reflect};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos::wasm_bindgen::{JsCast, JsValue};
+use leptos::wasm_bindgen::JsCast;
 use leptos_router::components::A;
 use time::{Date, Duration};
 use uuid::Uuid;
@@ -30,7 +29,7 @@ use crate::recurring_expenses_page::RunPanel;
 use crate::share::{SharePdf, file_safe};
 use crate::ui::{
     ClientErrors, ConfirmButton, EmptyState, Field, FormErrors, INPUT, LEAD, LoadError, TextField,
-    Toasts,
+    Toasts, copy_text,
 };
 
 const CARD: &str = "rounded-xl bg-white p-4 shadow-sm";
@@ -90,23 +89,6 @@ fn last_text(entry: &ReminderLogEntry) -> String {
         text.push_str(note);
     }
     text
-}
-
-/// Panoya kopyalar (`navigator.clipboard`); tarayıcı izin vermezse `false`.
-fn copy_text(text: &str) -> bool {
-    let navigator = window().navigator();
-    let Ok(clipboard) = Reflect::get(&navigator, &JsValue::from_str("clipboard")) else {
-        return false;
-    };
-    if clipboard.is_undefined() || clipboard.is_null() {
-        return false;
-    }
-    let Ok(write) = Reflect::get(&clipboard, &JsValue::from_str("writeText"))
-        .and_then(|f| f.dyn_into::<Function>())
-    else {
-        return false;
-    };
-    write.call1(&clipboard, &JsValue::from_str(text)).is_ok()
 }
 
 /// Kalemin belgesine bağlantı.

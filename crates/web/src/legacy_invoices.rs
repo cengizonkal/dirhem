@@ -14,6 +14,7 @@ use leptos_router::hooks::use_location;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError, get, read};
 use crate::ui::{
     BackLink, Badge, CARD_LINK, CARD_LIST, EmptyState, FilterField, INPUT, LIST_CARD, LoadError,
@@ -51,7 +52,7 @@ pub async fn legacy_invoices(
     read(
         Request::get("/api/v1/legacy-invoices")
             .query(params)
-            .send()
+            .fetch()
             .await?,
     )
     .await

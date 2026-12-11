@@ -578,7 +578,7 @@ pub fn RunPanel(
             {move || match loaded.get() {
                 None => view! { <p class="px-5 py-4 text-slate-500">"Yükleniyor…"</p> }.into_any(),
                 Some(Err(e)) => {
-                    view! { <p role="alert" class="px-5 py-4 text-red-700">{e.message()}</p> }.into_any()
+                    view! { <div class="px-5 pb-4"><LoadError message=e.message() /></div> }.into_any()
                 }
                 Some(Ok(t)) => view! { <RunForm template=t period on_done on_close /> }.into_any(),
             }}

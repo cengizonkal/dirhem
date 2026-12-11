@@ -11,19 +11,22 @@
 use std::time::Duration;
 
 use dirhem_api_types::{FieldError, Permission, ProblemCode};
-use dirhem_domain::format;
+use dirhem_domain::{Currency, format};
+use js_sys::{Function, Reflect};
 use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 use rust_decimal::Decimal;
 
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
-use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
 
-use crate::api::ApiError;
+use crate::api::{self, ApiError};
 use crate::app::Session;
+use crate::problems::{self, Extras};
 
 /// Metin kutularının ortak görünümü. Odakta çerçeve kalınlaşır ve koyulaşır (kenar + halka, 3 px):
 /// öteki öğelerin odak çerçevesiyle (`input.css`, `:focus-visible`) aynı renk ve kalınlık.
@@ -647,9 +650,12 @@ pub enum Tone {
 /// Formun genel hata kutusu. Hata çıkınca ekran formun ilk hatalı alanına (yoksa kutunun
 /// kendisine) kayar: uzun formda kutu ekranın dışında kalırsa "Kaydet"e basınca hiçbir şey
 /// olmamış gibi görünür.
+///
+/// Sunucu hataya yapılabilecek işleri eklediyse kutuda düğme olarak durur ("Kuru gir", "Dönem
+/// kilidini aç"); beklenmeyen hatada hata kodu ve "Kodu kopyala" çıkar (`ProblemExtras`).
 #[component]
 pub fn ErrorAlert(message: RwSignal<Option<String>>) -> impl IntoView {
-    let node = NodeRef::<html::P>::new();
+    let node = NodeRef::<html::Div>::new();
     Effect::new(move |_| {
         if message.with(Option::is_some)
             && let Some(alert) = node.get()
@@ -662,16 +668,224 @@ pub fn ErrorAlert(message: RwSignal<Option<String>>) -> impl IntoView {
     view! {
         <Show when=move || message.with(Option::is_some)>
             // İşaret (`data-form-error`): sekme başlığı "Hata: " ile başlar (`page.rs`).
-            <p
+            <div
                 node_ref=node
                 role="alert"
                 data-form-error=""
                 class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800"
             >
-                {move || message.get()}
-            </p>
+                <p>{move || message.get()}</p>
+                {move || {
+                    message
+                        .get()
+                        .map(|text| view! { <ProblemExtras extras=problems::extras_of(&text) /> })
+                }}
+            </div>
         </Show>
     }
+}
+
+/// Sayfanın içinde duran hata kutusu: sunucunun bir işi neden yapmadığını söyleyen cümle ve
+/// varsa düğmeleri. Form kutusu (`ErrorAlert`) ve yükleme kutusu (`LoadError`) dışında kalan
+/// yerler içindir (ör. "Faturayı kes" ön izlemesindeki kur sorunu). `actions` verilmezse
+/// cümlenin ekleri aranır (`problems.rs`).
+#[component]
+pub fn ErrorNote(
+    #[prop(into)] text: String,
+    #[prop(optional)] actions: Option<Vec<dirhem_api_types::ProblemAction>>,
+) -> impl IntoView {
+    let extras = match actions {
+        Some(actions) => Extras {
+            actions,
+            ..Extras::default()
+        },
+        None => problems::extras_of(&text),
+    };
+    view! {
+        <div role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            <p>{text}</p>
+            <ProblemExtras extras />
+        </div>
+    }
+}
+
+/// Belge tarihinin ön uyarıları: kullanıcı tarihi ya da para birimini seçince dönem kilidi ve kur
+/// denetlenir (`GET /api/v1/date-check`). Sorun, "Kaydet"e basmadan önce alanların altında
+/// görünür; cümle ve düğmeler kayıttaki hatanınkilerle aynıdır ("Dönem kilidini aç", "Kuru gir").
+///
+/// Sorun yoksa hiçbir şey çizilmez. Denetim cevap vermezse de bir şey çizilmez: asıl denetim
+/// kayıttadır. `class` sarıcının sınıfıdır (ızgarada `col-span-full`).
+#[component]
+pub fn DateWarnings(
+    /// `<input type="date">` değeri: `2026-11-24`.
+    #[prop(into)]
+    date: Signal<String>,
+    /// Belgenin para birimi; verilmezse TL (kilit ve rapor kuru denetlenir).
+    #[prop(optional, into)]
+    currency: Option<Signal<Currency>>,
+    #[prop(optional)] class: &'static str,
+) -> impl IntoView {
+    let asked = move || (date.get(), currency.map_or(Currency::Try, |c| c.get()));
+    let found = LocalResource::new(move || {
+        let (text, currency) = asked();
+        async move {
+            // Kullanıcı yılı yazarken ara değerler gelir ("0002-01-01"); onlar sorulmaz.
+            let whole = crate::money_ui::parse_iso(&text).is_some_and(|d| d.year() >= 2000);
+            if !whole {
+                return Vec::new();
+            }
+            // Yazma sürerken her tuş için sorulmaz.
+            api::pause(250).await;
+            if date.try_get_untracked().as_deref() != Some(text.as_str()) {
+                return Vec::new();
+            }
+            api::date_check(text, currency)
+                .await
+                .map(|check| check.warnings)
+                .unwrap_or_default()
+        }
+    });
+    move || {
+        let warnings = found.get().unwrap_or_default();
+        (!warnings.is_empty()).then(|| {
+            view! {
+                <div class=format!("space-y-2 {class}") data-tarih-uyarisi="">
+                    {warnings
+                        .into_iter()
+                        .map(|warning| {
+                            if warning.blocks {
+                                view! { <ErrorNote text=warning.text actions=warning.actions /> }
+                                    .into_any()
+                            } else {
+                                view! {
+                                    <div
+                                        role="status"
+                                        class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                                    >
+                                        <p>{warning.text}</p>
+                                        <ProblemExtras extras=Extras {
+                                            actions: warning.actions,
+                                            ..Extras::default()
+                                        } />
+                                    </div>
+                                }
+                                    .into_any()
+                            }
+                        })
+                        .collect_view()}
+                </div>
+            }
+        })
+    }
+}
+
+/// Hata kutusundaki düğme: kırmızı zeminde beyaz, kutunun yazısıyla aynı boyda.
+// Rengi kutudan alır: kırmızı hata kutusunda kırmızı, sarı uyarı kutusunda kahverengi.
+const ALERT_BUTTON: &str = "inline-flex min-h-8 items-center rounded-lg border border-current/30 bg-white px-3 py-1.5 text-sm font-medium hover:bg-white/60 disabled:opacity-60";
+
+/// Hatanın ekleri (`problems.rs`): sunucunun önerdiği işlerin düğmeleri ve beklenmeyen hatanın
+/// kodu. Düğme, iznini taşımayan kullanıcıya görünmez. Formda kaydedilmemiş değişiklik varsa
+/// düğme yeni sekmede açılır: kullanıcı eksiği orada tamamlar, form bu sekmede bekler.
+#[component]
+fn ProblemExtras(extras: Extras) -> impl IntoView {
+    let session = expect_context::<Session>();
+    let toasts = expect_context::<Toasts>();
+    let dirty = use_context::<Unsaved>().map(|unsaved| unsaved.dirty);
+    let leaves_form = move || dirty.is_some_and(|dirty| dirty.get());
+    let allowed = move |needs: Option<Permission>| {
+        needs.is_none_or(|permission| {
+            session
+                .user
+                .with(|user| user.as_ref().is_some_and(|u| u.can(permission)))
+        })
+    };
+    let actions: Vec<_> = extras
+        .actions
+        .into_iter()
+        .filter(|action| allowed(action.needs))
+        .collect();
+    let buttons = (!actions.is_empty()).then(|| {
+        view! {
+            <p class="mt-2 flex flex-wrap gap-2">
+                {actions
+                    .into_iter()
+                    .map(|action| {
+                        view! {
+                            // Düz bağlantı: yönlendirici aynı sekmedekini sayfa değişimi olarak
+                            // açar; `target` taşıyanı tarayıcıya bırakır.
+                            <a
+                                href=action.href
+                                class=ALERT_BUTTON
+                                target=move || leaves_form().then_some("_blank")
+                            >
+                                {action.label}
+                                <Show when=leaves_form>" (yeni sekmede)"</Show>
+                            </a>
+                        }
+                    })
+                    .collect_view()}
+            </p>
+        }
+    });
+    let code = extras.reference.map(|reference| {
+        let can_open = allowed(Some(Permission::SettingsEdit));
+        let record = format!("/hata-kayitlari?kod={reference}");
+        let copied = reference.clone();
+        let copy = move |_| {
+            // Kod tek başına yeter; sayfanın adresi hatanın nerede çıktığını söyler.
+            let page = window().location().pathname().unwrap_or_default();
+            if copy_text(&format!("Dirhem hata kodu: {copied} (sayfa: {page})")) {
+                toasts.show("Hata kodu kopyalandı.");
+            } else {
+                toasts.show("Kopyalanamadı; kodu elle yazın.");
+            }
+        };
+        view! {
+            <p class="mt-2 flex flex-wrap items-center gap-2">
+                <span>
+                    "Hata kodu: "
+                    <strong class="font-mono tracking-wider" data-hata-kodu="">{reference}</strong>
+                </span>
+                <button type="button" class=ALERT_BUTTON on:click=copy>
+                    "Kodu kopyala"
+                </button>
+                {can_open
+                    .then(|| {
+                        view! {
+                            <a
+                                href=record
+                                class=ALERT_BUTTON
+                                target=move || leaves_form().then_some("_blank")
+                            >
+                                "Hata kaydını aç"
+                                <Show when=leaves_form>" (yeni sekmede)"</Show>
+                            </a>
+                        }
+                    })}
+            </p>
+        }
+    });
+    view! {
+        {buttons}
+        {code}
+    }
+}
+
+/// Panoya kopyalar (`navigator.clipboard`); tarayıcı izin vermezse `false`.
+pub fn copy_text(text: &str) -> bool {
+    let navigator = window().navigator();
+    let Ok(clipboard) = Reflect::get(&navigator, &JsValue::from_str("clipboard")) else {
+        return false;
+    };
+    if clipboard.is_undefined() || clipboard.is_null() {
+        return false;
+    }
+    let Ok(write) = Reflect::get(&clipboard, &JsValue::from_str("writeText"))
+        .and_then(|f| f.dyn_into::<Function>())
+    else {
+        return false;
+    };
+    write.call1(&clipboard, &JsValue::from_str(text)).is_ok()
 }
 
 /// Hata kutusunun formundaki ilk hatalı alanı (`aria-invalid="true"`) ortaya kaydırıp odaklar;
@@ -1013,13 +1227,69 @@ pub fn error_row(text: String, columns: u32) -> AnyView {
     .into_any()
 }
 
-/// Yüklenemeyen listenin ya da bölümün hata kutusu.
+/// Yüklenemeyen listenin ya da bölümün hata kutusu. Altında "Yeniden dene" durur; kayıt yoksa
+/// ya da izin yoksa düğme çıkmaz (yeniden denemek sonucu değiştirmez), sunucunun önerdiği
+/// düğmeler çıkar ("Satış faturalarını aç").
+///
+/// "Yeniden dene" sayfayı yenilemez: yalnız başarısız olan yüklemeler yeniden çalışır
+/// (`problems::retry`); formdaki bilgi kaybolmaz. Hiçbir yükleme yeniden başlamazsa (veri
+/// kaynakla yüklenmemiştir) sunucuya ulaşılıp ulaşılmadığına bakılır ve sayfa yenilenir. Sayfa,
+/// sunucu cevap vermiyorken yenilenmez: tarayıcının boş hata sayfası açılırdı.
 #[component]
 pub fn LoadError(#[prop(into)] message: String) -> impl IntoView {
+    let extras = problems::extras_of(&message);
+    let can_retry = !extras.no_retry;
+    let busy = RwSignal::new(false);
+    // Yeniden denemenin sonucu, kutu yerinde kaldıysa.
+    let still = RwSignal::new(None::<String>);
+    let retry = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        still.set(None);
+        let before = api::requests_started();
+        problems::retry();
+        spawn_local(async move {
+            // Yeniden başlayan yükleme isteğini bu arada yollar.
+            api::pause(60).await;
+            if api::requests_started() != before {
+                // Yükleme sürüyor: sonuç gelince sayfa bu kutuyu kaldırır ya da yeniden çizer.
+                return;
+            }
+            match api::health().await {
+                Ok(_) => {
+                    let _ = window().location().reload();
+                }
+                Err(error) => {
+                    // Kutu bu arada sayfadan kalkmış olabilir.
+                    let _ = still.try_set(Some(error.message()));
+                    let _ = busy.try_set(false);
+                }
+            }
+        });
+    };
     view! {
-        <p role="alert" class="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
-            {message}
-        </p>
+        <div role="alert" class="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
+            <p>{message}</p>
+            <ProblemExtras extras />
+            {can_retry
+                .then(|| {
+                    view! {
+                        <p class="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                class=ALERT_BUTTON
+                                disabled=move || busy.get()
+                                on:click=retry
+                            >
+                                {move || if busy.get() { "Deneniyor…" } else { "Yeniden dene" }}
+                            </button>
+                            {move || still.get().map(|text| view! { <span>{text}</span> })}
+                        </p>
+                    }
+                })}
+        </div>
     }
 }
 

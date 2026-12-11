@@ -15,7 +15,7 @@ use time::Date;
 use crate::api_ops;
 use crate::buying_ui::{parse_iso, query_param};
 use crate::money_ui::money;
-use crate::ui::{ErrorAlert, LEAD, PRIMARY_BUTTON, Toasts, can};
+use crate::ui::{ErrorAlert, LEAD, LoadError, PRIMARY_BUTTON, Toasts, can};
 
 const CARD: &str = "rounded-xl bg-white p-4 shadow-sm";
 const LINK: &str = "text-sky-800 hover:underline";
@@ -144,12 +144,7 @@ pub fn WeeklyPage() -> impl IntoView {
                 {move || match report.get() {
                     Some(Ok(report)) => view! { <ReportView report /> }.into_any(),
                     Some(Err(message)) => {
-                        view! {
-                            <p role="alert" class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
-                                {format!("Özet yüklenemedi: {message}")}
-                            </p>
-                        }
-                            .into_any()
+                        view! { <LoadError message=format!("Özet yüklenemedi: {message}") /> }.into_any()
                     }
                     // Özet seçilmedi: liste boşsa henüz özet yoktur, değilse yükleniyordur.
                     None => match weeks.get() {

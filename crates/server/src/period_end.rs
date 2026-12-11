@@ -192,8 +192,9 @@ async fn save_settings(
     authz::require(&user, Permission::PeriodLock)?;
     let groups = clean_groups(&input.account_groups)?;
     if !settings::load(&state.db).await?.configured {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::guided(
             "Önce firma ayarlarını kaydedin.".to_owned(),
+            [crate::error::settings_action()],
         ));
     }
     let mut tx = state.db.begin().await?;
@@ -365,11 +366,14 @@ async fn compute_revaluation(
                 rate_date: rate.rate_date,
                 stale: rate.stale,
             }),
-            Err(ApiError::Conflict(message)) => {
-                problems.push(message);
-                None
-            }
-            Err(other) => return Err(other),
+            // Kur yok: değerleme önizlemesi bunu sorun olarak listeler.
+            Err(error) => match error.conflict_message() {
+                Some(message) => {
+                    problems.push(message.to_owned());
+                    None
+                }
+                None => return Err(error),
+            },
         };
         rates_found.insert(currency.code(), (currency, found));
     }

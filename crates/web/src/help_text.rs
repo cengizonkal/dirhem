@@ -138,6 +138,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["acilis-kalemi", _] => &OPENING_ITEM,
         ["guncelleme"] => &UPDATE,
         ["yedek"] => &BACKUP,
+        ["hata-kayitlari"] => &ERROR_LOG,
         ["verileri-sil"] => &ERASE,
         ["baski-denemesi"] => &PRINT_TRIAL,
         _ => return None,
@@ -164,8 +165,10 @@ pub static GENERAL: Topic = Topic {
         "Arama: Üstteki kutu faturayı, teklifi, tahsilatı, ödemeyi, çeki, eski faturayı, ürünü ve \
          cariyi bulur. Faturayı numarasıyla ya da \"Matbu no\" ile arayabilirsiniz. Çeki çek \
          numarasıyla arayın. Sonuç çeki getiren tahsilatı açar.",
+        "Son açılanlar: Arama kutusu boşken, kutuya basın. Dirhem en son açtığınız sekiz kaydı \
+         gösterir. Liste bu tarayıcıda durur ve yalnız size görünür.",
         "Klavye: / tuşu imleci arama kutusuna götürür. ↑ ve ↓ tuşları sonuçlar arasında gezer. \
-         Enter tuşu seçili sonucu açar.",
+         Enter tuşu seçili sonucu açar. Ctrl ve S tuşları birlikte açık formu kaydeder.",
         "Tutarları 1.234,56 biçiminde yazın. Binlik ayracı nokta, kuruş ayracı virgüldür.",
         "Belge ekleri: Bir kayda fotoğraf ya da PDF ekleyebilirsiniz. Dosya en çok 15 MB \
          olabilir. Dirhem büyük fotoğrafı küçültür ve JPEG olarak saklar. Fotoğraftaki yazı \
@@ -182,6 +185,25 @@ pub static GENERAL: Topic = Topic {
          altındaki \"Geçmiş\" kutusu bu kayıtları gösterir.",
         "Menüde bir sayfayı ya da düğmeyi göremiyorsanız, rolünüzde o izin yoktur. İzin için \
          yöneticinize sorun.",
+        "Hata kutusu: Bir iş yapılamazsa, Dirhem nedeni kırmızı bir kutuda yazar. Kutudaki düğme \
+         eksiği tamamlayacağınız sayfayı açar. Örnek: \"Kuru gir\" düğmesi \"Kurlar\" sayfasını o \
+         günle açar. Formda kaydedilmemiş bilgi varsa, sayfa yeni sekmede açılır. Form eski \
+         sekmede bekler.",
+        "Tarih uyarısı: Belge formunda tarihi seçtiğinizde Dirhem dönem kilidine ve kura bakar. \
+         Sorun varsa, tarihin altında bir kutu çıkar. Kutudaki düğme sorunu gidereceğiniz sayfayı \
+         açar.",
+        "Kasa ya da banka hesabını seçtiğinizde, hesabın bakiyesi alanın altında yazar.",
+        "\"Aynısından yeni\": Faturanın, alışın ve masraf fişinin \"İşlemler\" menüsündedir. Yeni \
+         form o belgenin bilgileriyle açılır. Tarih bugündür. Bilgileri denetleyin, sonra \
+         kaydedin.",
+        "\"Yeniden dene\": Bir liste yüklenemezse bu düğmeye basın. Dirhem yalnız yüklenemeyen \
+         bölümü yeniden yükler. Formdaki bilgiler silinmez.",
+        "Hata kodu: Beklenmeyen bir hatada kutu altı harfli bir kod gösterir. \"Kodu kopyala\" \
+         düğmesine basın ve kodu yöneticinize gönderin. Yönetici kaydı \"Hata kayıtları\" \
+         sayfasında bulur.",
+        "Oturum: Uzun süre işlem yapmazsanız oturum kapanır. Sayfanın üstünde sarı bir çubuk \
+         çıkar. Parolanızı çubuğa yazın. Sayfadaki bilgiler silinmez. Sonra yarım kalan işi \
+         yeniden yapın.",
     ],
     related: &[("Ana sayfa", "/"), ("Hatırlatmalar", "/hatirlatmalar")],
 };
@@ -4164,6 +4186,43 @@ static BACKUP: Topic = Topic {
         ("Güncelleme", "/guncelleme"),
         ("Değişiklik geçmişi", "/gecmis"),
     ],
+};
+
+static ERROR_LOG: Topic = Topic {
+    title: "Hata kayıtları",
+    about: "Bu sayfa Dirhem'in beklenmeyen hatalarını listeler. Her kaydın 6 haneli bir kodu \
+            vardır. Hatayı gören kullanıcının ekranındaki kırmızı kutuda aynı kod yazar.",
+    steps: &[
+        "Kullanıcının bildirdiği kodu \"Hata kodu\" kutusuna yazın. Liste o kaydı gösterir.",
+        "\"Kaydı kopyala\"ya basın. Dirhem kaydı panoya kopyalar.",
+        "Kaydı destek veren kişiye mesajla gönderin.",
+    ],
+    terms: &[
+        (
+            "Hata kodu",
+            "Hatanın adıdır. Kırmızı hata kutusunda ve bu sayfada aynı kod yazar.",
+        ),
+        (
+            "İstek",
+            "Hatanın çıktığı işin adresidir. Destek veren kişi bu satıra bakar.",
+        ),
+        (
+            "Ayrıntı",
+            "Hatanın teknik açıklamasıdır. Destek veren kişi nedeni bu satırdan bulur.",
+        ),
+        (
+            "Kaydı kopyala",
+            "Kodu, zamanı, sürümü, isteği ve ayrıntıyı tek metin olarak kopyalar.",
+        ),
+    ],
+    notes: &[
+        "Dikkat: Kaydı yalnız destek veren kişiye gönderin. Kayıtta teknik bilgi vardır.",
+        "Dirhem en yeni 200 kaydı saklar. Daha eski kayıtlar kendiliğinden silinir.",
+        "Kırmızı kutudaki \"Hata kaydını aç\" düğmesi bu sayfayı o kod aranmış olarak açar.",
+        "Aynı hata sık çıkıyorsa, önce \"Güncelleme\" sayfasında yeni sürüm olup olmadığına bakın.",
+        "Bu sayfayı \"Firma ayarları\" izni olanlar görür.",
+    ],
+    related: &[("Güncelleme", "/guncelleme"), ("Yedek", "/yedek")],
 };
 
 static ERASE: Topic = Topic {

@@ -276,7 +276,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::sales_invoice)
         .map(Json)
 }
 
@@ -667,7 +667,9 @@ async fn save_draft(
         &audited,
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
     let status = if existing.is_none() {
         StatusCode::CREATED
@@ -900,20 +902,24 @@ async fn preview(
     Path(id): Path<Uuid>,
 ) -> Result<Json<PostPreview>, ApiError> {
     let mut connection = state.db.acquire().await?;
-    let invoice = load(&mut connection, id).await?.ok_or(ApiError::NotFound)?;
+    let invoice = load(&mut connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     if invoice.status != DocumentStatus::Draft {
         return Err(ApiError::Conflict("Fatura zaten kesinleşmiş.".to_owned()));
     }
     let (_, shortages) = plan_lots(&mut connection, id, invoice.invoice_date, false).await?;
-    let (rate, eur_rate, rate_problem) = {
+    let (rate, eur_rate, rate_problem, rate_actions) = {
         let eur = rates::rate_for(&state.db, invoice.invoice_date, Currency::Eur).await;
         let own = match invoice.currency {
             Currency::Try | Currency::Eur => None,
             other => Some(rates::rate_for(&state.db, invoice.invoice_date, other).await),
         };
-        let problem = match (&eur, &own) {
-            (Err(error), _) | (_, Some(Err(error))) => Some(error.to_string()),
-            _ => None,
+        let (problem, actions) = match (&eur, &own) {
+            (Err(error), _) | (_, Some(Err(error))) => {
+                (Some(error.to_string()), error.actions().to_vec())
+            }
+            _ => (None, Vec::new()),
         };
         let eur = eur.ok();
         let rate = match invoice.currency {
@@ -921,7 +927,7 @@ async fn preview(
             Currency::Eur => eur.clone(),
             _ => own.and_then(Result::ok),
         };
-        (rate, eur, problem)
+        (rate, eur, problem, actions)
     };
     let year = invoice.invoice_date.year();
     let (prefix, last): (Option<String>, Option<i32>) = sqlx::query_as(
@@ -938,6 +944,7 @@ async fn preview(
         rate,
         eur_rate,
         rate_problem,
+        rate_actions,
         suggested_form_no: suggested,
         shortages,
         next_invoice_no: invoice_number(
@@ -969,13 +976,17 @@ async fn post_invoice(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or(ApiError::NotFound)?;
+    .ok_or_else(crate::error::missing::sales_invoice)?;
     if invoice != "draft" {
         // Aynı isteğin tekrarı: fatura zaten kesinleşmişse olduğu gibi döner.
-        let current = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+        let current = load(&mut tx, id)
+            .await?
+            .ok_or_else(crate::error::missing::sales_invoice)?;
         return Ok(Json(current));
     }
-    let invoice = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let invoice = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
 
     let mut errors = input::Errors::default();
     if invoice.lines.is_empty() {
@@ -997,10 +1008,13 @@ async fn post_invoice(
     if let Some(lock) = settings.period_lock_date
         && invoice.invoice_date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli: {} ve öncesine fatura kesilemez.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli: {} ve öncesine fatura kesilemez.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     let voided: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM void_forms WHERE form_no = $1)")
@@ -1214,7 +1228,9 @@ async fn post_invoice(
         },
     )
     .await?;
-    let posted = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let posted = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -1259,10 +1275,13 @@ async fn cancel(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (status, invoice_date, invoice_no) = found.ok_or(ApiError::NotFound)?;
+    let (status, invoice_date, invoice_no) =
+        found.ok_or_else(crate::error::missing::sales_invoice)?;
     match status.as_str() {
         "cancelled" => {
-            let current = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+            let current = load(&mut tx, id)
+                .await?
+                .ok_or_else(crate::error::missing::sales_invoice)?;
             return Ok(Json(current));
         }
         "draft" => {
@@ -1275,10 +1294,13 @@ async fn cancel(
     if let Some(lock) = settings.period_lock_date
         && invoice_date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli ({} ve öncesi): bu fatura iptal edilemez. Gerekirse iade faturası kesin.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli ({} ve öncesi): bu fatura iptal edilemez. Gerekirse iade faturası kesin.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     let settled: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
@@ -1355,7 +1377,9 @@ async fn cancel(
         },
     )
     .await?;
-    let cancelled = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }
@@ -1382,7 +1406,9 @@ async fn reissue(
             "Bu kimlik başka bir faturada.".to_owned(),
         ));
     }
-    let original = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let original = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     if original.status != DocumentStatus::Cancelled {
         return Err(ApiError::Conflict(
             "Yalnızca iptal edilmiş fatura yeniden kesilir; önce iptal edin.".to_owned(),
@@ -1450,7 +1476,9 @@ async fn reissue(
         },
     )
     .await?;
-    let draft = load(&mut tx, request.id).await?.ok_or(ApiError::NotFound)?;
+    let draft = load(&mut tx, request.id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(draft)))
 }
@@ -1472,7 +1500,9 @@ async fn pdf(
     Query(options): Query<PdfQuery>,
 ) -> Result<Response, ApiError> {
     let mut connection = state.db.acquire().await?;
-    let invoice = load(&mut connection, id).await?.ok_or(ApiError::NotFound)?;
+    let invoice = load(&mut connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     if invoice.status != DocumentStatus::Posted {
         return Err(ApiError::Conflict(
             "Yalnızca kesinleşmiş fatura basılır.".to_owned(),

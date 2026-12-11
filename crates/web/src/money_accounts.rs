@@ -65,6 +65,19 @@ pub fn MoneyAccounts() -> impl IntoView {
         let navigate = navigate.clone();
         move |_| navigate(LIST, Default::default())
     };
+    // "Kasa eksiye düşer" hatasının düğmeleri sayfayı form açık getirir: `?virman=` o kasaya
+    // virmanı, `?koy=` o kasaya sahip hareketini ("Kasaya koydu") açar.
+    Effect::new(move |_| {
+        let account =
+            |key: &str| query.with(|q| q.get_str(key).and_then(|id| id.parse::<Uuid>().ok()));
+        if let Some(into) = account("virman") {
+            cash_form.set(Some(CashForm::Transfer { into: Some(into) }));
+        } else if let Some(into) = account("koy") {
+            cash_form.set(Some(CashForm::Owner {
+                deposit_into: Some(into),
+            }));
+        }
+    });
 
     view! {
         <PageHeader

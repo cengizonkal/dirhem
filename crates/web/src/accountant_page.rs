@@ -19,6 +19,7 @@ use time::{Date, Month};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{File, FilePropertyBag};
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError, get};
 use crate::api_month;
 use crate::sales_invoice::{iso, today};
@@ -83,9 +84,9 @@ fn save_file(bytes: &[u8], name: &str, mime: &str) -> Result<(), JsValue> {
 async fn download_package(month: &str) -> Result<(), String> {
     let url = format!("/api/v1/accountant-package?month={month}");
     let response = gloo_net::http::Request::get(&url)
-        .send()
+        .fetch()
         .await
-        .map_err(|error| ApiError::from(error).message())?;
+        .map_err(|error| error.message())?;
     if !response.ok() {
         return Err(match api::empty(response).await {
             Err(error) => error.message(),

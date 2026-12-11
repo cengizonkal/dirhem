@@ -216,7 +216,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::purchase_invoice)
         .map(Json)
 }
 
@@ -629,7 +629,9 @@ async fn save_draft(
         &audited,
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::purchase_invoice)?;
     tx.commit().await?;
     let status = if old.is_none() {
         StatusCode::CREATED
@@ -692,8 +694,10 @@ pub async fn begin_post(
             .bind(id)
             .fetch_optional(&mut *connection)
             .await?
-            .ok_or(ApiError::NotFound)?;
-    let invoice = load(connection, id).await?.ok_or(ApiError::NotFound)?;
+            .ok_or_else(crate::error::missing::purchase_invoice)?;
+    let invoice = load(connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::purchase_invoice)?;
     if status != "draft" {
         return Ok(Err(invoice));
     }
@@ -704,10 +708,13 @@ pub async fn begin_post(
     if let Some(lock) = period_lock
         && date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     let duplicate: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM purchase_invoices
@@ -876,7 +883,9 @@ async fn post_invoice(
         },
     )
     .await?;
-    let posted = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let posted = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::purchase_invoice)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -900,8 +909,10 @@ async fn cancel(
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or(ApiError::NotFound)?;
-    let invoice = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+            .ok_or_else(crate::error::missing::purchase_invoice)?;
+    let invoice = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::purchase_invoice)?;
     match status.as_str() {
         "cancelled" => return Ok(Json(invoice)),
         "draft" => {
@@ -914,10 +925,13 @@ async fn cancel(
     if let Some(lock) = settings.period_lock_date
         && invoice.invoice_date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli ({} ve öncesi): bu alış iptal edilemez.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli ({} ve öncesi): bu alış iptal edilemez.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     // Partilerden çıkış yapıldıysa (satış, eşleme, hediye, imha, sayım farkı) iptal edilmez.
     // Alış iadesi ekranı yoktur: ileti kullanıcının yapabileceğini söyler (çıkışları geri almak).
@@ -998,7 +1012,9 @@ async fn cancel(
         },
     )
     .await?;
-    let cancelled = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::purchase_invoice)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

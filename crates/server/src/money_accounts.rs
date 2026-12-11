@@ -99,7 +99,9 @@ async fn one(
         .bind(id)
         .fetch_optional(&state.db)
         .await?;
-    row.ok_or(ApiError::NotFound)?.try_into().map(Json)
+    row.ok_or_else(crate::error::missing::money_account)?
+        .try_into()
+        .map(Json)
 }
 
 async fn save(

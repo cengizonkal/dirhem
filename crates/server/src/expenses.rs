@@ -333,7 +333,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::expense)
         .map(Json)
 }
 
@@ -618,7 +618,9 @@ pub async fn create(
         },
     )
     .await?;
-    let saved = load(tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::expense)?;
     Ok((true, saved))
 }
 
@@ -648,7 +650,9 @@ async fn correct(
     let Some((status, template, period)) = row else {
         return Err(ApiError::NotFound);
     };
-    let old = load(tx, old_id).await?.ok_or(ApiError::NotFound)?;
+    let old = load(tx, old_id)
+        .await?
+        .ok_or_else(crate::error::missing::expense)?;
     if status != "posted" {
         return Err(ApiError::Conflict(
             "Bu masraf fişi iptal edilmiş; düzeltilemez. Yeni bir fiş kesin.".to_owned(),
@@ -698,7 +702,9 @@ async fn correct(
         },
     )
     .await?;
-    let corrected = load(tx, id).await?.ok_or(ApiError::NotFound)?;
+    let corrected = load(tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::expense)?;
     Ok((true, corrected))
 }
 
@@ -761,12 +767,16 @@ async fn cancel(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let expense = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let expense = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::expense)?;
     if status == "cancelled" {
         return Ok(Json(expense));
     }
     cancel_posted(&state.db, &mut tx, &user, &expense, &reason).await?;
-    let cancelled = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::expense)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

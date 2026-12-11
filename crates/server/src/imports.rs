@@ -337,7 +337,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::import_file)
         .map(Json)
 }
 
@@ -486,7 +486,9 @@ async fn save_file(
         &ImportFileInput { notes, ..input },
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::import_file)?;
     tx.commit().await?;
     let status = if old.is_none() {
         StatusCode::CREATED
@@ -502,7 +504,9 @@ async fn close(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ImportFile>, ApiError> {
     let mut tx = state.db.begin().await?;
-    let file = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let file = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::import_file)?;
     match file.status {
         ImportStatus::Closed => return Ok(Json(file)),
         ImportStatus::Received => {}
@@ -531,7 +535,9 @@ async fn close(
         },
     )
     .await?;
-    let closed = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let closed = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::import_file)?;
     tx.commit().await?;
     Ok(Json(closed))
 }
@@ -558,7 +564,9 @@ async fn receive(
             .ok_or(ApiError::NotFound)?;
     match status.as_str() {
         "received" | "closed" => {
-            let file = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+            let file = load(&mut tx, id)
+                .await?
+                .ok_or_else(crate::error::missing::import_file)?;
             return Ok(Json(file));
         }
         "cancelled" => return Err(ApiError::Conflict("Dosya iptal edilmiş.".to_owned())),
@@ -723,7 +731,9 @@ async fn receive(
     for cost_id in drafts {
         post_cost(&mut tx, &state.db, &user, id, cost_id).await?;
     }
-    let file = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let file = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::import_file)?;
     audit::record(
         &mut tx,
         &user,
@@ -823,7 +833,9 @@ async fn save_cost(
         }
         if status != "draft" {
             // Kesinleşmiş masraf değişmez; aynı isteğin tekrarı olduğu gibi döner.
-            let file = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+            let file = load(&mut tx, id)
+                .await?
+                .ok_or_else(crate::error::missing::import_file)?;
             return Ok((StatusCode::OK, Json(file)));
         }
     }
@@ -923,7 +935,9 @@ async fn save_cost(
     if file_status == "received" {
         post_cost(&mut tx, &state.db, &user, id, cost_id).await?;
     }
-    let file = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let file = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::import_file)?;
     tx.commit().await?;
     let status = if existing.is_none() {
         StatusCode::CREATED

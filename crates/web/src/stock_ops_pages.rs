@@ -781,7 +781,7 @@ fn CountEditor(count: StockCount, on_changed: Callback<StockCount>) -> impl Into
                     disabled=busy
                     on_confirm=remove
                 />
-                <button type="button" class=SECONDARY_BUTTON disabled=move || busy.get() on:click=move |_| save(false)>
+                <button type="button" class=SECONDARY_BUTTON data-kaydet="" disabled=move || busy.get() on:click=move |_| save(false)>
                     {move || if busy.get() { "Kaydediliyor…" } else { "Taslağı kaydet" }}
                 </button>
                 // Onay bölümü açıkken kesinleştirme düğmesi oradadır.

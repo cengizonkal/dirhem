@@ -373,7 +373,7 @@ pub fn ProductPage() -> impl IntoView {
         let lookups = match lookups.get() {
             None => return view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
             Some(Err(error)) => {
-                return view! { <p class="text-red-700">{error.message()}</p> }.into_any();
+                return view! { <LoadError message=error.message() /> }.into_any();
             }
             Some(Ok(lookups)) => lookups,
         };
@@ -405,7 +405,7 @@ fn ProductLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
             <BackLink href=LIST label="Ürünler" />
-            <p class="text-red-700">{message}</p>
+            <LoadError message />
         }
         .into_any(),
         Some(Ok(product)) => match view {
@@ -492,8 +492,7 @@ fn ProductOverview(product: Product, lookups: Lookups) -> impl IntoView {
                         {move || match lots.get() {
                             None => view! { <p class="text-sm text-slate-500">"Stok yükleniyor…"</p> }.into_any(),
                             Some(Err(message)) => {
-                                view! { <p role="alert" class="text-sm text-red-700">{message}</p> }
-                                    .into_any()
+                                view! { <LoadError message /> }.into_any()
                             }
                             Some(Ok(lots)) => {
                                 view! {

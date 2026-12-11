@@ -14,7 +14,7 @@ use dirhem_domain::Currency;
 use gloo_net::http::Request;
 use uuid::Uuid;
 
-use crate::api::{ApiError, empty, get, post, put, read};
+use crate::api::{ApiError, Fetch, empty, get, post, put, read};
 
 fn direction_text(direction: PaymentDirection) -> &'static str {
     match direction {
@@ -83,7 +83,7 @@ pub async fn save_payment(id: Uuid, input: &PaymentInput) -> Result<Payment, Api
 pub async fn delete_payment(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/payments/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -374,7 +374,7 @@ pub async fn upload_attachment(
     let request = Request::put(&url)
         .header("Content-Type", &content_type)
         .body(leptos::wasm_bindgen::JsValue::from(file.clone()))?;
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 // ---------------------------------------------------------------------------

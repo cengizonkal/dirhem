@@ -845,7 +845,7 @@ fn Editor(
         </Show>
 
         <div class=ACTION_BAR>
-            <button type="button" class=SECONDARY_BUTTON disabled=move || busy.get() on:click=on_save>
+            <button type="button" class=SECONDARY_BUTTON data-kaydet="" disabled=move || busy.get() on:click=on_save>
                 {move || if busy.get() { "Kaydediliyor…" } else { "Taslağı kaydet" }}
             </button>
             // Onay bölümü açıkken işaretleme düğmesi oradadır.

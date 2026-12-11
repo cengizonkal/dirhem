@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api;
-use crate::ui::{PRIMARY_BUTTON, PageHeader};
+use crate::ui::{LoadError, PRIMARY_BUTTON, PageHeader};
 
 const CARD: &str = "mt-4 max-w-3xl rounded-xl bg-white p-4 shadow-sm";
 const DOWNLOAD: &str = "/api/v1/system/backup/download";
@@ -75,7 +75,7 @@ pub fn BackupPage() -> impl IntoView {
             <h2 id="gece-baslik" class="font-semibold">"Gece yedeği"</h2>
             {move || match status.get() {
                 None => view! { <p class="mt-1 text-sm text-slate-500">"Yükleniyor…"</p> }.into_any(),
-                Some(Err(message)) => view! { <p class="mt-1 text-sm text-red-700">{message}</p> }.into_any(),
+                Some(Err(message)) => view! { <LoadError message /> }.into_any(),
                 Some(Ok(status)) => {
                     let (text, bad) = night_text(&status);
                     let disk = status.disk.map(|disk: DiskSpace| {

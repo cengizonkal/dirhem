@@ -21,6 +21,7 @@ use rust_decimal::Decimal;
 use time::{Date, Duration};
 use uuid::Uuid;
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError, PartyRole, empty, get, post, put};
 use crate::expenses_page::usual_currency;
 use crate::history::CardHistory;
@@ -53,7 +54,7 @@ async fn save_loan(id: Uuid, input: &LoanInput) -> Result<Loan, ApiError> {
 async fn delete_loan(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/loans/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await

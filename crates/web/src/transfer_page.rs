@@ -14,6 +14,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use wasm_bindgen::JsCast;
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError};
 use crate::ui::{Confirm, ErrorAlert, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, TD, TH, THEAD};
 
@@ -29,7 +30,7 @@ async fn send(url: &str, file: web_sys::File) -> Result<TransferReport, ApiError
     let request = Request::post(url)
         .header("Content-Type", "application/octet-stream")
         .body(file)?;
-    api::read(request.send().await?).await
+    api::read(request.fetch().await?).await
 }
 
 /// Hataları işaretli dosyayı ister ve tarayıcıya kaydettirir.
@@ -38,7 +39,7 @@ async fn download_marked(file: web_sys::File, name: String) -> Result<(), String
         .header("Content-Type", "application/octet-stream")
         .body(file)
         .map_err(|error| error.to_string())?;
-    let response = request.send().await.map_err(|error| error.to_string())?;
+    let response = request.fetch().await.map_err(|error| error.message())?;
     if !response.ok() {
         return Err("İşaretli dosya hazırlanamadı.".to_owned());
     }

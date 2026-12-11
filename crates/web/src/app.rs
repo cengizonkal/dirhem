@@ -12,6 +12,7 @@ use crate::cheques_page::ChequesPage;
 use crate::delivery_pages::{DeliveriesPage, PickingPage};
 use crate::dues_page::DuesPage;
 use crate::erase_page::ErasePage;
+use crate::errors_page::ErrorsPage;
 use crate::expenses_page::{ExpensePage, ExpensesPage};
 use crate::fixed_assets_page::{FixedAssetPage, FixedAssetsPage};
 use crate::history::AuditFeed;
@@ -31,6 +32,7 @@ use crate::payments_page::{CollectionsPage, DisbursementsPage, PaymentPage};
 use crate::payroll_page::{EmployeePage, PayrollPage};
 use crate::period_end_page::PeriodEndPage;
 use crate::print_trial::PrintTrial;
+use crate::problems;
 use crate::production_page::{ProductionEntryPage, ProductionPage};
 use crate::products::{ProductPage, Products};
 use crate::purchases_page::{PurchaseInvoicePage, PurchaseList};
@@ -63,6 +65,9 @@ pub struct Session {
     pub environment: RwSignal<Environment>,
     /// Firmanın adı ve logosu: giriş ekranında ve menüde.
     pub branding: RwSignal<Branding>,
+    /// Oturum, kullanıcı çalışırken bitti (uzun süre kullanılmadı). Sayfa kapanmaz: çerçeve
+    /// yerinde yeniden giriş ister (`shell::ReLogin`), formdaki bilgi kaybolmaz.
+    pub expired: RwSignal<bool>,
 }
 
 impl Session {
@@ -90,10 +95,19 @@ pub fn App() -> impl IntoView {
         user: RwSignal::new(None),
         environment: RwSignal::new(Environment::Live),
         branding: RwSignal::new(Branding::default()),
+        expired: RwSignal::new(false),
     };
     provide_context(session);
     provide_context(Toasts::new());
     Unsaved::install();
+    problems::install_retry();
+    // Sunucu "oturum yok" derse: giriş yapmış kullanıcı için oturum bitmiştir. Açılıştaki ilk
+    // soruda (kullanıcı henüz yok) bir şey olmaz; giriş ekranı açılır.
+    api::on_session_end(move || {
+        if session.user.with_untracked(Option::is_some) {
+            session.expired.set(true);
+        }
+    });
     page::install_title(session);
     // Hiç kullanıcı yok: giriş ekranı yerine ilk yöneticinin formu açılır.
     let needs_admin = RwSignal::new(false);
@@ -221,6 +235,7 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("acilis") view=|| view! { <Guard permission=Permission::SettingsEdit><OpeningPage /></Guard> } />
                                     <Route path=path!("guncelleme") view=|| view! { <Guard permission=Permission::SettingsEdit><UpdatePage /></Guard> } />
                                     <Route path=path!("yedek") view=|| view! { <Guard permission=Permission::SettingsEdit><BackupPage /></Guard> } />
+                                    <Route path=path!("hata-kayitlari") view=|| view! { <Guard permission=Permission::SettingsEdit><ErrorsPage /></Guard> } />
                                     <Route path=path!("verileri-sil") view=|| view! { <Guard permission=Permission::SettingsEdit><ErasePage /></Guard> } />
                                     <Route path=path!("baski-denemesi") view=PrintTrial />
                                     <Route path=path!("*any") view=NotFound />

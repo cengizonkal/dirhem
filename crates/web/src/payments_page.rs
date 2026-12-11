@@ -35,9 +35,9 @@ use crate::money_ui::{
 };
 use crate::ui::{
     ACTION_BAR, AccountantNote, BackLink, Badge, CARD_LINK, CARD_LIST, ClientErrors, ConfirmButton,
-    EmptyState, ErrorAlert, Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD, LoadError,
-    NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, THEAD, Toasts, Unsaved,
-    UnsavedGuard, can, error_row, message_row, sized_input, status_badge,
+    DateWarnings, EmptyState, ErrorAlert, Field, FilterField, FormErrors, INPUT, LEAD, LIST_CARD,
+    LoadError, NOTE_BOX, PRIMARY_BUTTON, PageHeader, Panel, SECONDARY_BUTTON, THEAD, Toasts,
+    Unsaved, UnsavedGuard, can, error_row, message_row, sized_input, status_badge,
 };
 
 fn base(direction: PaymentDirection) -> &'static str {
@@ -1276,6 +1276,7 @@ fn Editor(
                         bind:value=date
                     />
                 </Field>
+                <DateWarnings date=date currency=currency class="col-span-full" />
             </div>
             <div class="grid gap-4 sm:grid-cols-4">
                 <Field label="Yöntem" error=no_error()>
@@ -1670,6 +1671,7 @@ fn Editor(
             <button
                 type="button"
                 class=SECONDARY_BUTTON
+                data-kaydet=""
                 disabled=move || busy.get()
                 on:click=move |_| save(false)
             >

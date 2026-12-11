@@ -15,8 +15,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError};
-use crate::ui::{PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, Toasts, can};
+use crate::ui::{LoadError, PRIMARY_BUTTON, PageHeader, SECONDARY_BUTTON, Toasts, can};
 
 const CARD: &str = "mt-4 max-w-3xl rounded-xl bg-white p-4 shadow-sm";
 const URL: &str = "/api/v1/system/update";
@@ -27,7 +28,7 @@ async fn status() -> Result<UpdateStatus, ApiError> {
 
 /// "Şimdi denetle": güncelleyici son sürüme bakar, yenisi varsa kurar.
 async fn check() -> Result<UpdateStatus, ApiError> {
-    api::read(Request::post(&format!("{URL}/check")).send().await?).await
+    api::read(Request::post(&format!("{URL}/check")).fetch().await?).await
 }
 
 /// Paket dosyasını olduğu gibi (ham gövde) yükler; kurulumu güncelleyici yapar.
@@ -35,7 +36,7 @@ async fn upload(file: web_sys::File) -> Result<UpdateStatus, ApiError> {
     let request = Request::put(&format!("{URL}/package"))
         .header("Content-Type", "application/x-tar")
         .body(file)?;
-    api::read(request.send().await?).await
+    api::read(request.fetch().await?).await
 }
 
 /// Sürüm adı paketlendiği andır: "20261125-121500" → "25.11.2026 12:15".
@@ -179,7 +180,7 @@ pub fn UpdatePage() -> impl IntoView {
         />
         {move || match current.get() {
             None => view! { <p class="mt-4 text-slate-500">"Yükleniyor…"</p> }.into_any(),
-            Some(Err(message)) => view! { <p class="mt-4 text-red-700">{message}</p> }.into_any(),
+            Some(Err(message)) => view! { <LoadError message /> }.into_any(),
             Some(Ok(status)) => {
                 let UpdateStatus { available, version, last_run, last_check_at, warning, log, .. } = status;
                 view! {

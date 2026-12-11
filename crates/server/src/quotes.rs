@@ -230,7 +230,7 @@ async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Json
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::quote)
         .map(Json)
 }
 
@@ -590,7 +590,9 @@ async fn save_draft(
         &audited,
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     tx.commit().await?;
     let status = if existing.is_none() {
         StatusCode::CREATED
@@ -655,9 +657,11 @@ async fn lock(connection: &mut PgConnection, id: Uuid) -> Result<Quote, ApiError
         .fetch_optional(&mut *connection)
         .await?;
     if found.is_none() {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::quote());
     }
-    load(connection, id).await?.ok_or(ApiError::NotFound)
+    load(connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)
 }
 
 /// Denetim izi cümlesindeki ad: "Teklif TK-2026-0001 · Müşteri".
@@ -755,7 +759,9 @@ async fn send(
         )
         .await?;
     }
-    let sent = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let sent = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     tx.commit().await?;
     Ok(Json(sent))
 }
@@ -808,7 +814,9 @@ async fn accept(
         },
     )
     .await?;
-    let accepted = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let accepted = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     tx.commit().await?;
     Ok(Json(accepted))
 }
@@ -857,7 +865,9 @@ async fn reject(
         },
     )
     .await?;
-    let rejected = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let rejected = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     tx.commit().await?;
     Ok(Json(rejected))
 }
@@ -919,8 +929,13 @@ async fn convert(
     .fetch_one(&mut *tx)
     .await?;
     if !customer.0 {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::guided(
             "Müşteri pasif ya da müşteri değil; faturası kesilemez.".to_owned(),
+            [dirhem_api_types::ProblemAction::new(
+                "Cari kartını aç",
+                format!("/cariler/{}/duzenle", quote.customer_id),
+            )
+            .needs(dirhem_api_types::Permission::CardWrite)],
         ));
     }
     let invoice_date = match request.invoice_date {
@@ -1018,7 +1033,7 @@ async fn convert(
     .await?;
     let draft = sales::load(&mut tx, request.id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(draft)))
 }
@@ -1033,7 +1048,9 @@ async fn copy(
     ApiJson(request): ApiJson<CopyQuote>,
 ) -> Result<(StatusCode, Json<Quote>), ApiError> {
     let mut tx = state.db.begin().await?;
-    let original = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let original = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     if let Some(existing) = load(&mut tx, request.id).await? {
         // Aynı isteğin tekrarı: kopya zaten açılmış.
         if existing.status == QuoteStatus::Draft && existing.customer_id == original.customer_id {
@@ -1058,7 +1075,9 @@ async fn copy(
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(open) = open {
-            let draft = load(&mut tx, open).await?.ok_or(ApiError::NotFound)?;
+            let draft = load(&mut tx, open)
+                .await?
+                .ok_or_else(crate::error::missing::quote)?;
             return Ok((StatusCode::OK, Json(draft)));
         }
     }
@@ -1122,7 +1141,9 @@ async fn copy(
         },
     )
     .await?;
-    let draft = load(&mut tx, request.id).await?.ok_or(ApiError::NotFound)?;
+    let draft = load(&mut tx, request.id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(draft)))
 }
@@ -1134,7 +1155,9 @@ async fn copy(
 /// Teklifin PDF'i (A4, logolu). Taslağın PDF'i de alınır; üstünde "TASLAK" yazar.
 async fn pdf(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
     let mut connection = state.db.acquire().await?;
-    let quote = load(&mut connection, id).await?.ok_or(ApiError::NotFound)?;
+    let quote = load(&mut connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::quote)?;
     let company = settings::load(&state.db).await?.fields;
     #[allow(clippy::type_complexity)]
     let customer: (

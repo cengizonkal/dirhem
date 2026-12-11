@@ -35,7 +35,7 @@ use crate::error::{ApiError, ApiJson};
 use crate::{AppState, audit, authz, backup, input};
 
 /// Silinmeyen tablolar: kullanıcılar ve oturumları, firma ayarları, baskı hizası, hesap planı ve
-/// öteki tanımlar, kurlar, zamanlanmış işlerin kaydı. Kasa ve banka hesaplarının alt hesapları
+/// öteki tanımlar, kurlar, zamanlanmış işlerin ve beklenmeyen hataların kaydı. Kasa ve banka hesaplarının alt hesapları
 /// `accounts` içindedir; onlar ayrıca silinir.
 pub const KEEP: &[&str] = &[
     "_sqlx_migrations",
@@ -54,6 +54,7 @@ pub const KEEP: &[&str] = &[
     "expense_categories",
     "exchange_rates",
     "job_runs",
+    "server_errors",
 ];
 
 /// Silinen tablolar.

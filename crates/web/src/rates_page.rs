@@ -10,10 +10,12 @@ use dirhem_domain::{Currency, format};
 use leptos::ev::SubmitEvent;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::hooks::use_query_map;
 use time::Date;
 
 use crate::api;
 use crate::buying_ui::today;
+use crate::money_ui::parse_iso;
 use crate::ui::{
     ClientErrors, EmptyState, ErrorAlert, Field, FormActions, FormErrors, INPUT, LoadError,
     NOTE_BOX, PageHeader, Panel, TABLE_BOX, TH, THEAD, TextField, Toasts, can, show_save_error,
@@ -61,6 +63,34 @@ pub fn RatesPage() -> impl IntoView {
     let rows = LocalResource::new(api::rates);
     let status = LocalResource::new(api::rates_status);
     let editing = RwSignal::new(None::<Entry>);
+
+    // Hata kutusundaki "Kuru gir" düğmesi sayfayı eksik kurun günü, para birimi ve kur türüyle
+    // açar (`?tarih=&para=&tur=`): giriş bölümü dolu gelir, kullanıcı yalnız kuru yazar.
+    let query = use_query_map();
+    Effect::new(move |_| {
+        let (date, currency, kind) = query.with(|q| (q.get("tarih"), q.get("para"), q.get("tur")));
+        let Some(date) = date.as_deref().and_then(parse_iso) else {
+            return;
+        };
+        if !can_edit.get() {
+            return;
+        }
+        editing.set(Some(Entry {
+            date: Some(date),
+            currency: currency
+                .and_then(|code| code.parse().ok())
+                .filter(|currency| *currency != Currency::Try)
+                .unwrap_or(Currency::Eur),
+            kind: kind
+                .as_deref()
+                .and_then(RateKind::from_db)
+                .unwrap_or(RateKind::Buying),
+            rate: None,
+            entered_by: None,
+            manual: false,
+            source: None,
+        }));
+    });
 
     let close = Callback::new(move |()| editing.set(None));
     let saved = Callback::new(move |row: ExchangeRateRow| {
@@ -303,6 +333,7 @@ fn RateForm(
     let kind = RwSignal::new(entry.kind);
     let rate = RwSignal::new(entry.rate.clone().unwrap_or_default());
     let fixed = entry.date.is_some();
+    let has_rate = fixed && entry.rate.is_some();
     // Düzeltmede kurun nereden geldiği yazıyla görünür (yalnızca fareyle üstüne gelince değil).
     let origin = fixed.then(|| match (&entry.rate, entry.manual, &entry.entered_by) {
         (None, _, _) => "Bu gün için kur yok; girdiğiniz kur elle girilmiş sayılır.".to_owned(),
@@ -353,7 +384,8 @@ fn RateForm(
     };
 
     view! {
-        <Panel title=if fixed { "Kuru düzelt" } else { "Kur gir" }.to_owned() on_close>
+        // Kuru olmayan günde başlık "Kur gir"dir: düzeltilecek bir kur yoktur.
+        <Panel title=if has_rate { "Kuru düzelt" } else { "Kur gir" }.to_owned() on_close>
             <form on:submit=submit novalidate class="space-y-4 px-5 py-4">
                 {origin.map(|text| view! { <p class="text-sm text-slate-600">{text}</p> })}
                 <div class="grid gap-4 sm:grid-cols-3">

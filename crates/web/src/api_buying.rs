@@ -11,7 +11,7 @@ use serde::Serialize;
 use time::Date;
 use uuid::Uuid;
 
-use crate::api::{ApiError, empty, get, post, put, read};
+use crate::api::{ApiError, Fetch, empty, get, post, put, read};
 
 // ---------------------------------------------------------------------------
 // Alış faturaları
@@ -34,7 +34,7 @@ pub async fn purchase_invoices(
     read(
         Request::get("/api/v1/purchase-invoices")
             .query(query)
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -45,7 +45,7 @@ pub async fn legacy_purchases(search: String) -> Result<Vec<LegacyPurchase>, Api
     read(
         Request::get("/api/v1/legacy-purchases")
             .query([("q", search.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -65,7 +65,7 @@ pub async fn save_purchase_invoice(
 pub async fn delete_purchase_invoice(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/purchase-invoices/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -100,7 +100,7 @@ pub async fn last_purchase_price(
     read(
         Request::get("/api/v1/purchase-invoices/last-price")
             .query(query)
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -125,7 +125,7 @@ pub async fn import_files(
     read(
         Request::get("/api/v1/import-files")
             .query(query)
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -150,7 +150,7 @@ pub async fn save_import_cost(
 pub async fn delete_import_cost(file: Uuid, cost: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/import-files/{file}/costs/{cost}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -208,7 +208,7 @@ pub async fn save_stock_count(id: Uuid, input: &StockCountInput) -> Result<Stock
 pub async fn delete_stock_count(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/stock-counts/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -266,7 +266,7 @@ pub async fn attachments(entity_type: &str, entity_id: Uuid) -> Result<Vec<Attac
     read(
         Request::get("/api/v1/attachments")
             .query([("entity_type", entity_type), ("entity_id", id.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -290,7 +290,7 @@ pub async fn upload_attachment(
         ])
         .header("Content-Type", &content_type)
         .body(file)?;
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 /// Ekin açılacağı adres.

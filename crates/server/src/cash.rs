@@ -95,10 +95,13 @@ pub(crate) async fn check_period(db: &sqlx::PgPool, date: Date) -> Result<(), Ap
     if let Some(lock) = settings::load(db).await?.period_lock_date
         && date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     Ok(())
 }
@@ -239,7 +242,7 @@ async fn movements(
     let mut connection = state.db.acquire().await?;
     let row = account(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::money_account)?;
     let (opening, opening_try, _) = match from {
         Some(from) => balance_until(&mut connection, row.account_id, from.previous_day()).await?,
         None => (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO),
@@ -369,7 +372,7 @@ async fn one_transfer(
     let mut connection = state.db.acquire().await?;
     load_transfer(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::money_transfer)
         .map(Json)
 }
 
@@ -594,7 +597,7 @@ async fn save_transfer(
     .await?;
     let saved = load_transfer(&mut tx, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::money_transfer)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -615,7 +618,7 @@ async fn cancel_transfer(
             .ok_or(ApiError::NotFound)?;
     let transfer = load_transfer(&mut tx, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::money_transfer)?;
     if status == "cancelled" {
         return Ok(Json(transfer));
     }
@@ -655,7 +658,7 @@ async fn cancel_transfer(
     .await?;
     let cancelled = load_transfer(&mut tx, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::money_transfer)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }
@@ -725,7 +728,7 @@ async fn one_owner(
     let mut connection = state.db.acquire().await?;
     load_owner(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::owner_movement)
         .map(Json)
 }
 
@@ -842,7 +845,9 @@ async fn save_owner(
         },
     )
     .await?;
-    let saved = load_owner(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load_owner(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::owner_movement)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -861,7 +866,9 @@ async fn cancel_owner(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let movement = load_owner(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let movement = load_owner(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::owner_movement)?;
     if status == "cancelled" {
         return Ok(Json(movement));
     }
@@ -896,7 +903,9 @@ async fn cancel_owner(
         },
     )
     .await?;
-    let cancelled = load_owner(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load_owner(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::owner_movement)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

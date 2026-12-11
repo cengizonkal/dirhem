@@ -23,9 +23,9 @@ use crate::money_ui::{
     parse_iso, source_link, today,
 };
 use crate::ui::{
-    AccountantNote, ActionIcon, BackLink, EmptyState, ErrorAlert, Field, FilterField, INPUT,
-    IconLink, LEAD, LoadError, NOTE_BOX, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TABLE_BOX, TD,
-    TH, THEAD, Toasts, can, sized_input, status_badge,
+    AccountantNote, ActionIcon, BackLink, DateWarnings, EmptyState, ErrorAlert, Field, FilterField,
+    INPUT, IconLink, LEAD, LoadError, NOTE_BOX, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, TABLE_BOX,
+    TD, TH, THEAD, Toasts, can, sized_input, status_badge,
 };
 
 /// Düğmelerin altında açılan form. Hesap verildiyse form, para o hesaba girecek biçimde açılır:
@@ -423,6 +423,7 @@ fn TransferPanel(
                     <Field label="Tarih" error=no_error()>
                         <input type="date" class=INPUT bind:value=date />
                     </Field>
+                    <DateWarnings date=date class="order-last col-span-full" />
                     <Field label="Not" error=no_error()>
                         <input type="text" class=INPUT bind:value=notes />
                     </Field>
@@ -545,6 +546,7 @@ fn OwnerPanel(
                     <Field label="Tarih" error=no_error()>
                         <input type="date" class=INPUT bind:value=date />
                     </Field>
+                    <DateWarnings date=date class="order-last col-span-full" />
                 </div>
                 <Field label="Not" error=no_error()>
                     <input type="text" class=INPUT bind:value=notes />

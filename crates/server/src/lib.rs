@@ -14,6 +14,7 @@ pub mod delivery;
 pub mod erase;
 pub mod error;
 pub mod expenses;
+pub mod failures;
 pub mod fixed_assets;
 pub mod imports;
 pub mod input;
@@ -171,6 +172,7 @@ pub fn app(state: AppState) -> Router {
         .merge(erase::protected_routes())
         .merge(old_program::protected_routes())
         .merge(transfer::protected_routes())
+        .merge(failures::protected_routes())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_session,
@@ -184,6 +186,11 @@ pub fn app(state: AppState) -> Router {
         .merge(protected)
         // Bilinmeyen API yolu arayüze düşmez; hata olarak cevaplanır.
         .route("/api/{*path}", any(|| async { ApiError::NotFound }))
+        // Beklenmeyen hatalar "Hata kayıtları"na yazılır (`failures.rs`).
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            failures::record,
+        ))
         .with_state(state)
 }
 

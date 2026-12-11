@@ -201,7 +201,9 @@ async fn one(
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    row.ok_or(ApiError::NotFound)?.try_into().map(Json)
+    row.ok_or_else(crate::error::missing::product)?
+        .try_into()
+        .map(Json)
 }
 
 /// Ürünü ekler ya da günceller. Kimliği istemci üretir: aynı istek iki kez gelirse

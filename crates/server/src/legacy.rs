@@ -135,7 +135,9 @@ async fn one(
     Path(id): Path<Uuid>,
 ) -> Result<Json<LegacyInvoice>, ApiError> {
     let mut connection = state.db.acquire().await?;
-    let invoice = load(&mut connection, id).await?.ok_or(ApiError::NotFound)?;
+    let invoice = load(&mut connection, id)
+        .await?
+        .ok_or_else(crate::error::missing::legacy_invoice)?;
     Ok(Json(invoice))
 }
 

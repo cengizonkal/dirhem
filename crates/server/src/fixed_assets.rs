@@ -124,7 +124,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::fixed_asset)
         .map(Json)
 }
 
@@ -256,7 +256,9 @@ async fn save(
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
-    let asset = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let asset = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::fixed_asset)?;
     audit::record_save(
         &mut tx,
         &user,

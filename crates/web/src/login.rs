@@ -1,14 +1,19 @@
 //! Giriş ekranı ve yeni kurulumda ilk yöneticinin formu (`setup.rs`). İkisinin başında
 //! firmanın logosu ve adı durur; firma bilgisi girilmediyse Dirhem'in logosu.
+//!
+//! Oturum kullanıcı çalışırken biterse giriş ekranı açılmaz: sayfa yerinde kalır, üstünde
+//! yeniden giriş çubuğu çıkar ([`ReLogin`]). Formdaki bilgi kaybolmaz.
 
 use dirhem_api_types::FirstAdminInput;
 use leptos::ev::SubmitEvent;
+use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api;
 use crate::app::Session;
-use crate::ui::{ErrorAlert, FormErrors, PRIMARY_BUTTON, TextField};
+use crate::problems;
+use crate::ui::{ErrorAlert, FormErrors, PRIMARY_BUTTON, TextField, Toasts, sized_input};
 
 #[component]
 pub fn Login() -> impl IntoView {
@@ -84,6 +89,104 @@ pub fn Login() -> impl IntoView {
                 </button>
             </form>
         </main>
+    }
+}
+
+/// Yeniden giriş çubuğu: oturum kullanıcı çalışırken bitince (`Session::expired`) ekranın
+/// üstünde çıkar. Pencere değildir: sayfa altında durur, yazılan bilgi kaybolmaz. Kullanıcı
+/// yalnız parolasını yazar (kullanıcı adı bellidir). Girişten sonra yüklenemeyen bölümler
+/// kendiliğinden yeniden yüklenir; yarım kalan kaydı kullanıcı yeniden dener.
+#[component]
+pub fn ReLogin() -> impl IntoView {
+    let session = expect_context::<Session>();
+    let toasts = expect_context::<Toasts>();
+    let password = RwSignal::new(String::new());
+    let error = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let field = NodeRef::<html::Input>::new();
+    // Çubuk çıkınca odak parolaya gelir: kullanıcı yazmaya başlar.
+    Effect::new(move |_| {
+        if session.expired.get()
+            && let Some(input) = field.get()
+        {
+            let _ = input.focus();
+        }
+    });
+    let username = move || {
+        session
+            .user
+            .with(|user| user.as_ref().map(|u| u.username.clone()))
+            .unwrap_or_default()
+    };
+    let submit = move |event: SubmitEvent| {
+        event.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        let name = username();
+        spawn_local(async move {
+            match api::login(name, password.get_untracked()).await {
+                Ok(user) => {
+                    password.set(String::new());
+                    session.user.set(Some(user));
+                    session.expired.set(false);
+                    toasts.show("Giriş yapıldı. Yarım kalan işi yeniden deneyin.");
+                    // Oturum yokken yüklenemeyen bölümler yeniden yüklenir.
+                    problems::retry();
+                }
+                Err(failure) => {
+                    password.set(String::new());
+                    error.set(Some(failure.message()));
+                }
+            }
+            busy.set(false);
+        });
+    };
+    view! {
+        <Show when=move || session.expired.get()>
+            <form
+                on:submit=submit
+                aria-label="Yeniden giriş"
+                class="fixed inset-x-0 top-0 z-[55] border-b border-amber-300 bg-amber-50 px-4 py-3 shadow-md print:hidden"
+            >
+                <div class="mx-auto flex max-w-4xl flex-wrap items-end gap-x-4 gap-y-2">
+                    <p role="alert" class="min-w-0 flex-1 basis-72 text-sm text-amber-950">
+                        <strong class="font-semibold">"Oturumunuzun süresi doldu. "</strong>
+                        "Sayfadaki bilgiler duruyor. Parolanızı yazın, sonra yarım kalan işi yeniden deneyin."
+                    </p>
+                    <label class="block space-y-1">
+                        <span class="block text-xs font-medium text-amber-950">
+                            {move || format!("Parola ({})", username())}
+                        </span>
+                        <input
+                            node_ref=field
+                            type="password"
+                            name="password"
+                            autocomplete="current-password"
+                            required
+                            bind:value=password
+                            class=sized_input("w-full sm:w-56")
+                        />
+                    </label>
+                    <button type="submit" class=PRIMARY_BUTTON disabled=move || busy.get()>
+                        {move || if busy.get() { "Giriş yapılıyor…" } else { "Giriş yap" }}
+                    </button>
+                </div>
+                {move || {
+                    error
+                        .get()
+                        .map(|text| {
+                            view! {
+                                <p role="alert" class="mx-auto mt-2 max-w-4xl text-sm font-medium text-red-700">
+                                    {text}
+                                </p>
+                            }
+                        })
+                }}
+            </form>
+        </Show>
     }
 }
 

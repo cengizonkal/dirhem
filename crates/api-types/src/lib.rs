@@ -100,6 +100,43 @@ pub struct Problem {
     /// Alan bazında hatalar; yalnızca `Validation` kodunda doludur.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<FieldError>,
+    /// Hatadan sonra yapılabilecek işler. Arayüz bunları hata kutusunda düğme olarak gösterir:
+    /// kullanıcı ne yapacağını okumaz, düğmeye basar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ProblemAction>,
+    /// Beklenmeyen hatanın kodu (`Internal`). Aynı kod "Hata kayıtları" sayfasında hatanın
+    /// ayrıntısıyla durur; kullanıcı kodu destek isterken yollar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+}
+
+/// Hatadan sonra yapılabilecek bir iş: hata kutusundaki düğme.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProblemAction {
+    /// Düğmenin metni; işi söyler: "Kuru gir".
+    pub label: String,
+    /// Düğmenin açtığı sayfa (uygulama içi adres), ör. `/kurlar?tarih=2026-12-11&para=EUR`.
+    pub href: String,
+    /// Verilirse düğme yalnız bu izni olana görünür.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needs: Option<Permission>,
+}
+
+impl ProblemAction {
+    pub fn new(label: impl Into<String>, href: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            href: href.into(),
+            needs: None,
+        }
+    }
+
+    /// Düğme yalnız bu izni olana görünür.
+    #[must_use]
+    pub fn needs(mut self, permission: Permission) -> Self {
+        self.needs = Some(permission);
+        self
+    }
 }
 
 /// Bir form alanındaki hata.
@@ -658,6 +695,25 @@ pub struct RateForDate {
     pub stale: bool,
 }
 
+/// Belge tarihinin ön denetimi: `GET /api/v1/date-check?date=&currency=`. Form, kullanıcı tarihi
+/// seçince sorar; kayıt sırasında çıkacak hatayı önceden gösterir.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DateCheck {
+    pub warnings: Vec<DateWarning>,
+}
+
+/// Belge tarihindeki bir sorun: dönem kilitli, kur yok ya da kur eski.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DateWarning {
+    /// Kayıttaki hatayla aynı cümle.
+    pub text: String,
+    /// Bu tarihle kayıt yapılamaz (dönem kilitli, kur yok). `false`: yalnız dikkat (kur eski).
+    pub blocks: bool,
+    /// Sorunu giderecek sayfanın düğmeleri ("Kuru gir").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ProblemAction>,
+}
+
 /// Bir partinin eldeki miktarı: `GET /api/v1/stock`. Salt okunur; partiler alış, açılış ve
 /// sayımla oluşur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -953,6 +1009,9 @@ pub struct PostPreview {
     pub eur_rate: Option<RateForDate>,
     /// Kur bulunamadıysa nedeni.
     pub rate_problem: Option<String>,
+    /// Kur sorununda yapılabilecek işler ("Kuru gir"): arayüz nedenin altında düğme gösterir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_actions: Vec<ProblemAction>,
     /// Önerilen matbu numara: son kullanılan + 1 (boşa giden formlar atlanır).
     pub suggested_form_no: u32,
     /// Stoğu yetmeyen satırlar.

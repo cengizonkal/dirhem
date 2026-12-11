@@ -22,6 +22,7 @@ use leptos_router::NavigateOptions;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_query_map};
 
+use crate::api::Fetch as _;
 use crate::api::{self, ApiError};
 use crate::api_month;
 use crate::opening_page::{
@@ -39,7 +40,7 @@ async fn send(url: &str, file: web_sys::File) -> Result<OldProgramReport, ApiErr
     let request = Request::post(url)
         .header("Content-Type", "application/octet-stream")
         .body(file)?;
-    api::read(request.send().await?).await
+    api::read(request.fetch().await?).await
 }
 
 /// Dosyanın boyu: "151 KB", "3 MB".

@@ -421,9 +421,7 @@ pub fn CardHistory(
                             }
                             Some(Err(error)) => {
                                 view! {
-                                    <p role="alert" class="py-2.5 text-sm text-red-700">
-                                        {format!("Geçmiş yüklenemedi: {}", error.message())}
-                                    </p>
+                                    <LoadError message=format!("Geçmiş yüklenemedi: {}", error.message()) />
                                 }
                                     .into_any()
                             }

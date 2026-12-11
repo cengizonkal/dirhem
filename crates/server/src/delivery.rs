@@ -67,7 +67,7 @@ async fn delivery_of(connection: &mut PgConnection, id: Uuid) -> Result<Delivery
     .bind(id)
     .fetch_optional(&mut *connection)
     .await?
-    .ok_or(ApiError::NotFound)?;
+    .ok_or_else(crate::error::missing::sales_invoice)?;
     Ok(Delivery {
         delivered_at,
         delivered_by,
@@ -92,7 +92,8 @@ async fn lock(connection: &mut PgConnection, id: Uuid) -> Result<Locked, ApiErro
     .bind(id)
     .fetch_optional(&mut *connection)
     .await?;
-    let (status, invoice_no, customer, delivered) = row.ok_or(ApiError::NotFound)?;
+    let (status, invoice_no, customer, delivered) =
+        row.ok_or_else(crate::error::missing::sales_invoice)?;
     Ok(Locked {
         status,
         invoice_no: invoice_no.unwrap_or_default(),
@@ -115,8 +116,12 @@ async fn deliver(
     let invoice = lock(&mut tx, id).await?;
     match invoice.status.as_str() {
         "draft" => {
-            return Err(ApiError::Conflict(
+            return Err(ApiError::guided(
                 "Taslak fatura teslim edilemez; önce kesinleştirin.".to_owned(),
+                [dirhem_api_types::ProblemAction::new(
+                    "Faturayı aç",
+                    format!("/satis/{id}"),
+                )],
             ));
         }
         "cancelled" => {
@@ -369,7 +374,7 @@ async fn picking(
     .bind(id)
     .fetch_optional(&mut *connection)
     .await?
-    .ok_or(ApiError::NotFound)?;
+    .ok_or_else(crate::error::missing::sales_invoice)?;
     match header.status.as_str() {
         "draft" => {
             return Err(ApiError::Conflict(
@@ -458,7 +463,7 @@ async fn copy_pdf(
     let mut connection = state.db.acquire().await?;
     let invoice = sales::load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::sales_invoice)?;
     if invoice.status != DocumentStatus::Posted {
         return Err(ApiError::Conflict(
             "Yalnızca kesinleşmiş faturanın sureti alınır.".to_owned(),

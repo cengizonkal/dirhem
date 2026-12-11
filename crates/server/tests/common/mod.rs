@@ -160,10 +160,22 @@ impl Client {
         if let Some(address) = &self.forwarded_for {
             request = request.header("x-forwarded-for", address);
         }
+        let request = request.body(body).unwrap();
+        let line = format!("{} {}", request.method(), request.uri());
+        let started = std::time::Instant::now();
         let response = app(AppState::new(self.db.clone()))
-            .oneshot(request.body(body).unwrap())
+            .oneshot(request)
             .await
             .unwrap();
+        // Beklenmeyen hatanın ayrıntısı kullanıcıya gitmez; test başarısız olursa çıktıda görünsün.
+        if let Some(failure) = response.extensions().get::<dirhem_server::error::Failure>() {
+            eprintln!(
+                "sunucu hatası {} ({line}, {} sn): {}",
+                failure.reference,
+                started.elapsed().as_secs(),
+                failure.detail
+            );
+        }
         Reply {
             status: response.status(),
             headers: response.headers().clone(),

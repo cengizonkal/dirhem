@@ -5,11 +5,16 @@
 //! - "Ana içeriğe geç" bağlantısı klavyeyle gezene menüyü atlatır (WCAG 2.4.1).
 //! - Sayfa değişince odak içeriğe geçer: ekran okuyucu yeni sayfayı okur, Tab içerikten sürer.
 
+use std::cell::Cell;
+use std::time::Duration;
+
+use leptos::ev;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 
 use crate::app::Session;
+use crate::recent;
 
 /// Sayfa içeriğinin (`<main>`) kimliği.
 pub const MAIN_ID: &str = "icerik";
@@ -72,6 +77,120 @@ fn sync_title(session: Session) {
     let title = title_text(heading_text().as_deref(), problem, firm.as_deref());
     if document.title() != title {
         document.set_title(&title);
+    }
+    note_recent(session);
+}
+
+thread_local! {
+    /// Açık kayıt sayfasının yazılması bekleniyor (`note_recent`).
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Kayıt sayfasının `<h1>`'i kaydı adıyla söylemiyorsa ("Masraf fişi", "Taslak fatura") "Son
+/// açılanlar"da görünecek ad bu özelliktedir.
+pub const RECORD_NAME_ATTR: &str = "data-kayit-adi";
+
+/// Açık sayfa bir kayıt sayfasıysa adresi ve listede görünecek adı: `<h1>`'in
+/// [`RECORD_NAME_ATTR`] özelliği, yoksa başlığın metni.
+fn open_record() -> Option<(String, String)> {
+    let path = window().location().pathname().ok()?;
+    recent::kind_of(&path)?;
+    let named = document()
+        .query_selector(&format!("#{MAIN_ID} h1[{RECORD_NAME_ATTR}]"))
+        .ok()
+        .flatten()
+        .and_then(|heading| heading.get_attribute(RECORD_NAME_ATTR))
+        .as_deref()
+        .and_then(tidy);
+    Some((path, named.or_else(heading_text)?))
+}
+
+/// Açık kayıt sayfasını "Son açılanlar"a yazar (`recent.rs`). Sayfa değişirken adres yenidir,
+/// başlık bir an eski sayfanındır; bu yüzden adres ve başlık kısa bir süre aynı kalınca yazılır.
+/// Başlığı olmayan sayfa (yüklenemedi, bulunamadı) yazılmaz.
+fn note_recent(session: Session) {
+    if WATCHING.with(Cell::get) {
+        return;
+    }
+    let Some(seen) = open_record() else {
+        return;
+    };
+    WATCHING.with(|watching| watching.set(true));
+    set_timeout(
+        move || {
+            WATCHING.with(|watching| watching.set(false));
+            if open_record().as_ref() != Some(&seen) {
+                return note_recent(session);
+            }
+            let username = session
+                .user
+                .try_with_untracked(|user| user.as_ref().map(|u| u.username.clone()))
+                .flatten();
+            if let Some(username) = username {
+                recent::note(&username, &seen.0, &seen.1);
+            }
+        },
+        Duration::from_millis(300),
+    );
+}
+
+/// Ctrl+S (Mac'te ⌘S) açık formu kaydeder; çerçeve (`Shell`) bir kez kurar. Kaydedilecek form
+/// yoksa tuş tarayıcıya kalır.
+pub fn install_save_shortcut() {
+    let handle = window_event_listener(ev::keydown, move |event| {
+        let chord =
+            (event.ctrl_key() || event.meta_key()) && !event.alt_key() && !event.shift_key();
+        if chord && event.key().eq_ignore_ascii_case("s") && save_open_form() {
+            event.prevent_default();
+        }
+    });
+    on_cleanup(move || handle.remove());
+}
+
+/// Açık formu kaydeder; kaydedilecek bir şey bulduysa `true`. Sıra:
+///
+/// 1. İmlecin içinde durduğu form (açık bölümdeki küçük form da olabilir): Enter'ın yaptığı iş.
+/// 2. Editörün "Taslağı kaydet" düğmesi (`data-kaydet`): belge editörlerinde kaydetme form
+///    gönderimi değildir.
+/// 3. İçerikteki tek form.
+///
+/// Onay penceresi açıkken çalışmaz: pencere bir soru soruyor.
+fn save_open_form() -> bool {
+    let document = document();
+    let asking = document
+        .query_selector("[role=alertdialog]")
+        .ok()
+        .flatten()
+        .is_some();
+    let Some(main) = document.get_element_by_id(MAIN_ID).filter(|_| !asking) else {
+        return false;
+    };
+    let submit = |form: web_sys::Element| {
+        form.dyn_into::<web_sys::HtmlFormElement>()
+            .is_ok_and(|form| form.request_submit().is_ok())
+    };
+    let focused = document
+        .active_element()
+        .and_then(|active| active.closest("form").ok().flatten())
+        .filter(|form| main.contains(Some(form)));
+    if let Some(form) = focused {
+        return submit(form);
+    }
+    let button = main
+        .query_selector("[data-kaydet]:not(:disabled)")
+        .ok()
+        .flatten()
+        .and_then(|button| button.dyn_into::<web_sys::HtmlElement>().ok());
+    if let Some(button) = button {
+        button.click();
+        return true;
+    }
+    match main.query_selector_all("form") {
+        Ok(forms) if forms.length() == 1 => forms
+            .item(0)
+            .and_then(|node| node.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(submit),
+        _ => false,
     }
 }
 

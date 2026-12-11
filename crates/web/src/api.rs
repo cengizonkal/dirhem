@@ -3,33 +3,57 @@
 
 use dirhem_api_types::{
     AuditPage, Branding, CancelSalesInvoice, CompanySettings, CurrentUser, CustomerPrice,
-    CustomerPriceInput, ExchangeRateRow, FieldError, FirstAdminInput, Health, LoginRequest,
-    Lookups, LotStock, ManualRate, MoneyAccount, MoneyAccountInput, Party, PartyInput, PostPreview,
-    PostSalesInvoice, PriceHistoryRow, PriceSuggestion, PrintSample, Problem, ProblemCode, Product,
-    ProductInput, RateForDate, RateKind, RatesStatus, Role, RoleInput, SalesInvoice,
-    SalesInvoiceInput, SalesInvoiceSummary, SearchResults, Settings, SetupStatus, UserInput,
-    UserSummary,
+    CustomerPriceInput, DateCheck, ExchangeRateRow, FieldError, FirstAdminInput, Health,
+    LoginRequest, Lookups, LotStock, ManualRate, MoneyAccount, MoneyAccountInput, Party,
+    PartyInput, PostPreview, PostSalesInvoice, PriceHistoryRow, PriceSuggestion, PrintSample,
+    Problem, ProblemCode, Product, ProductInput, RateForDate, RateKind, RatesStatus, Role,
+    RoleInput, SalesInvoice, SalesInvoiceInput, SalesInvoiceSummary, SearchResults, Settings,
+    SetupStatus, UserInput, UserSummary,
 };
 use dirhem_domain::Currency;
-use gloo_net::http::{Request, Response};
+use gloo_net::http::{Method, Request, RequestBuilder, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
+use crate::problems;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiError {
-    /// Sunucu isteği reddetti; nedeni `Problem` içinde.
-    Problem(Problem),
-    /// Sunucuya ulaşılamadı ya da cevabı anlaşılamadı.
+    /// Sunucu isteği reddetti; nedeni `Problem` içinde. Kutudadır: `Problem` düğmeleri ve hata
+    /// kodunu da taşır, her API çağrısının `Result`'ı onun kadar büyümesin.
+    Problem(Box<Problem>),
+    /// Sunucuya ulaşılamadı: istek cihazdan çıkamadı ya da cevap gelmedi (ağ yok, cihaz ofis
+    /// ağında değil).
     Unreachable,
+    /// Program yeniden başlıyor: kapıdaki sunucu (Caddy) cevap verdi, program vermedi (502–504).
+    /// Güncelleme kurulurken birkaç saniye böyledir.
+    Restarting,
+    /// Sunucunun cevabı okunamadı; yanında HTTP durum kodu. Çoğu zaman sekmedeki arayüz eskidir:
+    /// program güncellenmiş, sayfa yenilenmemiştir.
+    Unreadable(u16),
 }
 
 impl ApiError {
-    /// Kullanıcıya gösterilecek cümle.
+    /// Kullanıcıya gösterilecek cümle. Cümle nedeni ve yapılacak işi söyler.
     pub fn message(&self) -> String {
         match self {
             Self::Problem(problem) => problem.title.clone(),
-            Self::Unreachable => "Sunucuya ulaşılamadı. Ağ bağlantınızı kontrol edin.".to_owned(),
+            Self::Unreachable => {
+                "Sunucuya ulaşılamadı. Cihazın ofis ağına bağlı olduğunu denetleyin, sonra yeniden deneyin."
+                    .to_owned()
+            }
+            Self::Restarting => {
+                "Program yeniden başlıyor (güncelleme kuruluyor olabilir). Bir dakika bekleyin, sonra yeniden deneyin."
+                    .to_owned()
+            }
+            Self::Unreadable(PAYLOAD_TOO_LARGE) => {
+                "Gönderilen dosya çok büyük. Daha küçük bir dosya seçin.".to_owned()
+            }
+            Self::Unreadable(_) => {
+                "Sunucunun cevabı okunamadı. Program güncellenmiş olabilir: sayfayı yenileyin, sonra yeniden deneyin."
+                    .to_owned()
+            }
         }
     }
 
@@ -41,20 +65,112 @@ impl ApiError {
     pub fn field_errors(&self) -> &[FieldError] {
         match self {
             Self::Problem(problem) => &problem.errors,
-            Self::Unreachable => &[],
+            Self::Unreachable | Self::Restarting | Self::Unreadable(_) => &[],
         }
     }
 }
 
+const PAYLOAD_TOO_LARGE: u16 = 413;
+
+/// Cevabı okunan ama gövdesi çözülemeyen başarılı isteğin durum kodu yerine yazılır.
+const OK: u16 = 200;
+
 impl From<gloo_net::Error> for ApiError {
-    fn from(_: gloo_net::Error) -> Self {
-        Self::Unreachable
+    fn from(error: gloo_net::Error) -> Self {
+        problems::note_failed_load();
+        match error {
+            // Gövde beklenen biçimde değil: sunucu ile arayüzün sürümü ayrı.
+            gloo_net::Error::SerdeError(_) => Self::Unreadable(OK),
+            // `fetch` hata verdi: ağ yok ya da sunucu kapalı.
+            gloo_net::Error::JsError(_) | gloo_net::Error::GlooError(_) => Self::Unreachable,
+        }
     }
+}
+
+/// Program yeniden başlarken kapıdaki sunucunun verdiği durum kodları.
+fn is_restarting(status: u16) -> bool {
+    matches!(status, 502..=504)
+}
+
+/// Okuma isteği sonuç vermezse yeniden denemeden önce beklenen süreler (ms). Toplamı
+/// güncellemenin yeniden başlatmasını (birkaç saniye) karşılar.
+const RETRY_WAITS: [i32; 3] = [700, 1500, 3000];
+
+/// İsteği yollayan ek. `send` yerine kullanılır.
+///
+/// Okuma isteği (GET) sunucuya ulaşamazsa ya da program yeniden başlıyorsa kısa aralarla
+/// yeniden denenir: güncellemenin birkaç saniyelik yeniden başlatması sayfada hata olarak
+/// görünmez. Yazma istekleri yeniden denenmez: kullanıcı hatayı görür ve düğmeye yeniden basar.
+pub(crate) trait Fetch {
+    async fn fetch(self) -> Result<Response, ApiError>;
+}
+
+impl Fetch for RequestBuilder {
+    async fn fetch(self) -> Result<Response, ApiError> {
+        self.build()?.fetch().await
+    }
+}
+
+impl Fetch for Request {
+    async fn fetch(self) -> Result<Response, ApiError> {
+        STARTED.with(|count| count.set(count.get().wrapping_add(1)));
+        if self.method() != Method::GET {
+            return Ok(self.send().await?);
+        }
+        // Tarayıcının isteği bir kez yollanır; her deneme için kopyası alınır (GET'in gövdesi yok).
+        let original: web_sys::Request = self.into();
+        let mut waits = RETRY_WAITS.iter();
+        loop {
+            let attempt = original.clone().map_err(|_| ApiError::Unreachable)?;
+            let outcome = Request::from(attempt).send().await;
+            let transient = match &outcome {
+                Ok(response) => is_restarting(response.status()),
+                Err(gloo_net::Error::JsError(_)) => true,
+                Err(_) => false,
+            };
+            match waits.next() {
+                Some(wait) if transient => pause(*wait).await,
+                _ => return Ok(outcome?),
+            }
+        }
+    }
+}
+
+/// Verilen süre (ms) kadar bekler.
+pub async fn pause(millis: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = leptos::prelude::window()
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, millis);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+thread_local! {
+    /// Yollanan isteklerin sayacı (`requests_started`).
+    static STARTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Şimdiye kadar yollanan istek sayısı. "Yeniden dene" bununla anlar: düğmeden sonra sayı
+/// arttıysa bir yükleme yeniden başlamıştır (`ui::LoadError`).
+pub fn requests_started() -> u32 {
+    STARTED.with(std::cell::Cell::get)
+}
+
+thread_local! {
+    /// Oturum bitince çağrılan iş (`on_session_end`).
+    static SESSION_END: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Sunucu "oturum yok" dediğinde çağrılacak işi kurar; `App` bir kez çağırır. Oturum form
+/// doluyken biterse çerçeve sayfayı kapatmadan yeniden giriş ister (`shell.rs`, `ReLogin`).
+pub fn on_session_end(run: impl Fn() + 'static) {
+    SESSION_END.with(|slot| *slot.borrow_mut() = Some(Box::new(run)));
 }
 
 /// Oturumu açık kullanıcı; oturum yoksa `None`.
 pub async fn me() -> Result<Option<CurrentUser>, ApiError> {
-    let response = Request::get("/api/v1/auth/me").send().await?;
+    let response = Request::get("/api/v1/auth/me").fetch().await?;
     match read(response).await {
         Ok(user) => Ok(Some(user)),
         Err(error) if error.is(ProblemCode::Unauthenticated) => Ok(None),
@@ -65,13 +181,13 @@ pub async fn me() -> Result<Option<CurrentUser>, ApiError> {
 pub async fn login(username: String, password: String) -> Result<CurrentUser, ApiError> {
     let response = Request::post("/api/v1/auth/login")
         .json(&LoginRequest { username, password })?
-        .send()
+        .fetch()
         .await?;
     read(response).await
 }
 
 pub async fn logout() -> Result<(), ApiError> {
-    let response = Request::post("/api/v1/auth/logout").send().await?;
+    let response = Request::post("/api/v1/auth/logout").fetch().await?;
     if response.ok() {
         Ok(())
     } else {
@@ -80,17 +196,17 @@ pub async fn logout() -> Result<(), ApiError> {
 }
 
 pub async fn health() -> Result<Health, ApiError> {
-    read(Request::get("/api/v1/health").send().await?).await
+    read(Request::get("/api/v1/health").fetch().await?).await
 }
 
 /// Baskı denemesi için hazır örnek belgeler.
 pub async fn print_samples() -> Result<Vec<PrintSample>, ApiError> {
-    read(Request::get("/api/v1/print/samples").send().await?).await
+    read(Request::get("/api/v1/print/samples").fetch().await?).await
 }
 
 /// Form seçenekleri: KDV oranları, para birimleri.
 pub async fn lookups() -> Result<Lookups, ApiError> {
-    read(Request::get("/api/v1/lookups").send().await?).await
+    read(Request::get("/api/v1/lookups").fetch().await?).await
 }
 
 /// Ürün listesi. `search` ad, marka ve kodda aranır; Türkçe harf ve büyük/küçük harf ayrımı yok.
@@ -99,7 +215,7 @@ pub async fn products(search: String, include_inactive: bool) -> Result<Vec<Prod
         ("q", search.as_str()),
         ("include_inactive", flag(include_inactive)),
     ]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn product(id: Uuid) -> Result<Product, ApiError> {
@@ -141,7 +257,7 @@ pub async fn parties(
         ("role", role.as_str()),
         ("include_inactive", flag(include_inactive)),
     ]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn party(id: Uuid) -> Result<Party, ApiError> {
@@ -155,7 +271,7 @@ pub async fn save_party(id: Uuid, input: &PartyInput) -> Result<Party, ApiError>
 pub async fn money_accounts(include_inactive: bool) -> Result<Vec<MoneyAccount>, ApiError> {
     let request = Request::get("/api/v1/money-accounts")
         .query([("include_inactive", flag(include_inactive))]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn money_account(id: Uuid) -> Result<MoneyAccount, ApiError> {
@@ -200,7 +316,7 @@ pub async fn audit(query: &AuditQuery) -> Result<AuditPage, ApiError> {
     add("before", query.before.map(|id| id.to_string()));
     add("limit", query.limit.map(|n| n.to_string()));
     let request = Request::get("/api/v1/audit").query(params);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn users() -> Result<Vec<UserSummary>, ApiError> {
@@ -232,11 +348,11 @@ pub async fn upload_logo(file: &web_sys::File) -> Result<Settings, ApiError> {
     let request = Request::put("/api/v1/settings/logo")
         .header("Content-Type", &file.type_())
         .body(leptos::wasm_bindgen::JsValue::from(file.clone()))?;
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 pub async fn delete_logo() -> Result<Settings, ApiError> {
-    read(Request::delete("/api/v1/settings/logo").send().await?).await
+    read(Request::delete("/api/v1/settings/logo").fetch().await?).await
 }
 
 /// Giriş ekranının ve menünün firma bilgisi (oturum istemez).
@@ -282,7 +398,7 @@ pub async fn stock(search: String, include_empty: bool) -> Result<Vec<LotStock>,
         ("q", search.as_str()),
         ("include_empty", flag(include_empty)),
     ]);
-    read(request.send().await?).await
+    read(request.fetch().await?).await
 }
 
 /// Genel arama: ürün ve cari.
@@ -290,7 +406,7 @@ pub async fn search(text: String) -> Result<SearchResults, ApiError> {
     read(
         Request::get("/api/v1/search")
             .query([("q", text.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -302,7 +418,7 @@ pub async fn product_lots(product_id: Uuid) -> Result<Vec<LotStock>, ApiError> {
     read(
         Request::get("/api/v1/stock")
             .query([("product_id", product_id.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -313,7 +429,18 @@ pub async fn rate_for(date: String, currency: Currency) -> Result<RateForDate, A
     read(
         Request::get("/api/v1/rates/for")
             .query([("date", date.as_str()), ("currency", currency.code())])
-            .send()
+            .fetch()
+            .await?,
+    )
+    .await
+}
+
+/// Belge tarihinin ön denetimi (dönem kilidi, kur). `date`: `2026-11-24`.
+pub async fn date_check(date: String, currency: Currency) -> Result<DateCheck, ApiError> {
+    read(
+        Request::get("/api/v1/date-check")
+            .query([("date", date.as_str()), ("currency", currency.code())])
+            .fetch()
             .await?,
     )
     .await
@@ -335,7 +462,7 @@ pub async fn sales_invoices(
     read(
         Request::get("/api/v1/sales-invoices")
             .query(params)
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -356,7 +483,7 @@ pub async fn save_sales_invoice(
 pub async fn delete_sales_invoice(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/sales-invoices/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -408,7 +535,7 @@ pub async fn price_suggestion(
                 ("product_id", product.as_str()),
                 ("currency", currency.code()),
             ])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -425,7 +552,7 @@ pub async fn price_history(
                 ("customer_id", customer.as_str()),
                 ("product_id", product.as_str()),
             ])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -436,7 +563,7 @@ pub async fn customer_prices(customer_id: Uuid) -> Result<Vec<CustomerPrice>, Ap
     read(
         Request::get("/api/v1/customer-prices")
             .query([("customer_id", customer.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -453,7 +580,7 @@ pub async fn save_customer_price(
             "/api/v1/customer-prices/{customer_id}/{product_id}"
         ))
         .json(input)?
-        .send()
+        .fetch()
         .await?,
     )
     .await
@@ -464,7 +591,7 @@ pub async fn delete_customer_price(customer_id: Uuid, product_id: Uuid) -> Resul
         Request::delete(&format!(
             "/api/v1/customer-prices/{customer_id}/{product_id}"
         ))
-        .send()
+        .fetch()
         .await?,
     )
     .await
@@ -475,21 +602,21 @@ pub(crate) fn flag(value: bool) -> &'static str {
 }
 
 pub(crate) async fn get<T: DeserializeOwned>(url: &str) -> Result<T, ApiError> {
-    read(Request::get(url).send().await?).await
+    read(Request::get(url).fetch().await?).await
 }
 
 pub(crate) async fn put<B: Serialize, T: DeserializeOwned>(
     url: &str,
     body: &B,
 ) -> Result<T, ApiError> {
-    read(Request::put(url).json(body)?.send().await?).await
+    read(Request::put(url).json(body)?.fetch().await?).await
 }
 
 pub(crate) async fn post<B: Serialize, T: DeserializeOwned>(
     url: &str,
     body: &B,
 ) -> Result<T, ApiError> {
-    read(Request::post(url).json(body)?.send().await?).await
+    read(Request::post(url).json(body)?.fetch().await?).await
 }
 
 /// Gövdesiz cevap (204) bekleyen istek.
@@ -509,9 +636,49 @@ pub(crate) async fn read<T: DeserializeOwned>(response: Response) -> Result<T, A
     }
 }
 
+/// Başarısız cevabı hataya çevirir. Sunucunun hatası `Problem` olarak gelir; gövde okunamazsa
+/// neden durum kodundan anlaşılır. Hatanın ekleri (düğmeler, hata kodu) hata kutuları için
+/// saklanır (`problems::remember`); oturum bittiyse çerçeveye haber verilir. İstek bir sayfa
+/// yüklemesiyse "Yeniden dene" onu yeniden çalıştırır (`problems::note_failed_load`).
 async fn problem(response: Response) -> ApiError {
+    problems::note_failed_load();
+    let status = response.status();
     match response.json::<Problem>().await {
-        Ok(problem) => ApiError::Problem(problem),
-        Err(_) => ApiError::Unreachable,
+        Ok(problem) => {
+            if problem.code == ProblemCode::Unauthenticated {
+                SESSION_END.with(|slot| {
+                    if let Some(run) = slot.borrow().as_ref() {
+                        run();
+                    }
+                });
+            }
+            problems::remember(&problem);
+            ApiError::Problem(Box::new(problem))
+        }
+        Err(_) if is_restarting(status) => ApiError::Restarting,
+        Err(_) => ApiError::Unreadable(status),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_failure_says_what_to_do() {
+        assert!(ApiError::Unreachable.message().contains("ofis ağına"));
+        assert!(ApiError::Restarting.message().contains("yeniden başlıyor"));
+        assert!(
+            ApiError::Unreadable(500)
+                .message()
+                .contains("sayfayı yenileyin")
+        );
+        assert!(ApiError::Unreadable(413).message().contains("çok büyük"));
+    }
+
+    #[test]
+    fn only_gateway_statuses_mean_restart() {
+        assert!(is_restarting(502) && is_restarting(503) && is_restarting(504));
+        assert!(!is_restarting(500) && !is_restarting(404) && !is_restarting(200));
     }
 }

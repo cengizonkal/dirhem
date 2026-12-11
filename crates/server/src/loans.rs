@@ -452,7 +452,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::loan)
         .map(Json)
 }
 
@@ -491,7 +491,7 @@ async fn one_payment(
     let mut connection = state.db.acquire().await?;
     load_payment(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::loan_payment)
         .map(Json)
 }
 
@@ -766,7 +766,9 @@ async fn save(
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     audit::record_save(
         &mut tx,
         &user,
@@ -798,9 +800,11 @@ async fn delete_loan(
     authz::require(&user, Permission::CostView)?;
     let mut tx = state.db.begin().await?;
     if !lock_loan(&mut tx, id).await? {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::loan());
     }
-    let loan = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let loan = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     if !loan.deletable {
         return Err(ApiError::Conflict(
             "Kullandırımı ya da ödemesi olan kredi silinmez; kayıtları iptal edin.".to_owned(),
@@ -896,7 +900,7 @@ async fn save_plan(
 
     let mut tx = state.db.begin().await?;
     if !lock_loan(&mut tx, id).await? {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::loan());
     }
     let (name, currency, principal): (String, String, Decimal) =
         sqlx::query_as("SELECT name, currency, principal FROM loans WHERE id = $1")
@@ -1028,7 +1032,9 @@ async fn save_plan(
         },
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     tx.commit().await?;
     Ok(Json(saved))
 }
@@ -1061,9 +1067,11 @@ async fn disburse(
     authz::require(&user, Permission::CostView)?;
     let mut tx = state.db.begin().await?;
     if !lock_loan(&mut tx, id).await? {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::loan());
     }
-    let loan = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let loan = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     if loan.disbursement.is_some() {
         return Ok((StatusCode::OK, Json(loan)));
     }
@@ -1165,7 +1173,9 @@ async fn disburse(
         },
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -1182,9 +1192,11 @@ async fn cancel_disbursement(
     let reason = cancel_reason(&user, &request)?;
     let mut tx = state.db.begin().await?;
     if !lock_loan(&mut tx, id).await? {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::loan());
     }
-    let loan = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let loan = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     let Some(disbursement) = &loan.disbursement else {
         return Ok(Json(loan));
     };
@@ -1231,7 +1243,9 @@ async fn cancel_disbursement(
         },
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan)?;
     tx.commit().await?;
     Ok(Json(saved))
 }
@@ -1467,7 +1481,9 @@ async fn save_payment(
         },
     )
     .await?;
-    let saved = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan_payment)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -1493,7 +1509,9 @@ async fn cancel_payment(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let payment = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let payment = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan_payment)?;
     if payment.status == DocumentStatus::Cancelled {
         return Ok(Json(payment));
     }
@@ -1553,7 +1571,9 @@ async fn cancel_payment(
         },
     )
     .await?;
-    let cancelled = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::loan_payment)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

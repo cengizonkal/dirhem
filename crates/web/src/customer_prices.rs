@@ -11,7 +11,7 @@ use leptos::task::spawn_local;
 use uuid::Uuid;
 
 use crate::api;
-use crate::ui::{ConfirmButton, Toasts, can, sized_input};
+use crate::ui::{ConfirmButton, LoadError, Toasts, can, sized_input};
 
 /// Kutudaki küçük işlem düğmesi.
 const SMALL_BUTTON: &str =
@@ -53,12 +53,7 @@ pub fn CustomerPrices(customer_id: Uuid) -> impl IntoView {
                     {move || match prices.get().flatten() {
                         None => view! { <p class="text-sm text-slate-500">"Yükleniyor…"</p> }.into_any(),
                         Some(Err(error)) => {
-                            view! {
-                                <p role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-                                    {error.message()}
-                                </p>
-                            }
-                                .into_any()
+                            view! { <LoadError message=error.message() /> }.into_any()
                         }
                         Some(Ok(list)) if list.is_empty() => {
                             view! {

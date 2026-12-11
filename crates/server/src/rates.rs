@@ -17,8 +17,8 @@ use axum::extract::{Path, Query, State};
 use axum::routing::{get, put};
 use axum::{Extension, Json, Router};
 use dirhem_api_types::{
-    CurrentUser, ExchangeRateRow, ManualRate, Permission, RateForDate, RateKind, RateSource,
-    RatesStatus,
+    CurrentUser, DateCheck, DateWarning, ExchangeRateRow, ManualRate, Permission, RateForDate,
+    RateKind, RateSource, RatesStatus,
 };
 use dirhem_domain::rates::{is_stale, latest_rate_date};
 use dirhem_domain::{Currency, DocumentRates, format};
@@ -50,6 +50,7 @@ pub fn protected_routes() -> Router<AppState> {
         .route("/api/v1/rates", get(list))
         .route("/api/v1/rates/status", get(status))
         .route("/api/v1/rates/for", get(for_date))
+        .route("/api/v1/date-check", get(date_check))
         .route("/api/v1/rates/{date}/{currency}/{kind}", put(save_manual))
 }
 
@@ -484,6 +485,75 @@ async fn for_date(
     rate_for(&state.db, date, currency).await.map(Json)
 }
 
+#[derive(Deserialize)]
+struct CheckQuery {
+    date: String,
+    /// Belgenin para birimi; verilmezse TL.
+    #[serde(default)]
+    currency: Option<String>,
+}
+
+/// Belge tarihinin ön denetimi: form, kullanıcı tarihi seçince sorar. Kayıt sırasındaki
+/// denetimlerin cümlelerini ve düğmelerini verir (dönem kilidi, eksik kur); hiçbir şey yazmaz.
+/// Her belge rapor için EUR kurunu da ister; bu yüzden TL belgede de EUR kuruna bakılır.
+async fn date_check(
+    State(state): State<AppState>,
+    Query(query): Query<CheckQuery>,
+) -> Result<Json<DateCheck>, ApiError> {
+    let mut errors = input::Errors::default();
+    let date = date_param(&mut errors, "date", Some(&query.date));
+    errors.finish()?;
+    let Some(date) = date else {
+        return Err(ApiError::field("date", "Tarih zorunlu."));
+    };
+    let currency = query
+        .currency
+        .as_deref()
+        .and_then(|code| Currency::from_str(code).ok())
+        .unwrap_or(Currency::Try);
+
+    let mut warnings = Vec::new();
+    if let Err(error) = crate::cash::check_period(&state.db, date).await {
+        warnings.push(blocking(error)?);
+    }
+    let mut connection = state.db.acquire().await?;
+    let mut needed = vec![Currency::Eur];
+    if !matches!(currency, Currency::Try | Currency::Eur) {
+        needed.push(currency);
+    }
+    for currency in needed {
+        match rate_for_in(&mut connection, date, currency).await {
+            Err(error) => warnings.push(blocking(error)?),
+            Ok(rate) if rate.stale => warnings.push(DateWarning {
+                text: format!(
+                    "{currency} kuru {} tarihli; daha yeni kur yok. Belge bu kurla kaydedilir. \
+                     Kuru \"Kurlar\" sayfasında denetleyin.",
+                    format::date(rate.rate_date)
+                ),
+                blocks: false,
+                actions: vec![dirhem_api_types::ProblemAction::new(
+                    "Kurları aç",
+                    "/kurlar",
+                )],
+            }),
+            Ok(_) => {}
+        }
+    }
+    Ok(Json(DateCheck { warnings }))
+}
+
+/// İş kuralı hatası ön uyarıya çevrilir; başka hata (veritabanı) olduğu gibi döner.
+fn blocking(error: ApiError) -> Result<DateWarning, ApiError> {
+    match error.conflict_message() {
+        Some(text) => Ok(DateWarning {
+            text: text.to_owned(),
+            blocks: true,
+            actions: error.actions().to_vec(),
+        }),
+        None => Err(error),
+    }
+}
+
 /// Belge tarihine uygulanacak kur. Faz 2'de belge kaydı da bunu kullanır.
 pub async fn rate_for(
     db: &PgPool,
@@ -491,6 +561,21 @@ pub async fn rate_for(
     currency: Currency,
 ) -> Result<RateForDate, ApiError> {
     rate_for_in(&mut *db.acquire().await?, date, currency).await
+}
+
+/// Eksik kurun yazılacağı yerin düğmesi: "Kurlar" sayfası o gün, o para birimi ve belgelerin
+/// kullandığı kur türü seçili açılır. Yalnız kur girebilen görür; öteki kullanıcı cümleyi okur
+/// ve yöneticisine sorar.
+fn rate_action(date: Date, currency: Currency, kind: RateKind) -> dirhem_api_types::ProblemAction {
+    dirhem_api_types::ProblemAction::new(
+        "Kuru gir",
+        format!(
+            "/kurlar?tarih={date}&para={}&tur={}",
+            currency.code(),
+            kind.as_str()
+        ),
+    )
+    .needs(Permission::RateEdit)
 }
 
 /// `rate_for`, verilen bağlantıda: işlem açıkken havuzdan ikinci bir bağlantı istemez.
@@ -522,10 +607,13 @@ pub async fn rate_for_in(
     .fetch_optional(&mut *connection)
     .await?;
     let (rate_date, rate) = found.ok_or_else(|| {
-        ApiError::Conflict(format!(
-            "{} tarihi için {currency} kuru yok. Kurlar ekranından elle girin.",
-            format::date(latest_allowed)
-        ))
+        ApiError::guided(
+            format!(
+                "{} tarihi için {currency} kuru yok. Kuru \"Kurlar\" sayfasında yazın.",
+                format::date(latest_allowed)
+            ),
+            [rate_action(latest_allowed, currency, kind)],
+        )
     })?;
     Ok(RateForDate {
         currency,

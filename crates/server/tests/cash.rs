@@ -306,6 +306,27 @@ async fn the_till_never_goes_below_zero(db: PgPool) {
          bakiye veremez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya da \
          işletme sahibinin koyduğu para."
     );
+    // Hata, para girişinin yollarını düğme olarak taşır; virman ve sahip hareketi o kasayla açılır.
+    let actions: Vec<(String, String)> = reply
+        .problem()
+        .actions
+        .into_iter()
+        .map(|action| (action.label, action.href))
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            ("Tahsilat gir".to_owned(), "/tahsilat/yeni".to_owned()),
+            (
+                "Virman / bozdurma".to_owned(),
+                format!("/kasa-banka?virman={}", world.till)
+            ),
+            (
+                "Kasaya koy".to_owned(),
+                format!("/kasa-banka?koy={}", world.till)
+            ),
+        ]
+    );
     let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM journal_entries")
         .fetch_one(&db)
         .await
@@ -382,5 +403,13 @@ async fn a_locked_period_takes_no_cash_movement(db: PgPool) {
         )
         .await;
     assert_eq!(reply.status, StatusCode::CONFLICT);
-    assert!(reply.problem().title.contains("Dönem kilitli"));
+    let problem = reply.problem();
+    assert!(problem.title.contains("Dönem kilitli"));
+    // Kilidi açabilen için kilidin sayfasına düğme.
+    assert_eq!(problem.actions.len(), 1);
+    assert_eq!(problem.actions[0].href, "/kdv");
+    assert_eq!(
+        problem.actions[0].needs,
+        Some(dirhem_api_types::Permission::PeriodLock)
+    );
 }

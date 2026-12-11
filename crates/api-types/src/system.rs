@@ -1,4 +1,4 @@
-//! Sistem: güncelleme durumu ("Güncelleme" sayfası).
+//! Sistem: güncelleme durumu ("Güncelleme" sayfası), hata kayıtları, veri silme.
 
 use serde::{Deserialize, Serialize};
 
@@ -117,4 +117,19 @@ mod tests {
             assert!(!is_erase_confirmation(text), "{text}");
         }
     }
+}
+
+/// Beklenmeyen bir sunucu hatasının kaydı: `GET /api/v1/system/errors` satırı.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerErrorRow {
+    /// Kullanıcının hata kutusunda gördüğü kod, ör. `K7Q2M9`.
+    pub reference: String,
+    /// Hatanın anı: "11.12.2026 14:05".
+    pub at: String,
+    /// İstek: "PUT /api/v1/sales-invoices/…".
+    pub request: String,
+    /// Hatanın ayrıntısı (veritabanı ya da program mesajı).
+    pub detail: String,
+    /// Hatanın çıktığı program sürümü.
+    pub version: Option<String>,
 }

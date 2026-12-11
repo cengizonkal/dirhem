@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::api::{self, get};
 use crate::api_month;
 use crate::charts::{self, ColumnGroup, Series};
-use crate::ui::{PRIMARY_BUTTON, SECONDARY_BUTTON, THEAD, can};
+use crate::ui::{LoadError, PRIMARY_BUTTON, SECONDARY_BUTTON, THEAD, can};
 
 const CARD: &str = "rounded-xl bg-white p-5 shadow-sm";
 const LINK: &str = "text-sm font-medium text-sky-800 hover:underline";
@@ -70,9 +70,12 @@ pub fn Home() -> impl IntoView {
             None => ().into_any(),
             Some(Err(error)) => {
                 view! {
-                    <p role="alert" class="mt-3 max-w-5xl rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
-                        {format!("Özet kutuları (ciro, kur, yedek) yüklenemedi: {}", error.message())}
-                    </p>
+                    <div class="max-w-5xl">
+                        <LoadError message=format!(
+                            "Özet kutuları (ciro, kur, yedek) yüklenemedi: {}",
+                            error.message()
+                        ) />
+                    </div>
                 }
                     .into_any()
             }
@@ -102,12 +105,7 @@ type Receivables = LocalResource<Result<Vec<OpenItem>, api::ApiError>>;
 /// Kartın isteği başarısız olduğunda kartta görünen kısa hata satırı: kart boş kalıp
 /// "uyarı yok" sanılmasın.
 fn card_error(error: &api::ApiError) -> AnyView {
-    view! {
-        <p role="alert" class="mt-2 text-sm text-red-700">
-            {format!("Yüklenemedi: {}", error.message())}
-        </p>
-    }
-    .into_any()
+    view! { <LoadError message=format!("Yüklenemedi: {}", error.message()) /> }.into_any()
 }
 
 /// Panonun kutusu; `href` verilirse kutu o sayfaya (rapora) bağlanır.

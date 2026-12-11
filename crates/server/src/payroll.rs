@@ -174,7 +174,7 @@ async fn one_employee(
     let mut connection = state.db.acquire().await?;
     load_employee(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::employee)
         .map(Json)
 }
 
@@ -279,7 +279,7 @@ async fn save_employee(
     .await?;
     let saved = load_employee(&mut tx, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::employee)?;
     tx.commit().await?;
     let status = if old.is_none() {
         StatusCode::CREATED
@@ -310,7 +310,7 @@ async fn statement(
     let mut connection = state.db.acquire().await?;
     let employee = load_employee(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::employee)?;
     let opening = match from.and_then(|d| d.previous_day()) {
         Some(day) => employee_balance(&mut connection, id, Some(day)).await?,
         None => Decimal::ZERO,
@@ -472,7 +472,7 @@ async fn one_accrual(
     let mut connection = state.db.acquire().await?;
     load_accrual(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::payroll_accrual)
         .map(Json)
 }
 
@@ -591,7 +591,9 @@ async fn save_accrual(
         },
     )
     .await?;
-    let saved = load_accrual(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load_accrual(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payroll_accrual)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -611,7 +613,9 @@ async fn cancel_accrual(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let accrual = load_accrual(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let accrual = load_accrual(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payroll_accrual)?;
     if status == "cancelled" {
         return Ok(Json(accrual));
     }
@@ -654,7 +658,9 @@ async fn cancel_accrual(
         },
     )
     .await?;
-    let cancelled = load_accrual(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load_accrual(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payroll_accrual)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }
@@ -755,7 +761,7 @@ async fn one_payment(
     let mut connection = state.db.acquire().await?;
     load_payment(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::salary_payment)
         .map(Json)
 }
 
@@ -907,7 +913,9 @@ async fn save_payment(
         },
     )
     .await?;
-    let saved = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::salary_payment)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -921,7 +929,9 @@ async fn cancel_payment(
     authz::require(&user, Permission::PayrollManage)?;
     let reason = cancel_reason(&user, &request)?;
     let mut tx = state.db.begin().await?;
-    let payment = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let payment = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::salary_payment)?;
     let status: String = sqlx::query_scalar("SELECT status FROM payments WHERE id = $1 FOR UPDATE")
         .bind(id)
         .fetch_one(&mut *tx)
@@ -963,7 +973,9 @@ async fn cancel_payment(
         },
     )
     .await?;
-    let cancelled = load_payment(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load_payment(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::salary_payment)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

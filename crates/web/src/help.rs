@@ -334,6 +334,7 @@ mod tests {
         "/acilis-kalemi/0190",
         "/guncelleme",
         "/yedek",
+        "/hata-kayitlari",
         "/baski-denemesi",
     ];
 

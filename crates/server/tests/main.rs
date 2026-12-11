@@ -19,6 +19,7 @@ mod cash;
 mod delivery;
 mod erase;
 mod expenses;
+mod failures;
 mod fixed_assets;
 mod imports;
 mod legacy;

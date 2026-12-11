@@ -7,7 +7,7 @@ use gloo_net::http::Request;
 use time::Date;
 use uuid::Uuid;
 
-use crate::api::{ApiError, empty, get, post, put, read};
+use crate::api::{ApiError, Fetch, empty, get, post, put, read};
 
 /// Teklifler. Boş süzgeçler süzmez; `search` numarada ve müşteri adında aranır.
 pub async fn quotes(
@@ -21,7 +21,7 @@ pub async fn quotes(
             params.push((key, value));
         }
     }
-    read(Request::get("/api/v1/quotes").query(params).send().await?).await
+    read(Request::get("/api/v1/quotes").query(params).fetch().await?).await
 }
 
 pub async fn quote(id: Uuid) -> Result<Quote, ApiError> {
@@ -36,7 +36,7 @@ pub async fn save_quote(id: Uuid, input: &QuoteInput) -> Result<Quote, ApiError>
 pub async fn delete_quote(id: Uuid) -> Result<(), ApiError> {
     empty(
         Request::delete(&format!("/api/v1/quotes/{id}"))
-            .send()
+            .fetch()
             .await?,
     )
     .await

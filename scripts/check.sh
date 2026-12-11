@@ -24,7 +24,10 @@ docker compose exec -T db psql -U dirhem -d postgres -tAc \
     docker compose exec -T db psql -U dirhem -d postgres -qc "CREATE DATABASE $tests_db"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
-if ! DATABASE_URL="$tests_url" cargo test --workspace > "$log" 2>&1; then
+# Aynı anda en çok 9 test: sqlx bütün testlere toplam 20 bağlantı verir. Bir istek işlem
+# (transaction) açıkken ikinci bağlantı ister (dönem kilidi, kur); 20 test aynı anda birer
+# bağlantı tutup ikinciyi beklerse hepsi 30 sn sonra "pool timed out" ile düşer.
+if ! DATABASE_URL="$tests_url" cargo test --workspace -- --test-threads=9 > "$log" 2>&1; then
     cat "$log"
     exit 1
 fi

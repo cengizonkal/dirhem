@@ -33,8 +33,8 @@ use crate::history::CardHistory;
 use crate::money_ui::{fix_summary, method_label, money, source_label, source_link};
 use crate::ui::{
     AccountantNote, ActionIcon, BackLink, Badge, Checkbox, ClientErrors, ErrorAlert, Field,
-    FormActions, FormErrors, INPUT, IconLink, PageHeader, TextArea, TextField, Toasts, Tone,
-    Unsaved, UnsavedGuard, can, grouped_iban, optional_text, show_save_error,
+    FormActions, FormErrors, INPUT, IconLink, LoadError, PageHeader, TextArea, TextField, Toasts,
+    Tone, Unsaved, UnsavedGuard, can, grouped_iban, optional_text, show_save_error,
 };
 
 /// Sunucunun tek seferde döndürdüğü en çok kayıt.
@@ -266,7 +266,7 @@ pub fn Parties() -> impl IntoView {
             let mut rows = match parties.get() {
                 None => return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any(),
                 Some(Err(error)) => {
-                    return view! { <p class=NOTE_BOX>{error.message()}</p> }.into_any();
+                    return view! { <LoadError message=error.message() /> }.into_any();
                 }
                 Some(Ok(rows)) => rows,
             };
@@ -278,7 +278,7 @@ pub fn Parties() -> impl IntoView {
             let balance_of: Option<HashMap<Uuid, PartyBalance>> = match balances.get() {
                 Some(Ok(list)) => Some(list.into_iter().map(|b| (b.party_id, b)).collect()),
                 Some(Err(error)) if filter != BalanceFilter::All || order == Order::Oldest => {
-                    return view! { <p class=NOTE_BOX>{error.message()}</p> }.into_any();
+                    return view! { <LoadError message=error.message() /> }.into_any();
                 }
                 None if filter != BalanceFilter::All || order == Order::Oldest => {
                     return view! { <p class=NOTE_BOX>"Yükleniyor…"</p> }.into_any();
@@ -621,7 +621,7 @@ pub fn PartyPage() -> impl IntoView {
         let lookups = match lookups.get() {
             None => return view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
             Some(Err(error)) => {
-                return view! { <p class="text-red-700">{error.message()}</p> }.into_any();
+                return view! { <LoadError message=error.message() /> }.into_any();
             }
             Some(Ok(lookups)) => lookups,
         };
@@ -653,7 +653,7 @@ fn PartyLoader(id: Uuid, view: View, lookups: Lookups) -> impl IntoView {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
         Some(Err(message)) => view! {
             <BackLink href=LIST label="Cariler" />
-            <p class="text-red-700">{message}</p>
+            <LoadError message />
         }
         .into_any(),
         Some(Ok(party)) => match view {
@@ -708,7 +708,7 @@ fn PartyOverview(party: Party) -> impl IntoView {
         {move || match summary.get() {
             None => view! { <p class=SECTION>"Hesap özeti yükleniyor…"</p> }.into_any(),
             Some(Err(message)) => {
-                view! { <p class=format!("{SECTION} text-red-700")>{message}</p> }.into_any()
+                view! { <LoadError message /> }.into_any()
             }
             Some(Ok(summary)) => {
                 view! {

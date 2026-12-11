@@ -434,7 +434,7 @@ async fn save_role(
     let saved = load_roles(&mut tx, Some(id))
         .await?
         .pop()
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::user)?;
     tx.commit().await?;
 
     let status = if old.is_none() {

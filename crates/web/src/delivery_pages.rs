@@ -17,6 +17,7 @@ use leptos_router::hooks::use_params_map;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
+use crate::api::Fetch as _;
 use crate::api::{ApiError, get, post};
 use crate::money_ui::{ReasonPanel, money};
 use crate::share::{SharePdf, file_safe};
@@ -34,7 +35,7 @@ pub async fn deliveries(delivered: bool, search: String) -> Result<Vec<DeliveryS
     let status = if delivered { "delivered" } else { "preparing" };
     let request = gloo_net::http::Request::get("/api/v1/deliveries")
         .query([("status", status), ("q", search.as_str())]);
-    crate::api::read(request.send().await?).await
+    crate::api::read(request.fetch().await?).await
 }
 
 pub async fn picking(id: Uuid) -> Result<PickingList, ApiError> {

@@ -157,10 +157,13 @@ pub async fn ensure_open_period_in(
     if let Some(lock) = settings::load_in(connection).await?.period_lock_date
         && date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     Ok(())
 }
@@ -619,7 +622,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::payment)
         .map(Json)
 }
 
@@ -1166,7 +1169,9 @@ async fn save_draft(
         &audited,
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok((
         if old.is_none() {
@@ -1301,8 +1306,10 @@ async fn post_payment(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(ApiError::NotFound)?;
-    let payment = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::payment)?;
+    let payment = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     if status != "draft" {
         // Aynı isteğin tekrarı.
         return Ok(Json(payment));
@@ -1493,7 +1500,9 @@ async fn post_payment(
         },
     )
     .await?;
-    let posted = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let posted = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -1546,8 +1555,10 @@ async fn match_payment(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(ApiError::NotFound)?;
-    let payment = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::payment)?;
+    let payment = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     if status != "posted" {
         return Err(ApiError::Conflict(
             "Yalnızca kesinleşmiş ödeme sonradan eşlenir; taslakta eşleştirmeyi düzenleyin."
@@ -1664,7 +1675,9 @@ async fn match_payment(
         )
         .await?;
     }
-    let updated = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let updated = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok(Json(updated))
 }
@@ -1691,7 +1704,9 @@ async fn void_allocation(
         .bind(payment_id)
         .execute(&mut *tx)
         .await?;
-    let payment = load(&mut tx, payment_id).await?.ok_or(ApiError::NotFound)?;
+    let payment = load(&mut tx, payment_id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     if voided {
         return Ok(Json(payment));
     }
@@ -1758,7 +1773,9 @@ async fn void_allocation(
         },
     )
     .await?;
-    let updated = load(&mut tx, payment_id).await?.ok_or(ApiError::NotFound)?;
+    let updated = load(&mut tx, payment_id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok(Json(updated))
 }
@@ -1850,8 +1867,10 @@ async fn cancel(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(ApiError::NotFound)?;
-    let payment = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::payment)?;
+    let payment = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     match status.as_str() {
         "cancelled" => return Ok(Json(payment)),
         "draft" => {
@@ -1970,7 +1989,9 @@ async fn cancel(
         },
     )
     .await?;
-    let cancelled = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::payment)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

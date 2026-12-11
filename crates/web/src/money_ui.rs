@@ -405,6 +405,33 @@ pub fn AccountSelect(
             </p>
         }
     };
+    // Seçili hesabın bakiyesi alanın altında yazar: kullanıcı "kasa eksiye düşer" hatasını
+    // görmeden önce kasada ne olduğunu bilir. Bakiyeler okunamazsa satır çıkmaz.
+    let balances = LocalResource::new(api_money::account_balances);
+    let balance_note = move || {
+        let id = selected.get()?;
+        let found = balances
+            .get()
+            .and_then(Result::ok)?
+            .into_iter()
+            .find(|balance| balance.id == id)?;
+        let empty_till = found.kind == MoneyAccountKind::Cash && found.balance <= Decimal::ZERO;
+        Some(view! {
+            <p
+                class="mt-1 text-xs"
+                class=("text-slate-600", !empty_till)
+                class=("text-amber-800", empty_till)
+                data-bakiye=""
+            >
+                {format!(
+                    "Bakiye: {} {}",
+                    format::decimal(found.balance, 2),
+                    found.currency
+                )}
+                {empty_till.then_some(". Kasa eksiye düşemez: bu kasadan para çıkmaz.")}
+            </p>
+        })
+    };
     view! {
         <div>
         <Field label error>
@@ -431,6 +458,7 @@ pub fn AccountSelect(
             </select>
         </Field>
         <Show when=none_fits>{hint}</Show>
+        {balance_note}
         </div>
     }
 }

@@ -129,7 +129,10 @@ async fn match_pending(
     if let Some(lock) = settings::load(&state.db).await?.period_lock_date
         && date <= lock
     {
-        return Err(ApiError::Conflict("Dönem kilitli.".to_owned()));
+        return Err(ApiError::guided(
+            "Dönem kilitli.".to_owned(),
+            [crate::error::period_lock_action()],
+        ));
     }
     let mut tx = state.db.begin().await?;
     // Satır kilitlenir: aynı satır iki kez eşlenmesin.
@@ -356,8 +359,9 @@ async fn set_period_lock(
     authz::require(&user, Permission::PeriodLock)?;
     let current = settings::load(&state.db).await?;
     if !current.configured {
-        return Err(ApiError::Conflict(
+        return Err(ApiError::guided(
             "Önce firma ayarlarını kaydedin.".to_owned(),
+            [crate::error::settings_action()],
         ));
     }
     let mut tx = state.db.begin().await?;

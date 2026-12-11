@@ -209,9 +209,12 @@ async fn one(State(state): State<AppState>, Path(id): Path<Uuid>) -> Result<Json
     .bind(id)
     .fetch_optional(&mut *connection)
     .await?;
-    let row = row.ok_or(ApiError::NotFound)?;
+    let row = row.ok_or_else(crate::error::missing::party)?;
     let mut parties = load(&mut connection, vec![row]).await?;
-    parties.pop().ok_or(ApiError::NotFound).map(Json)
+    parties
+        .pop()
+        .ok_or_else(crate::error::missing::party)
+        .map(Json)
 }
 
 /// Cariyi ekler ya da günceller. Kimliği istemci üretir: aynı istek iki kez gelirse

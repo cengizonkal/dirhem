@@ -2,6 +2,9 @@
 //! (numara), çek (çek numarası; tahsilatını açar), eski fatura, ürün ve cari.
 //!
 //! Klavye: `/` kutuya gider, ↑ ↓ sonuçlarda gezer, Enter açar, Esc kapatır.
+//!
+//! Kutu boşken "Son açılanlar" görünür (`recent.rs`): kullanıcının en son açtığı kayıtlar. Aynı
+//! tuşlarla gezilir; kullanıcı yazmaya başlayınca yerini arama sonuçlarına bırakır.
 
 use dirhem_api_types::SearchHit;
 use leptos::ev;
@@ -10,6 +13,8 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
 use crate::api;
+use crate::app::Session;
+use crate::recent;
 
 /// Sonuç listesindeki bir satır: gösterilecek metin ve gidilecek adres.
 #[derive(Clone, PartialEq)]
@@ -33,6 +38,30 @@ pub fn GlobalSearch() -> impl IntoView {
     let open = RwSignal::new(false);
     let selected = RwSignal::new(0_usize);
     let input = NodeRef::<html::Input>::new();
+    // "Son açılanlar": kutu odak alınca okunur (liste başka sekmede de değişmiş olabilir).
+    let session = expect_context::<Session>();
+    let recents = RwSignal::new(Vec::<Hit>::new());
+    let load_recents = move || {
+        let username = session
+            .user
+            .with_untracked(|user| user.as_ref().map(|u| u.username.clone()));
+        let here = window().location().pathname().unwrap_or_default();
+        recents.set(
+            username
+                .map(|username| recent::list(&username))
+                .unwrap_or_default()
+                .into_iter()
+                // Açık sayfanın kendisi listede yer tutmaz.
+                .filter(|entry| entry.href != here)
+                .map(|entry| Hit {
+                    label: entry.title,
+                    detail: entry.kind,
+                    href: entry.href,
+                })
+                .collect(),
+        );
+    };
+    let blank = move || query.with(|q| q.trim().is_empty());
     // Sonuç, ait olduğu aramayla birlikte tutulur: hızlı yazılıp Enter'a basılınca önceki
     // aramanın sonucu açılmasın. Başarısız arama hata olarak tutulur: "sonuç yok" sanılmasın.
     let results = LocalResource::new(move || {
@@ -55,8 +84,11 @@ pub fn GlobalSearch() -> impl IntoView {
             (text, found)
         }
     });
-    // Gösterilen liste (yeni sonuç gelene kadar bir önceki kalabilir).
+    // Gösterilen liste (yeni sonuç gelene kadar bir önceki kalabilir). Kutu boşken son açılanlar.
     let list = move || {
+        if blank() {
+            return recents.get();
+        }
         results
             .get()
             .and_then(|(_, found)| found.ok())
@@ -64,8 +96,11 @@ pub fn GlobalSearch() -> impl IntoView {
     };
     // Son aramanın hatası; arama yapılabildiyse `None`.
     let failure = move || results.get().and_then(|(_, found)| found.err());
-    // Yalnızca kutudaki metne ait sonuç (başarısız aramada boş).
+    // Yalnızca kutudaki metne ait sonuç (başarısız aramada boş). Kutu boşken son açılanlar.
     let fresh = move || {
+        if blank() {
+            return Some(recents.get());
+        }
         results
             .get()
             .filter(|(text, _)| query.with(|q| q == text))
@@ -162,7 +197,11 @@ pub fn GlobalSearch() -> impl IntoView {
                     selected.set(0);
                     open.set(true);
                 }
-                on:focus=move |_| open.set(true)
+                on:focus=move |_| {
+                    load_recents();
+                    selected.set(0);
+                    open.set(true);
+                }
                 // Tıklama sonuca ulaşsın diye kapanma biraz bekler.
                 on:blur=move |_| {
                     set_timeout(move || open.set(false), std::time::Duration::from_millis(150))
@@ -170,11 +209,21 @@ pub fn GlobalSearch() -> impl IntoView {
                 on:keydown=on_key
                 class="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm outline-none focus:border-sky-600 focus:bg-white focus:ring-2 focus:ring-sky-600"
             />
-            <Show when=move || open.get() && query.with(|q| q.trim().chars().count() >= 2)>
+            <Show when=move || {
+                open.get()
+                    && (query.with(|q| q.trim().chars().count() >= 2)
+                        || (blank() && recents.with(|list| !list.is_empty())))
+            }>
                 <ul
                     role="listbox"
+                    aria-label=move || if blank() { "Son açılanlar" } else { "Arama sonuçları" }
                     class="absolute left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
                 >
+                    <Show when=blank>
+                        <li role="presentation" class="px-3 pb-1 pt-1.5 text-xs font-medium text-slate-600">
+                            "Son açılanlar"
+                        </li>
+                    </Show>
                     {
                         let go = go.clone();
                         move || {

@@ -25,14 +25,15 @@ use rust_decimal::Decimal;
 use time::{Date, Duration, Month};
 use uuid::Uuid;
 
+use crate::api::Fetch as _;
 use crate::api::{self, PartyRole};
 use crate::delivery_pages::InvoiceDelivery;
 use crate::history::CardHistory;
 use crate::sales_list::{payment_badge, status_badge};
 use crate::ui::{
-    ACTION_BAR, BackLink, Badge, Confirm, ConfirmButton, DANGER_BUTTON, ErrorAlert, Field, INPUT,
-    PRIMARY_BUTTON, PageAction, PageActions, Panel, SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone,
-    Unsaved, UnsavedGuard, can, sized_input,
+    ACTION_BAR, BackLink, Badge, Confirm, ConfirmButton, DANGER_BUTTON, DateWarnings, ErrorAlert,
+    ErrorNote, Field, INPUT, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, Panel,
+    SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone, Unsaved, UnsavedGuard, can, sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -70,6 +71,16 @@ pub(crate) fn preset_customer() -> Option<Uuid> {
     use_query_map().with_untracked(|q| q.get("cari").and_then(|id| id.parse::<Uuid>().ok()))
 }
 
+/// "Aynısından yeni" ile açılan formun üstündeki bilgi kutusu.
+pub(crate) const COPY_NOTE: &str =
+    "mt-3 max-w-3xl rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900";
+
+/// Yeni belge adresindeki `?kopya=<id>`: "Aynısından yeni". Form o belgenin müşterisi (ya da
+/// tedarikçisi), kalemleri ve fiyatlarıyla dolu açılır; kayıt kullanıcı kaydedince oluşur.
+pub(crate) fn copy_source() -> Option<Uuid> {
+    use_query_map().with_untracked(|q| q.get("kopya").and_then(|id| id.parse::<Uuid>().ok()))
+}
+
 // ---------------------------------------------------------------------------
 // Sayfa
 // ---------------------------------------------------------------------------
@@ -87,11 +98,37 @@ pub fn SalesInvoicePage() -> impl IntoView {
     });
     move || match key.get() {
         None => ().into_any(),
-        Some(key) if key == "yeni" => view! { <Editor initial=None /> }.into_any(),
+        Some(key) if key == "yeni" => match copy_source() {
+            Some(id) => view! { <CopyLoader id /> }.into_any(),
+            None => view! { <Editor initial=None /> }.into_any(),
+        },
         Some(key) => match key.parse::<Uuid>() {
             Ok(id) => view! { <Loader id /> }.into_any(),
-            Err(_) => view! { <p class="text-slate-600">"Fatura bulunamadı."</p> }.into_any(),
+            // Adres bir fatura kimliği değil (yarım kopyalanmış bağlantı).
+            Err(_) => view! {
+                <BackLink href="/satis" label="Satış faturaları" />
+                <p class=NOTE_BOX>"Fatura bulunamadı. Adres eksik ya da yanlış."</p>
+            }
+            .into_any(),
         },
+    }
+}
+
+/// "Aynısından yeni": kaynak faturayı okur ve yeni fatura formunu onunla doldurur.
+#[component]
+fn CopyLoader(id: Uuid) -> impl IntoView {
+    let state = RwSignal::new(None::<Result<SalesInvoice, String>>);
+    spawn_local(async move {
+        state.set(Some(api::sales_invoice(id).await.map_err(|e| e.message())));
+    });
+    move || match state.get() {
+        None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
+        Some(Err(message)) => view! {
+            <BackLink href="/satis" label="Satış faturaları" />
+            <LoadError message />
+        }
+        .into_any(),
+        Some(Ok(invoice)) => view! { <Editor initial=None copy_of=invoice /> }.into_any(),
     }
 }
 
@@ -104,7 +141,11 @@ fn Loader(id: Uuid) -> impl IntoView {
     let replace = Callback::new(move |invoice: SalesInvoice| state.set(Some(Ok(invoice))));
     move || match state.get() {
         None => view! { <p class="text-slate-500">"Yükleniyor…"</p> }.into_any(),
-        Some(Err(message)) => view! { <p class="text-red-700">{message}</p> }.into_any(),
+        Some(Err(message)) => view! {
+            <BackLink href="/satis" label="Satış faturaları" />
+            <LoadError message />
+        }
+        .into_any(),
         Some(Ok(invoice)) if invoice.status == DocumentStatus::Draft => {
             view! { <Editor initial=Some(invoice) on_posted=replace /> }.into_any()
         }
@@ -297,6 +338,10 @@ fn agreed_error_text(error: &api::ApiError) -> String {
 #[component]
 fn Editor(
     initial: Option<SalesInvoice>,
+    /// "Aynısından yeni": yeni fatura bu faturanın müşterisi, para birimi, notu ve kalemleriyle
+    /// dolu açılır. Kimlik yenidir, tarih bugündür, vade müşterinin vade gününden hesaplanır.
+    #[prop(optional)]
+    copy_of: Option<SalesInvoice>,
     #[prop(optional)] on_posted: Option<Callback<SalesInvoice>>,
 ) -> impl IntoView {
     let toasts = expect_context::<Toasts>();
@@ -306,13 +351,22 @@ fn Editor(
 
     let id = initial.as_ref().map_or_else(Uuid::now_v7, |i| i.id);
     let saved_once = RwSignal::new(initial.is_some());
-    let customer = RwSignal::new(initial.as_ref().map(|i| CustomerChoice {
+    let is_copy = initial.is_none() && copy_of.is_some();
+    // Alanların başlangıcı: kayıtlı taslak ya da kopyalanan fatura.
+    let source = initial.as_ref().or(copy_of.as_ref());
+    let copied_from = copy_of.as_ref().filter(|_| is_copy).map(|i| {
+        (
+            i.id,
+            i.invoice_no.clone().unwrap_or_else(|| "Taslak".to_owned()),
+        )
+    });
+    let customer = RwSignal::new(source.map(|i| CustomerChoice {
         id: i.customer_id,
         name: i.customer_name.clone(),
         discount: Decimal::ZERO,
         term_days: None,
     }));
-    let currency = RwSignal::new(initial.as_ref().map_or(Currency::Eur, |i| i.currency));
+    let currency = RwSignal::new(source.map_or(Currency::Eur, |i| i.currency));
     let invoice_date = RwSignal::new(iso(initial.as_ref().map_or_else(today, |i| i.invoice_date)));
     // Boşsa vade müşterinin vade gününden hesaplanır.
     let due_date = RwSignal::new(
@@ -321,19 +375,21 @@ fn Editor(
             .map(|i| iso(i.due_date))
             .unwrap_or_default(),
     );
-    let notes = RwSignal::new(
-        initial
-            .as_ref()
-            .and_then(|i| i.notes.clone())
-            .unwrap_or_default(),
-    );
+    let notes = RwSignal::new(source.and_then(|i| i.notes.clone()).unwrap_or_default());
     let lines = RwSignal::new(
-        initial
-            .as_ref()
+        source
             .map(|i| {
                 i.lines
                     .iter()
-                    .map(LineState::from_saved)
+                    .map(|line| {
+                        let mut state = LineState::from_saved(line);
+                        if is_copy {
+                            // Kopyanın kalemi yeni kalemdir; parti seçimi eski stoğa göreydi.
+                            state.id = Uuid::now_v7();
+                            state.lots = RwSignal::new(Vec::new());
+                        }
+                        state
+                    })
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default(),
@@ -348,6 +404,10 @@ fn Editor(
     // Kaydedilmemiş değişiklik: alanlara yazılınca `UnsavedGuard`, kalem eklenip silinince
     // burası işaretler; kaydedince temizlenir.
     let unsaved = expect_context::<Unsaved>();
+    // Kopya henüz kaydedilmedi: sayfadan çıkılırsa kullanıcıya sorulur.
+    if is_copy {
+        unsaved.dirty.set(true);
+    }
     // Kesme ön izlemesi kaydedilmiş taslağa göredir: taslak değişirse kapanır, yeniden istenir.
     Effect::new(move |_| {
         if unsaved.dirty.get() {
@@ -651,7 +711,13 @@ fn Editor(
         <BackLink href="/satis" label="Satış faturaları" />
         <div class="flex flex-wrap items-center justify-between gap-3">
             // İlk kayıttan sonra yeni fatura da taslaktır (yenileyince de böyle görünür).
-            <h1 class="text-xl font-semibold">
+            // "Son açılanlar"da taslak müşterisiyle görünür (`page::RECORD_NAME_ATTR`).
+            <h1
+                class="text-xl font-semibold"
+                data-kayit-adi=move || {
+                    customer.with(|c| c.as_ref().map(|c| format!("Taslak fatura · {}", c.name)))
+                }
+            >
                 {move || if saved_once.get() { "Taslak fatura" } else { "Yeni fatura" }}
                 // "Taslak fatura" başlığı durumu zaten söyler; rozet yalnız yenide.
                 {move || (!saved_once.get()).then(|| status_badge(DocumentStatus::Draft))}
@@ -662,6 +728,12 @@ fn Editor(
                 "Bu taslak, iptal edilen "
                 <A href=format!("/satis/{old}") attr:class="text-sky-800 hover:underline">"faturanın"</A>
                 " yerine düzeltilerek kesilecek."
+            </p>
+        })}
+        {copied_from.map(|(source_id, number)| view! {
+            <p class=COPY_NOTE data-kopya="">
+                <A href=format!("/satis/{source_id}") attr:class="font-medium text-sky-800 hover:underline">{number}</A>
+                " faturasının kopyası. Müşteri, kalemler ve fiyatlar aynıdır; tarih bugündür. Fiyatları ve adetleri denetleyin, sonra kaydedin."
             </p>
         })}
         {from_quote.map(|quote| view! {
@@ -703,6 +775,7 @@ fn Editor(
                 <input type="date" bind:value=due_date class=INPUT />
                 <span class="block text-xs text-slate-500">{due_hint}</span>
             </Field>
+            <DateWarnings date=invoice_date currency=currency class="order-last col-span-full" />
             <Field label="Not" error=no_error class="sm:col-span-2 lg:col-span-3">
                 <input type="text" bind:value=notes maxlength="1000" class=INPUT />
             </Field>
@@ -816,6 +889,7 @@ fn Editor(
             <button
                 type="button"
                 class=SECONDARY_BUTTON
+                data-kaydet=""
                 disabled=move || busy.get() || too_many()
                 on:click=on_save
             >
@@ -955,7 +1029,7 @@ pub(crate) async fn product_stock(ids: &[Uuid]) -> Result<Vec<ProductStock>, api
     api::read(
         gloo_net::http::Request::get("/api/v1/products/stock")
             .query([("ids", ids.as_str())])
-            .send()
+            .fetch()
             .await?,
     )
     .await
@@ -1750,7 +1824,7 @@ fn LotPicker(
                         {move || match available.get() {
                             None => view! { <tr><td colspan="4" class=TD>"Yükleniyor…"</td></tr> }.into_any(),
                             Some(Err(error)) => {
-                                view! { <tr><td colspan="4" class=TD>{error.message()}</td></tr> }.into_any()
+                                view! { <tr><td colspan="4" class=TD><LoadError message=error.message() /></td></tr> }.into_any()
                             }
                             Some(Ok(list)) if list.is_empty() => {
                                 view! { <tr><td colspan="4" class=TD>"Bu üründen stokta parti yok."</td></tr> }
@@ -1843,7 +1917,7 @@ fn PriceHistory(
                         {move || match rows.get() {
                             None => view! { <tr><td colspan="4" class=TD>"Yükleniyor…"</td></tr> }.into_any(),
                             Some(Err(error)) => {
-                                view! { <tr><td colspan="4" class=TD>{error.message()}</td></tr> }.into_any()
+                                view! { <tr><td colspan="4" class=TD><LoadError message=error.message() /></td></tr> }.into_any()
                             }
                             Some(Ok(list)) if list.is_empty() => {
                                 view! { <tr><td colspan="4" class=TD>"Bu ürün bu müşteriye henüz satılmamış."</td></tr> }
@@ -2034,6 +2108,7 @@ fn PostPanel(
     let has_vat_free = !vat_free.lines.is_empty();
     let vat_free_confirmed = RwSignal::new(false);
     let rate_problem = preview.rate_problem.clone();
+    let rate_actions = preview.rate_actions.clone();
     // "Faturayı kes" kapalıysa nedeni; düğmenin altında yazar.
     let blocked_reason = {
         let shortages = shortages.clone();
@@ -2152,7 +2227,7 @@ fn PostPanel(
                         </p>
                     })}
                     {rate_problem.clone().map(|text| view! {
-                        <p role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-red-800">{text}</p>
+                        <ErrorNote text actions=rate_actions.clone() />
                     })}
                 </div>
 
@@ -2343,6 +2418,14 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             }
             if let Some(href) = collect_href.clone() {
                 list.push(PageAction::link("Tahsilat gir", href));
+            }
+            // Aynı müşteriye aynı kalemlerle yeni fatura: form dolu açılır. İptal edilen faturada
+            // çıkmaz: onun yolu "Düzelterek yeniden kes"tir (yeni fatura eskisinin yerine geçer).
+            if status == DocumentStatus::Posted {
+                list.push(PageAction::link(
+                    "Aynısından yeni",
+                    format!("/satis/yeni?kopya={id}"),
+                ));
             }
             if status == DocumentStatus::Posted && can_cancel.get() {
                 list.push(PageAction::run("İptal et", start_cancel).danger());

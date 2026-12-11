@@ -691,9 +691,9 @@ const daysFromToday = n => iso(new Date(Date.now() + n * DAY));
     await page.getByRole('button', { name: 'Fişi kes' }).click();
     await page.waitForURL(/\/giderler\/[0-9a-f-]{36}\?kesildi=1$/);
     await page.getByText(/veresiye · Medikal/).waitFor();
-    // İptal: neden, başlığın altında açılan bölümde sorulur (pencere değil). Fişin iki işlemi
-    // ("Düzelt", "İptal et") sağ üstteki "İşlemler" menüsündedir.
-    if ((await actionNames(page)).join() !== 'Düzelt,İptal et') throw new Error('fişin işlemleri: ' + await actionNames(page));
+    // İptal: neden, başlığın altında açılan bölümde sorulur (pencere değil). Fişin işlemleri
+    // ("Düzelt", "Aynısından yeni", "İptal et") sağ üstteki "İşlemler" menüsündedir; iptal sondadır.
+    if ((await actionNames(page)).join() !== 'Düzelt,Aynısından yeni,İptal et') throw new Error('fişin işlemleri: ' + await actionNames(page));
     await (await action(page, 'İptal et')).click();
     const cancel = page.getByRole('region', { name: 'Masraf fişi iptal edilsin mi?' });
     await cancel.getByText(/İptal geri alınamaz/).waitFor();

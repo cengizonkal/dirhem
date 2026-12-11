@@ -251,7 +251,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::recurring_expense)
         .map(Json)
 }
 
@@ -404,7 +404,9 @@ async fn save(
         &input,
     )
     .await?;
-    let saved = load(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let saved = load(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::recurring_expense)?;
     tx.commit().await?;
     let status = if old.is_none() {
         StatusCode::CREATED
@@ -430,7 +432,7 @@ async fn run(
             .fetch_optional(&mut *tx)
             .await?;
     if found.is_none() {
-        return Err(ApiError::NotFound);
+        return Err(crate::error::missing::recurring_expense());
     }
     let row: TemplateRow = sqlx::query_as(concat!(template_select!(), " WHERE r.id = $1"))
         .bind(id)
@@ -454,12 +456,18 @@ async fn run(
     if let Some((expense_id, date, amount, currency)) = existing
         && expense_id != request.expense_id
     {
-        return Err(ApiError::Conflict(format!(
-            "{} döneminin masraf fişi zaten açılmış: {} · {} {currency}.",
-            period_label(template.frequency, request.period),
-            format::date(date),
-            format::decimal(amount, 2)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "{} döneminin masraf fişi zaten açılmış: {} · {} {currency}.",
+                period_label(template.frequency, request.period),
+                format::date(date),
+                format::decimal(amount, 2)
+            ),
+            [dirhem_api_types::ProblemAction::new(
+                "Masraf fişini aç",
+                format!("/giderler/{expense_id}"),
+            )],
+        ));
     }
     let input = ExpenseInput {
         expense_date: request.expense_date,

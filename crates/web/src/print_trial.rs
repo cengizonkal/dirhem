@@ -2,7 +2,7 @@ use dirhem_api_types::{InvoiceFormLayout, Permission};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crate::ui::{ConfirmButton, ErrorAlert, INPUT, LEAD, PRIMARY_BUTTON, Toasts, can};
+use crate::ui::{ConfirmButton, ErrorAlert, INPUT, LEAD, LoadError, PRIMARY_BUTTON, Toasts, can};
 use crate::{api, api_month};
 
 /// Matbu forma baskı denemesi: örnek faturaların PDF'leri.
@@ -97,9 +97,7 @@ pub fn LayoutBox() -> impl IntoView {
                 None => view! { <p class="text-sm text-slate-500">"Yükleniyor…"</p> }.into_any(),
                 Some(Err(error)) => {
                     view! {
-                        <p role="alert" class="text-sm text-red-700">
-                            {format!("Form düzeni yüklenemedi: {}", error.message())}
-                        </p>
+                        <LoadError message=format!("Form düzeni yüklenemedi: {}", error.message()) />
                     }
                         .into_any()
                 }

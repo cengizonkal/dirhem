@@ -151,7 +151,7 @@ async fn one(
     let mut connection = state.db.acquire().await?;
     load(&mut connection, id, user.can(Permission::CostView))
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::production_entry)
         .map(Json)
 }
 
@@ -319,7 +319,9 @@ async fn save(
         .execute(&mut *tx)
         .await?;
     }
-    let entry = load(&mut tx, id, true).await?.ok_or(ApiError::NotFound)?;
+    let entry = load(&mut tx, id, true)
+        .await?
+        .ok_or_else(crate::error::missing::production_entry)?;
     audit::record(
         &mut tx,
         &user,
@@ -461,7 +463,9 @@ async fn post_entry(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let entry = load(&mut tx, id, true).await?.ok_or(ApiError::NotFound)?;
+    let entry = load(&mut tx, id, true)
+        .await?
+        .ok_or_else(crate::error::missing::production_entry)?;
     if status != "draft" {
         let mut entry = entry;
         if !show_cost {
@@ -620,7 +624,7 @@ async fn post_entry(
     .await?;
     let posted = load(&mut tx, id, show_cost)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::production_entry)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -643,7 +647,7 @@ async fn cancel(
             .ok_or(ApiError::NotFound)?;
     let entry = load(&mut tx, id, show_cost)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::production_entry)?;
     match status.as_str() {
         "cancelled" => return Ok(Json(entry)),
         "draft" => {
@@ -729,7 +733,7 @@ async fn cancel(
     .await?;
     let cancelled = load(&mut tx, id, show_cost)
         .await?
-        .ok_or(ApiError::NotFound)?;
+        .ok_or_else(crate::error::missing::production_entry)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }

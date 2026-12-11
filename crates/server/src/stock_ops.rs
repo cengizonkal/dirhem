@@ -55,10 +55,13 @@ async fn check_lock(db: &sqlx::PgPool, date: Date) -> Result<(), ApiError> {
     if let Some(lock) = settings::load(db).await?.period_lock_date
         && date <= lock
     {
-        return Err(ApiError::Conflict(format!(
-            "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
-            format::date(lock)
-        )));
+        return Err(ApiError::guided(
+            format!(
+                "Dönem kilitli: {} ve öncesine kayıt atılamaz.",
+                format::date(lock)
+            ),
+            [crate::error::period_lock_action()],
+        ));
     }
     Ok(())
 }
@@ -237,7 +240,7 @@ async fn one_count(
     let mut connection = state.db.acquire().await?;
     load_count(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::stock_count)
         .map(Json)
 }
 
@@ -332,7 +335,9 @@ async fn start_count(
         },
     )
     .await?;
-    let count = load_count(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let count = load_count(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_count)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(count)))
 }
@@ -345,7 +350,9 @@ async fn save_count(
 ) -> Result<Json<StockCount>, ApiError> {
     let notes = input::optional(input.notes.clone());
     let mut tx = state.db.begin().await?;
-    let old = load_count(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let old = load_count(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_count)?;
     if old.status != DocumentStatus::Draft {
         return Err(ApiError::Conflict("Kesinleşmiş sayım değişmez.".to_owned()));
     }
@@ -407,7 +414,9 @@ async fn save_count(
         .execute(&mut *tx)
         .await?;
     }
-    let count = load_count(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let count = load_count(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_count)?;
     let differences = count
         .lines
         .iter()
@@ -479,7 +488,9 @@ async fn post_count(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let count = load_count(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let count = load_count(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_count)?;
     if status != "draft" {
         return Ok(Json(count));
     }
@@ -617,7 +628,9 @@ async fn post_count(
         },
     )
     .await?;
-    let posted = load_count(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let posted = load_count(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_count)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -713,7 +726,7 @@ async fn one_issue(
     let mut connection = state.db.acquire().await?;
     load_issue(&mut connection, id)
         .await?
-        .ok_or(ApiError::NotFound)
+        .ok_or_else(crate::error::missing::stock_issue)
         .map(Json)
 }
 
@@ -788,7 +801,9 @@ async fn save_issue(
         .execute(&mut *tx)
         .await?;
     }
-    let issue = load_issue(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let issue = load_issue(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_issue)?;
     tx.commit().await?;
     let status = if old.is_none() {
         StatusCode::CREATED
@@ -817,7 +832,9 @@ async fn post_issue(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let issue = load_issue(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let issue = load_issue(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_issue)?;
     if status != "draft" {
         return Ok(Json(issue));
     }
@@ -905,7 +922,9 @@ async fn post_issue(
         },
     )
     .await?;
-    let posted = load_issue(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let posted = load_issue(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_issue)?;
     tx.commit().await?;
     Ok(Json(posted))
 }
@@ -933,7 +952,9 @@ async fn cancel_issue(
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(ApiError::NotFound)?;
-    let issue = load_issue(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let issue = load_issue(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_issue)?;
     match status.as_str() {
         "cancelled" => return Ok(Json(issue)),
         "draft" => return Err(ApiError::Conflict("Taslak iptal edilmez.".to_owned())),
@@ -991,7 +1012,9 @@ async fn cancel_issue(
         },
     )
     .await?;
-    let cancelled = load_issue(&mut tx, id).await?.ok_or(ApiError::NotFound)?;
+    let cancelled = load_issue(&mut tx, id)
+        .await?
+        .ok_or_else(crate::error::missing::stock_issue)?;
     tx.commit().await?;
     Ok(Json(cancelled))
 }
