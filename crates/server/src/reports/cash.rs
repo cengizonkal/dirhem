@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 
 use dirhem_api_types::{
     BarChart, Cell, Choice, Column, ColumnKind, PeriodKind, ReportFilter, ReportGroup, ReportInfo,
-    ReportTable, Row,
+    ReportTable, Row, SegmentBars,
 };
+use dirhem_domain::aging::{DUE_BUCKETS, due_bucket};
 use dirhem_domain::format;
 use dirhem_domain::posting::RuleKey;
 use rust_decimal::Decimal;
@@ -489,6 +490,7 @@ async fn fx_differences(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              düşülür."
                 .to_owned(),
         ],
+        segments: None,
         chart: (ctx.by != "document").then_some(BarChart {
             label: 0,
             value: net_column,
@@ -738,6 +740,7 @@ async fn cash_flow(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              Müşteriden alınan çek bankada tahsil edildiği gün giriş olur."
                 .to_owned(),
         ],
+        segments: None,
         chart,
     })
 }
@@ -963,31 +966,13 @@ async fn collection_forecast(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(total.cells(Cell::text("Toplam"), &currencies)),
         notes,
+        segments: None,
         chart: (currencies.len() == 1).then_some(BarChart {
             label: 0,
             value: 2,
             limit: 12,
         }),
     })
-}
-
-const AGE_BUCKETS: [&str; 5] = [
-    "Vadesi gelmemiş",
-    "0–30 gün",
-    "31–60 gün",
-    "61–90 gün",
-    "90+ gün",
-];
-
-/// Vadeden bu yana geçen güne göre dilim: eksi gün vadesi gelmemiştir; vade günü 0'dır.
-fn age_bucket(days: i64) -> usize {
-    match days {
-        ..0 => 0,
-        0..=30 => 1,
-        31..=60 => 2,
-        61..=90 => 3,
-        _ => 4,
-    }
 }
 
 /// Yaşlandırma: açık kalemler cari (ya da belge) bazında, para birimine göre gruplu; her para
@@ -1013,8 +998,8 @@ async fn aging(ctx: &Ctx<'_>, side: Side) -> Result<ReportTable, ApiError> {
             for doc in list {
                 let days = days_of(doc);
                 let mut amounts = [Decimal::ZERO; 5];
-                amounts[age_bucket(days)] = doc.open_amount;
-                subtotal[age_bucket(days)] += doc.open_amount;
+                amounts[due_bucket(days)] = doc.open_amount;
+                subtotal[due_bucket(days)] += doc.open_amount;
                 let mut cells = vec![
                     doc.cell(side),
                     party_cell(Some(doc.party_id), Some(doc.party_name.clone())),
@@ -1029,7 +1014,7 @@ async fn aging(ctx: &Ctx<'_>, side: Side) -> Result<ReportTable, ApiError> {
         } else {
             let mut parties: BTreeMap<(String, Uuid), [Decimal; 5]> = BTreeMap::new();
             for doc in in_currency {
-                let bucket = age_bucket(days_of(doc));
+                let bucket = due_bucket(days_of(doc));
                 parties
                     .entry((doc.party_name.clone(), doc.party_id))
                     .or_default()[bucket] += doc.open_amount;
@@ -1079,8 +1064,16 @@ async fn aging(ctx: &Ctx<'_>, side: Side) -> Result<ReportTable, ApiError> {
         vec![Column::new(party_label, ColumnKind::Text)]
     };
     columns.push(Column::new("Para birimi", ColumnKind::Text));
+    // Dilimler grafikte bölmeli çubuktur: her para biriminin ara toplamı bir çubuk.
+    let currency_column = columns.len() - 1;
+    let segments = SegmentBars {
+        label: currency_column,
+        parts: (1..=DUE_BUCKETS.len())
+            .map(|bucket| currency_column + bucket)
+            .collect(),
+    };
     columns.extend(
-        AGE_BUCKETS
+        DUE_BUCKETS
             .iter()
             .map(|label| Column::new(label, ColumnKind::Money)),
     );
@@ -1097,6 +1090,7 @@ async fn aging(ctx: &Ctx<'_>, side: Side) -> Result<ReportTable, ApiError> {
         rows,
         totals: None,
         notes,
+        segments: Some(segments),
         chart: None,
     })
 }
@@ -1108,18 +1102,6 @@ mod tests {
 
     fn day(month: Month, day: u8) -> Date {
         Date::from_calendar_date(2026, month, day).unwrap()
-    }
-
-    #[test]
-    fn age_buckets_follow_the_plan() {
-        assert_eq!(age_bucket(-1), 0);
-        assert_eq!(age_bucket(0), 1);
-        assert_eq!(age_bucket(30), 1);
-        assert_eq!(age_bucket(31), 2);
-        assert_eq!(age_bucket(60), 2);
-        assert_eq!(age_bucket(61), 3);
-        assert_eq!(age_bucket(90), 3);
-        assert_eq!(age_bucket(91), 4);
     }
 
     #[test]

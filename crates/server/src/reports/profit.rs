@@ -514,6 +514,7 @@ async fn profit_loss(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             percent(running, net_sales),
         ]),
         notes,
+        segments: None,
         chart: None,
     })
 }
@@ -839,6 +840,7 @@ async fn gross_margin(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(margin_cells(Cell::text("Toplam"), all.total(), true)),
         notes,
+        segments: None,
         chart: Some(BarChart {
             label: 0,
             value: 4,
@@ -1092,6 +1094,7 @@ async fn expense_breakdown(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
                 .to_owned(),
             currency_note(ctx.currency),
         ],
+        segments: None,
         chart: Some(BarChart {
             label: 0,
             value,
@@ -1330,6 +1333,7 @@ async fn expense_detail(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             money(total),
         ]),
         notes,
+        segments: None,
         chart: None,
     })
 }
@@ -1493,6 +1497,7 @@ async fn personnel_cost(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(totals),
         notes,
+        segments: None,
         chart: None,
     })
 }

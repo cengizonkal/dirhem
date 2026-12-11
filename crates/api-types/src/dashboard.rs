@@ -22,12 +22,27 @@ pub struct Dashboard {
     /// Bu ayın brüt kârı (ciro − satılan malın maliyeti), EUR. Yalnızca `cost.view` izni olana.
     #[serde(default)]
     pub gross_profit_eur: Option<Decimal>,
+    /// Son 12 ay, eskiden yeniye; sonuncusu bu aydır (ayın başından bugüne). Satışı olmayan ay
+    /// sıfırla listededir.
+    #[serde(default)]
+    pub months: Vec<DashboardMonth>,
     /// Bugünkü kurlar (EUR, USD); kuru olmayan para birimi listede yok.
     #[serde(default)]
     pub rates: Vec<RateForDate>,
     /// Son gece yedeğinin durumu.
     #[serde(default)]
     pub backup: BackupStatus,
+}
+
+/// Panodaki "Son 12 ay" grafiğinin bir ayı: ciro ve brüt kâr, panonun kutularıyla aynı tanım.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DashboardMonth {
+    /// Ayın ilk günü.
+    pub month: Date,
+    pub turnover_eur: Decimal,
+    /// Yalnızca `cost.view` izni olana.
+    #[serde(default)]
+    pub gross_profit_eur: Option<Decimal>,
 }
 
 /// Müşavir paketinin sayfaları, sırasıyla: rapor kataloğundaki anahtarlar. Paket

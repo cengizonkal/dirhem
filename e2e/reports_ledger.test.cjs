@@ -1,15 +1,30 @@
 // Muhasebe raporları, ana ekran panosu ve müşavir paketi (Faz 4 3.6–3.8): pano masaüstünde ve
-// telefonda (390 px), yedek uyarısı, çalışanın panosu (kâr yok), mizan, KDV listesi, paketin
-// indirilmesi ve dönem kilidi önerisi.
+// telefonda (390 px), panonun grafikleri (son 12 ay, açık alacaklar), yedek uyarısı, çalışanın
+// panosu (kâr yok), mizan, KDV listesi, paketin indirilmesi ve dönem kilidi önerisi.
 // Veri: e2e/seed.sql; faturalar API ile bugüne kesilir (kur sabit: EUR 50).
 const fs = require('fs');
+const path = require('path');
 const { chromium, exe, BASE, out } = require('./lib.cjs');
+
+// Grafikler veriyle çizilince axe ile denetlenir (`axe.test.cjs` sayfaları verisiz gezer).
+const AXE = path.join(path.dirname(require.resolve('axe-core')), 'axe.min.js');
+const axe = async p => {
+  await p.addScriptTag({ path: AXE });
+  const found = await p.evaluate(async () => {
+    const tags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+    const result = await window.axe.run({ include: ['main'] }, { runOnly: { type: 'tag', values: tags } });
+    return result.violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')}`);
+  });
+  if (found.length) throw new Error('axe: ' + found.join(' | '));
+};
 
 const pad = n => String(n).padStart(2, '0');
 const now = new Date();
 const month = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
 const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
 const lastText = `${pad(lastDay.getDate())}.${pad(lastDay.getMonth() + 1)}.${lastDay.getFullYear()}`;
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const monthName = `${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
 const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
 (async () => {
@@ -87,6 +102,50 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
   });
   await page.screenshot({ path: `${out}/ledger-1-pano.png`, fullPage: true });
 
+  // Panonun grafikleri: adı içindekini söyler, sayılar kartın tablosunda da vardır.
+  await step('dashboard-charts', async () => {
+    const trend = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Son 12 ay: ciro ve brüt kâr' }) });
+    await trend.getByRole('img', { name: `Son 12 ay: ciro ve brüt kâr, aylık sütun grafik. En yüksek ciro: ${monthName}, 500,00 EUR. Sayılar grafiğin altındaki tablodadır.` }).waitFor();
+    const legend = trend.getByRole('list', { name: 'Gösterge' });
+    await legend.getByText('Ciro', { exact: true }).waitFor();
+    await legend.getByText('Brüt kâr', { exact: true }).waitFor();
+    await trend.getByText(`${MONTHS[now.getMonth()]} sütunu soluktur: ay bitmedi.`).waitFor();
+    // 12 ay, her ayda iki sütun; tablo kapalı başlar.
+    if (await trend.getByRole('table').isVisible()) throw new Error('tablo açık başladı');
+    await trend.getByText('Sayıları göster').click();
+    const rows = trend.getByRole('table').locator('tbody tr');
+    if (await rows.count() !== 12) throw new Error(`tabloda ${await rows.count()} ay var`);
+    const thisMonth = trend.getByRole('row', { name: new RegExp(`^${monthName}`) });
+    await thisMonth.getByText('500,00').waitFor();
+    await thisMonth.getByText('310,00').waitFor();
+    await thisMonth.getByText('%62,0').waitFor();
+    const href = await thisMonth.getByRole('link', { name: monthName }).getAttribute('href');
+    if (!href.startsWith(`/raporlar/turnover?from=${month}-01&to=`)) throw new Error('ay bağlantısı: ' + href);
+    await trend.getByRole('row', { name: /^Toplam/ }).getByText('500,00').waitFor();
+    await trend.screenshot({ path: `${out}/ledger-1b-son-12-ay.png` });
+
+    // Açık alacaklar: iki fatura (KDV dahil 116 + 420 EUR), vadesi gelmemiş.
+    const open = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Açık alacaklar' }) });
+    await open.getByRole('img', { name: 'EUR: toplam 536,00 EUR. Vadesi gelmemiş 536,00 (%100).' }).waitFor();
+    await open.getByRole('list', { name: 'Gösterge' }).getByText('31–60 gün').waitFor();
+    await open.getByText('Tutarları göster').click();
+    await open.getByRole('row', { name: /^Vadesi gelmemiş/ }).getByText('536,00').waitFor();
+    await open.getByRole('row', { name: /^Toplam/ }).getByText('536,00').waitFor();
+    if (await open.getByRole('link', { name: 'Müşterilere göre' }).getAttribute('href') !== '/raporlar/aging') throw new Error('müşterilere göre bağlantısı');
+    await open.screenshot({ path: `${out}/ledger-1c-acik-alacaklar.png` });
+    // İki grafik ve açık tabloları erişilebilirlik kurallarına uyar.
+    await axe(page);
+
+    // Bağlantı alacak yaşlandırma raporunu açar: aynı çubuk tablonun üstünde, altında müşteriler.
+    await open.getByRole('link', { name: 'Müşterilere göre' }).click();
+    await page.getByRole('heading', { name: 'Alacak yaşlandırma · Müşteri' }).waitFor();
+    await page.getByRole('img', { name: 'EUR: toplam 536,00 EUR. Vadesi gelmemiş 536,00 (%100).' }).waitFor();
+    await axe(page);
+    await page.screenshot({ path: `${out}/ledger-1d-yaslandirma.png`, fullPage: false });
+    await page.goto(BASE + '/');
+    await page.getByRole('heading', { name: 'Açık alacaklar' }).waitFor();
+  });
+
   await step('dashboard-backup-alert', async () => {
     // Eski yedek: sunucunun cevabı değiştirilir (yedek dizini e2e sunucusunda tanımlı değil;
     // dizin okuma sunucu testinde denetlenir).
@@ -118,6 +177,9 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
     const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Vadesi geçen alacaklar' }) });
     await card.getByRole('alert').getByText('Yüklenemedi: Bu işlem için yetkiniz yok.').waitFor();
     if (await card.getByText('Vadesi geçen alacak yok.').count()) throw new Error('yüklenemeyen kart boş liste gibi');
+    const open = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Açık alacaklar' }) });
+    await open.getByRole('alert').getByText('Yüklenemedi: Bu işlem için yetkiniz yok.').waitFor();
+    if (await open.getByText('Açık alacak yok.').count()) throw new Error('yüklenemeyen grafik kartı boş gibi');
     const search = page.getByRole('combobox', { name: 'Genel arama' });
     await search.fill('ışık');
     await page.getByRole('listbox').getByRole('alert').getByText('Arama yapılamadı: Bu işlem için yetkiniz yok.').waitFor();
@@ -143,6 +205,12 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
     const a = await phone.getByRole('link', { name: /^Bu ayın cirosu/ }).boundingBox();
     const b = await phone.getByRole('link', { name: /^Bu ayın brüt kârı/ }).boundingBox();
     if (Math.abs(a.y - b.y) > 2 || b.x <= a.x) throw new Error('kutular yan yana değil');
+    // Grafikler telefonda kartına sığar: 12 ayın adı tek satırda, yan yana.
+    const trend = phone.locator('section').filter({ has: phone.getByRole('heading', { name: 'Son 12 ay: ciro ve brüt kâr' }) });
+    const chart = await trend.getByRole('img').boundingBox();
+    const box = await trend.boundingBox();
+    if (chart.x < box.x || chart.x + chart.width > box.x + box.width + 1) throw new Error('grafik karttan taşıyor');
+    await phone.getByRole('heading', { name: 'Açık alacaklar' }).waitFor();
     await fits(phone);
     await phone.screenshot({ path: `${out}/ledger-3-pano-telefon.png`, fullPage: true });
   });
@@ -154,6 +222,9 @@ const PHONE = { viewport: { width: 390, height: 800 }, isMobile: true, hasTouch:
     await employee.getByRole('link', { name: /^Bu ayın cirosu/ }).getByText('500,00 EUR').waitFor();
     await employee.getByRole('link', { name: /^Bugünkü kur/ }).waitFor();
     if (await employee.getByText('Bu ayın brüt kârı').count()) throw new Error('çalışan kârı görüyor');
+    // Grafikte de yalnız ciro: tek seri, gösterge yok.
+    await employee.getByRole('heading', { name: 'Son 12 ay: ciro', exact: true }).waitFor();
+    if (await employee.getByText(/Brüt kâr/).count()) throw new Error('çalışan grafikte kârı görüyor');
     await fits(employee);
     const status = await employee.evaluate(async m => (await fetch('/api/v1/accountant-package?month=' + m)).status, month);
     if (status !== 403) throw new Error('çalışan paketi indirebiliyor: ' + status);

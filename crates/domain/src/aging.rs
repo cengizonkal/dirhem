@@ -67,6 +67,28 @@ fn days_between(from: Date, to: Date) -> i32 {
     i32::try_from((to - from).whole_days()).unwrap_or(i32::MAX)
 }
 
+/// Yaşlandırma dilimleri, sırasıyla: vadeden bu yana geçen güne göre. Yaşlandırma raporu ve ana
+/// sayfadaki "Açık alacaklar" kartı aynı dilimleri kullanır.
+pub const DUE_BUCKETS: [&str; 5] = [
+    "Vadesi gelmemiş",
+    "0–30 gün",
+    "31–60 gün",
+    "61–90 gün",
+    "90+ gün",
+];
+
+/// Vadeden bu yana geçen güne göre dilim (`DUE_BUCKETS` sırası): eksi gün vadesi gelmemiştir;
+/// vade günü 0'dır.
+pub fn due_bucket(days: i64) -> usize {
+    match days {
+        ..0 => 0,
+        0..=30 => 1,
+        31..=60 => 2,
+        61..=90 => 3,
+        _ => 4,
+    }
+}
+
 /// Hesap bildirisinin altındaki açıklama; ekranda ve PDF'te aynı metin.
 pub const NOTE: &str = "Bekleme, faturanın tarihinden bugüne geçen gündür. Bekleme 31–60 gün \
                         ise DİKKAT, 61–90 gün ise GECİKMİŞ, 91 gün ve üstü ise KRİTİK yazar. \
@@ -102,6 +124,18 @@ mod tests {
         assert_eq!(waiting_days(today, today), 0);
         // İleri tarihli fatura eksi gün beklemez.
         assert_eq!(waiting_days(date!(2026 - 11 - 20), today), 0);
+    }
+
+    #[test]
+    fn due_buckets_follow_the_plan() {
+        assert_eq!(due_bucket(-1), 0);
+        assert_eq!(due_bucket(0), 1);
+        assert_eq!(due_bucket(30), 1);
+        assert_eq!(due_bucket(31), 2);
+        assert_eq!(due_bucket(60), 2);
+        assert_eq!(due_bucket(61), 3);
+        assert_eq!(due_bucket(90), 3);
+        assert_eq!(due_bucket(91), 4);
     }
 
     #[test]

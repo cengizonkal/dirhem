@@ -422,6 +422,7 @@ async fn stock_value(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(totals),
         notes,
+        segments: None,
         chart,
     })
 }
@@ -660,6 +661,7 @@ async fn stock_turnover(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             }
             .to_owned(),
         ],
+        segments: None,
         chart: Some(BarChart {
             label: 0,
             value: first_value + 1,
@@ -778,6 +780,7 @@ async fn dead_stock(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              ya da hiç çıkış olmadıysa eldeki en eski partinin giriş gününden."
                 .to_owned(),
         ],
+        segments: None,
         chart: Some(BarChart {
             label: 0,
             value: 5,

@@ -385,6 +385,42 @@ async fn dashboard_shows_turnover_rates_and_backup(db: PgPool) {
         assert_eq!(board.invoice_count, 3);
         assert_eq!(board.gross_profit_eur, Some(dec!(650)));
     }
+    // Son 12 ay: eskiden yeniye, sonuncusu bu ay; her ayın cirosu ciro raporuyla aynı.
+    assert_eq!(board.months.len(), 12);
+    let this_month = board.months.last().unwrap();
+    assert_eq!(this_month.month, board.month_start);
+    assert_eq!(this_month.turnover_eur, board.turnover_eur);
+    assert_eq!(this_month.gross_profit_eur, board.gross_profit_eur);
+    for pair in board.months.windows(2) {
+        let next = pair[0].month + time::Duration::days(32);
+        assert_eq!(pair[1].month, next.replace_day(1).unwrap());
+    }
+    for month in &board.months {
+        let end = (month.month + time::Duration::days(32))
+            .replace_day(1)
+            .unwrap()
+            - time::Duration::days(1);
+        let table = report(
+            &world.admin,
+            "turnover",
+            &format!("from={}&to={}", month.month, end.min(board.today)),
+        )
+        .await;
+        let reported = table
+            .totals
+            .as_ref()
+            .and_then(|t| t.get(column))
+            .map(number)
+            .unwrap_or_default();
+        assert_eq!(month.turnover_eur, reported, "{}", month.month);
+    }
+    // Kasım 2026 (deneme ayı) listedeyse: gelir 2.020, maliyet 1.370 EUR.
+    if let Some(november) = board.months.iter().find(|m| m.month == day(1))
+        && board.today >= day(20)
+    {
+        assert_eq!(november.turnover_eur, dec!(2020));
+        assert_eq!(november.gross_profit_eur, Some(dec!(650)));
+    }
     let usd = board
         .rates
         .iter()
@@ -397,6 +433,8 @@ async fn dashboard_shows_turnover_rates_and_backup(db: PgPool) {
     let seen = dashboard(&db, &employee, None).await;
     assert_eq!(seen.gross_profit_eur, None);
     assert_eq!(seen.turnover_eur, board.turnover_eur);
+    assert_eq!(seen.months.len(), 12);
+    assert!(seen.months.iter().all(|m| m.gross_profit_eur.is_none()));
 
     // Yedek: yeni dosya tamam, iki günlük dosya eski, boş dizin yok.
     let dir = std::env::temp_dir().join(format!("dirhem-dashboard-test-{}", Uuid::now_v7()));

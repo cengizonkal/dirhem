@@ -32,3 +32,13 @@
     }
   }
 }
+
+/* Grafiklerin sütun ve bölmeleri zemin rengiyle çizilir (charts.rs): tarayıcı yazdırırken zemin
+   renklerini atmasın. */
+@layer components {
+  .grafik,
+  .grafik * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

@@ -196,6 +196,7 @@ mod tests {
                 Cell::Number(Decimal::new(123_456, 2)),
             ]),
             notes: vec!["Not".to_owned()],
+            segments: None,
             chart: None,
         };
         let bytes = workbook(&[&table, &table]).unwrap();

@@ -11,6 +11,7 @@ mod app;
 mod backup_page;
 mod buying_ui;
 mod cash_page;
+mod charts;
 mod cheques_page;
 mod company_ui;
 mod customer_prices;

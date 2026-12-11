@@ -1,27 +1,30 @@
 //! Ana sayfa: pano ve günün uyarıları. Başlığın yanında sık işlerin düğmeleri (yeni fatura,
 //! tahsilat, teklif); yöneticiye kuruluş bitene kadar "Kuruluş adımları" kartı. Üstte özet
 //! kutuları (bu ayın cirosu, brüt kâr, bugünkü kur, son yedek; `GET /api/v1/dashboard`), yedek
-//! alınamadıysa ya da disk dolmak üzereyse kırmızı uyarı; altta bugünkü hatırlatmalar, SKT'si
-//! yaklaşan partiler, vadesi geçen alacaklar, kritik stok, stoğu bekleyen satışlar ve taslak
-//! faturalar. Kutular ilgili rapora, satırlar kendi belgesine bağlanır. Telefonda kutular iki
-//! sütun.
+//! alınamadıysa ya da disk dolmak üzereyse kırmızı uyarı; altında son 12 ayın ciro ve brüt kâr
+//! grafiği; altta bugünkü hatırlatmalar, SKT'si yaklaşan partiler, vadesi geçen alacaklar, açık
+//! alacakların vadeye göre dağılımı, kritik stok, stoğu bekleyen satışlar ve taslak faturalar.
+//! Kutular ilgili rapora, satırlar kendi belgesine bağlanır. Telefonda kutular iki sütun.
+//! Grafiklerin sayıları kartın içindeki tabloda da vardır (`charts.rs`).
 
 use std::collections::BTreeMap;
 
 use dirhem_api_types::{
-    BackupState, Dashboard, DiskSpace, DocumentKind, FormNumberReport, MoneyAccount, OpenItem,
-    OpeningKind, OpeningStatus, PendingSale, Permission, SalesInvoiceSummary, Settings,
-    UserSummary,
+    BackupState, Dashboard, DashboardMonth, DiskSpace, DocumentKind, FormNumberReport,
+    MoneyAccount, OpenItem, OpeningKind, OpeningStatus, PendingSale, Permission,
+    SalesInvoiceSummary, Settings, UserSummary,
 };
-use dirhem_domain::{Currency, format};
+use dirhem_domain::{Currency, aging, format};
 use leptos::prelude::*;
 use leptos_router::components::A;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
+use time::Date;
 use uuid::Uuid;
 
 use crate::api::{self, get};
 use crate::api_month;
-use crate::ui::{PRIMARY_BUTTON, SECONDARY_BUTTON, can};
+use crate::charts::{self, ColumnGroup, Series};
+use crate::ui::{PRIMARY_BUTTON, SECONDARY_BUTTON, THEAD, can};
 
 const CARD: &str = "rounded-xl bg-white p-5 shadow-sm";
 const LINK: &str = "text-sm font-medium text-sky-800 hover:underline";
@@ -32,6 +35,9 @@ const ROW_LINK: &str = "text-slate-900 underline decoration-slate-300 underline-
 pub fn Home() -> impl IntoView {
     let rates = LocalResource::new(api::rates_status);
     let board = LocalResource::new(|| get::<Dashboard>("/api/v1/dashboard"));
+    // Açık alacaklar iki kartı besler: vadesi geçenlerin listesi ve vadeye göre dağılım.
+    let receivables: Receivables =
+        LocalResource::new(|| get::<Vec<OpenItem>>("/api/v1/open-items?direction=receivable"));
     view! {
         <div class="flex max-w-5xl flex-wrap items-center justify-between gap-3">
             <h1 class="text-xl font-semibold">"Ana sayfa"</h1>
@@ -73,7 +79,8 @@ pub fn Home() -> impl IntoView {
             Some(Ok(board)) => {
                 view! {
                     <BackupAlert board=board.clone() />
-                    <Summary board />
+                    <Summary board=board.clone() />
+                    <TrendCard board />
                 }
                     .into_any()
             }
@@ -81,12 +88,16 @@ pub fn Home() -> impl IntoView {
         <div class="mt-4 grid max-w-5xl gap-4 lg:grid-cols-2">
             <crate::reminders_page::RemindersCard />
             <ExpiryCard />
-            <OverdueCard />
+            <OverdueCard items=receivables />
+            <AgingCard items=receivables />
             <LowStockCard />
             <WaitingCard />
         </div>
     }
 }
+
+/// Açık alacakların isteği: `OverdueCard` ve `AgingCard` aynı cevabı kullanır.
+type Receivables = LocalResource<Result<Vec<OpenItem>, api::ApiError>>;
 
 /// Kartın isteği başarısız olduğunda kartta görünen kısa hata satırı: kart boş kalıp
 /// "uyarı yok" sanılmasın.
@@ -328,17 +339,12 @@ fn ExpiryCard() -> impl IntoView {
 
 /// Vadesi geçen alacaklar, para birimi bazında toplamıyla.
 #[component]
-fn OverdueCard() -> impl IntoView {
-    let items =
-        LocalResource::new(|| get::<Vec<OpenItem>>("/api/v1/open-items?direction=receivable"));
+fn OverdueCard(items: Receivables) -> impl IntoView {
     view! {
         <section class=CARD>
             <div class="flex items-baseline justify-between">
                 <h2 class="font-semibold">"Vadesi geçen alacaklar"</h2>
-                <span class="flex shrink-0 gap-3 whitespace-nowrap">
-                    <A href="/raporlar/aging" attr:class=LINK>"Yaşlandırma"</A>
-                    <A href="/vade" attr:class=LINK>"Vade listesi"</A>
-                </span>
+                <A href="/vade" attr:class=LINK>"Vade listesi"</A>
             </div>
             {move || {
                 let items = match items.get()? {
@@ -396,6 +402,300 @@ fn OverdueCard() -> impl IntoView {
             }}
         </section>
     }
+}
+
+/// Para birimlerinin sırası: EUR, TL, sonra ötekiler (yaşlandırma raporundaki gibi).
+fn currency_rank(currency: Currency) -> u8 {
+    match currency {
+        Currency::Eur => 0,
+        Currency::Try => 1,
+        _ => 2,
+    }
+}
+
+/// Açık alacakların vadeye göre dağılımı: her para birimi için bir bölmeli çubuk, altında
+/// tutarların tablosu. Dilimler yaşlandırma raporundakilerle aynıdır (`aging::due_bucket`);
+/// toplamlar raporun bugünkü ara toplamlarına eşittir.
+#[component]
+fn AgingCard(items: Receivables) -> impl IntoView {
+    view! {
+        <section class=CARD>
+            <div class="flex items-baseline justify-between gap-3">
+                <h2 class="font-semibold">"Açık alacaklar"</h2>
+                <A href="/raporlar/aging" attr:class=LINK>"Müşterilere göre"</A>
+            </div>
+            {move || {
+                let items = match items.get()? {
+                    Ok(items) => items,
+                    Err(error) => return Some(card_error(&error)),
+                };
+                let mut totals: BTreeMap<(u8, String), [Decimal; 5]> = BTreeMap::new();
+                for item in &items {
+                    let bucket = aging::due_bucket(i64::from(item.overdue_days));
+                    totals
+                        .entry((currency_rank(item.currency), item.currency.to_string()))
+                        .or_insert([Decimal::ZERO; 5])[bucket] += item.open_amount;
+                }
+                let totals: Vec<(String, [Decimal; 5])> =
+                    totals.into_iter().map(|((_, code), amounts)| (code, amounts)).collect();
+                let names: Vec<String> = aging::DUE_BUCKETS.iter().map(|&n| n.to_owned()).collect();
+                let bars: Vec<AnyView> = totals
+                    .iter()
+                    .filter_map(|(code, amounts)| {
+                        let parts: Vec<(String, Decimal)> =
+                            names.iter().cloned().zip(amounts.iter().copied()).collect();
+                        charts::segmented_bar(code, code, &parts)
+                    })
+                    .collect();
+                if bars.is_empty() {
+                    return Some(view! { <p class="mt-2 text-sm text-slate-500">"Açık alacak yok."</p> }.into_any());
+                }
+                let table = view! {
+                    <table class="w-full text-left text-sm">
+                        <thead class=THEAD>
+                            <tr>
+                                <th scope="col" class="py-1.5 pr-3 font-semibold">"Vade"</th>
+                                {totals
+                                    .iter()
+                                    .map(|(code, _)| view! { <th scope="col" class="py-1.5 pl-3 text-right font-semibold">{code.clone()}</th> })
+                                    .collect_view()}
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {names
+                                .iter()
+                                .enumerate()
+                                .map(|(bucket, name)| {
+                                    view! {
+                                        <tr>
+                                            <th scope="row" class="py-1.5 pr-3 font-normal">{name.clone()}</th>
+                                            {totals
+                                                .iter()
+                                                .map(|(_, amounts)| view! { <td class="py-1.5 pl-3 text-right tabular-nums">{format::decimal(amounts[bucket], 2)}</td> })
+                                                .collect_view()}
+                                        </tr>
+                                    }
+                                })
+                                .collect_view()}
+                        </tbody>
+                        <tfoot class="border-t-2 border-slate-300 font-semibold">
+                            <tr>
+                                <th scope="row" class="py-1.5 pr-3">"Toplam"</th>
+                                {totals
+                                    .iter()
+                                    .map(|(_, amounts)| {
+                                        let total: Decimal = amounts.iter().copied().sum();
+                                        view! { <td class="py-1.5 pl-3 text-right tabular-nums">{format::decimal(total, 2)}</td> }
+                                    })
+                                    .collect_view()}
+                            </tr>
+                        </tfoot>
+                    </table>
+                };
+                Some(
+                    view! {
+                        <p class="mt-1 text-sm text-slate-600">
+                            "Vadeden bugüne geçen güne göre. Her para biriminin çubuğu kendi toplamıdır."
+                        </p>
+                        <div class="mt-3 space-y-3">{bars}</div>
+                        {charts::segment_legend(&names)}
+                        {charts::table_details("Tutarları göster", table)}
+                    }
+                        .into_any(),
+                )
+            }}
+        </section>
+    }
+}
+
+/// Ayın son günü.
+fn month_end(first: Date) -> Date {
+    first
+        .replace_day(first.month().length(first.year()))
+        .unwrap_or(first)
+}
+
+/// Marj: kârın ciroya yüzdesi, bir basamak; ciro sıfırsa yok.
+fn margin(profit: Decimal, turnover: Decimal) -> Option<Decimal> {
+    (!turnover.is_zero()).then(|| {
+        (profit * Decimal::ONE_HUNDRED / turnover)
+            .round_dp_with_strategy(1, RoundingStrategy::MidpointAwayFromZero)
+    })
+}
+
+/// Son 12 ayın cirosu ve (maliyeti görene) brüt kârı: aylık sütun grafik, altında sayıların
+/// tablosu. Tanım özet kutularıyla aynıdır; son sütun bu aydır ve ay bitmediği için soluktur.
+/// Tablodaki ay adı o ayın ciro raporunu açar.
+#[component]
+fn TrendCard(board: Dashboard) -> impl IntoView {
+    let months: Vec<DashboardMonth> = board.months;
+    let (Some(first), Some(last)) = (months.first().cloned(), months.last().cloned()) else {
+        return ().into_any();
+    };
+    let today = board.today;
+    let with_profit = months.iter().all(|m| m.gross_profit_eur.is_some());
+    let mut series = vec![Series {
+        name: "Ciro",
+        fill: charts::SERIES_1,
+    }];
+    if with_profit {
+        series.push(Series {
+            name: "Brüt kâr",
+            fill: charts::SERIES_2,
+        });
+    }
+    let title = if with_profit {
+        "Son 12 ay: ciro ve brüt kâr"
+    } else {
+        "Son 12 ay: ciro"
+    };
+    let range = format!(
+        "{} – {} · EUR · KDV hariç",
+        format::month_year(first.month),
+        format::month_year(last.month)
+    );
+    let report = format!(
+        "/raporlar/turnover?from={}&to={today}&by=month",
+        first.month
+    );
+    let header = view! {
+        <div class="flex items-baseline justify-between gap-3">
+            <h2 class="font-semibold">{title}</h2>
+            <A href=report attr:class=format!("{LINK} shrink-0 whitespace-nowrap")>"Ciro raporu"</A>
+        </div>
+        <p class="mt-1 text-sm text-slate-600">{range}</p>
+    };
+    let quiet = months
+        .iter()
+        .all(|m| m.turnover_eur.is_zero() && m.gross_profit_eur.is_none_or(|p| p.is_zero()));
+    if quiet {
+        return view! {
+            <section class=format!("mt-4 max-w-5xl {CARD}")>
+                {header}
+                <p class="mt-2 text-sm text-slate-500">"Son 12 ayda kesilen fatura yok."</p>
+            </section>
+        }
+        .into_any();
+    }
+    let groups: Vec<ColumnGroup> = months
+        .iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let mut values = vec![m.turnover_eur];
+            if with_profit {
+                values.push(m.gross_profit_eur.unwrap_or_default());
+            }
+            ColumnGroup {
+                label: format::month_short(m.month.month()),
+                // Yıl ilk ayın ve her ocağın altında yazar.
+                sub: (index == 0 || m.month.month() == time::Month::January)
+                    .then(|| m.month.year().to_string()),
+                title: format::month_year(m.month),
+                values,
+                partial: index + 1 == months.len(),
+            }
+        })
+        .collect();
+    let best = months
+        .iter()
+        .max_by_key(|m| m.turnover_eur)
+        .map(|m| {
+            format!(
+                " En yüksek ciro: {}, {}.",
+                format::month_year(m.month),
+                eur(m.turnover_eur)
+            )
+        })
+        .unwrap_or_default();
+    let summary =
+        format!("{title}, aylık sütun grafik.{best} Sayılar grafiğin altındaki tablodadır.");
+    let note = format!(
+        "{} sütunu soluktur: ay bitmedi. Sayılar {} gününe kadardır.",
+        format::month_name(last.month.month()),
+        format::date(today)
+    );
+    let signed = |value: Decimal| {
+        let negative = value.is_sign_negative() && !value.is_zero();
+        view! { <span class=("text-red-700", negative)>{format::decimal(value, 2)}</span> }
+    };
+    let percent = |value: Option<Decimal>| {
+        value
+            .map(|m| format!("%{}", format::decimal(m, 1)))
+            .unwrap_or_default()
+    };
+    let number = "py-1.5 pl-3 text-right tabular-nums";
+    let total_turnover: Decimal = months.iter().map(|m| m.turnover_eur).sum();
+    let total_profit: Decimal = months.iter().filter_map(|m| m.gross_profit_eur).sum();
+    // Tablonun satırları: ayın ciro raporunun adresi, ayın adı, ciro, brüt kâr.
+    let rows: Vec<(String, String, Decimal, Option<Decimal>)> = months
+        .iter()
+        .map(|m| {
+            let href = format!(
+                "/raporlar/turnover?from={}&to={}",
+                m.month,
+                month_end(m.month).min(today)
+            );
+            (
+                href,
+                format::month_year(m.month),
+                m.turnover_eur,
+                m.gross_profit_eur.filter(|_| with_profit),
+            )
+        })
+        .collect();
+    let table = view! {
+        <table class="w-full max-w-xl text-left text-sm">
+            <thead class=THEAD>
+                <tr>
+                    <th scope="col" class="py-1.5 pr-3 font-semibold">"Ay"</th>
+                    <th scope="col" class="py-1.5 pl-3 text-right font-semibold">"Ciro (EUR)"</th>
+                    {with_profit.then(|| view! {
+                        <th scope="col" class="py-1.5 pl-3 text-right font-semibold">"Brüt kâr (EUR)"</th>
+                        <th scope="col" class="py-1.5 pl-3 text-right font-semibold">"Marj"</th>
+                    })}
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                {rows
+                    .into_iter()
+                    .map(|(href, name, turnover, profit)| {
+                        view! {
+                            <tr>
+                                <th scope="row" class="py-1.5 pr-3 font-normal">
+                                    <A href=href attr:class=ROW_LINK>{name}</A>
+                                </th>
+                                <td class=number>{signed(turnover)}</td>
+                                {profit.map(|profit| view! {
+                                    <td class=number>{signed(profit)}</td>
+                                    <td class=number>{percent(margin(profit, turnover))}</td>
+                                })}
+                            </tr>
+                        }
+                    })
+                    .collect_view()}
+            </tbody>
+            <tfoot class="border-t-2 border-slate-300 font-semibold">
+                <tr>
+                    <th scope="row" class="py-1.5 pr-3">"Toplam"</th>
+                    <td class=number>{signed(total_turnover)}</td>
+                    {with_profit.then(|| view! {
+                        <td class=number>{signed(total_profit)}</td>
+                        <td class=number>{percent(margin(total_profit, total_turnover))}</td>
+                    })}
+                </tr>
+            </tfoot>
+        </table>
+    };
+    view! {
+        <section class=format!("mt-4 max-w-5xl {CARD}")>
+            {header}
+            {charts::legend(&series)}
+            {charts::column_chart(&series, groups, "EUR", summary)}
+            <p class="mt-2 text-xs text-slate-600">{note}</p>
+            {charts::table_details("Sayıları göster", table)}
+        </section>
+    }
+    .into_any()
 }
 
 /// Eldeki miktarı kritik stok seviyesinin altına inen ürünler.

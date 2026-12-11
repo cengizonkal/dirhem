@@ -74,6 +74,26 @@ pub fn date(value: time::Date) -> String {
     )
 }
 
+const MONTHS: [&str; 12] = [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
+    "Kasım", "Aralık",
+];
+
+/// Ayın adı: `Kasım`.
+pub fn month_name(month: time::Month) -> &'static str {
+    MONTHS[usize::from(u8::from(month)) - 1]
+}
+
+/// Ayın üç harfli kısa adı (grafik ekseni): `Kas`, `Şub`, `Ağu`.
+pub fn month_short(month: time::Month) -> String {
+    month_name(month).chars().take(3).collect()
+}
+
+/// Ay ve yıl: `Kasım 2026`.
+pub fn month_year(value: time::Date) -> String {
+    format!("{} {}", month_name(value.month()), value.year())
+}
+
 /// Birim fiyatı en az iki basamakla, gerekiyorsa dört basamağa kadar yazar:
 /// `42.5` → `42,50`, `12.3456` → `12,3456`.
 pub fn unit_price(value: Decimal) -> String {
@@ -202,6 +222,17 @@ mod tests {
     fn dates_are_day_month_year() {
         assert_eq!(date(time::macros::date!(2026 - 03 - 05)), "05.03.2026");
         assert_eq!(date(time::macros::date!(2026 - 11 - 24)), "24.11.2026");
+    }
+
+    #[test]
+    fn writes_month_names_in_turkish() {
+        assert_eq!(
+            month_year(time::macros::date!(2026 - 11 - 24)),
+            "Kasım 2026"
+        );
+        assert_eq!(month_short(time::Month::February), "Şub");
+        assert_eq!(month_short(time::Month::August), "Ağu");
+        assert_eq!(month_short(time::Month::December), "Ara");
     }
 
     #[test]

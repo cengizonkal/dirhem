@@ -15,7 +15,7 @@
 
 use dirhem_api_types::{
     BarChart, Cell, ColumnKind, PeriodKind, Product, ReportFilter, ReportGroup, ReportInfo,
-    ReportTable,
+    ReportTable, SegmentBars,
 };
 use dirhem_domain::format;
 use leptos::html;
@@ -28,6 +28,7 @@ use time::Date;
 
 use crate::api::{self, PartyRole, get};
 use crate::api_money;
+use crate::charts;
 use crate::money_ui::{PartyChoice, PartyPicker};
 use crate::sales_invoice::{ProductPicker, iso, today};
 use crate::ui::{
@@ -565,9 +566,11 @@ pub fn ReportView(table: ReportTable, #[prop(optional)] phone_cards: bool) -> im
         totals,
         notes,
         chart,
+        segments,
     } = table;
     let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
     let chart_view = chart.and_then(|spec| bar_chart(&spec, &rows, kinds.get(spec.value).copied()));
+    let segments_view = segments.and_then(|spec| segment_bars(&spec, &columns, &rows));
     let span = u32::try_from(columns.len()).unwrap_or(1);
     // Çok sütunlu raporda hücreler sıkışır (geniş tablo 1280 piksele sığsın).
     let tight = columns.len() > 6;
@@ -614,6 +617,7 @@ pub fn ReportView(table: ReportTable, #[prop(optional)] phone_cards: bool) -> im
             <p class="text-sm text-slate-600">{subtitle}</p>
         </div>
         {chart_view}
+        {segments_view}
         {cards}
         {scroll_hint}
         <div
@@ -700,6 +704,55 @@ pub fn ReportView(table: ReportTable, #[prop(optional)] phone_cards: bool) -> im
             </ul>
         })}
     }
+}
+
+/// Bölmeli çubuklar: her vurgulu satır (ara toplam) bir çubuktur; bölmeler `parts`
+/// sütunlarındaki tutarlardır, adları sütun başlıklarıdır. Sayılar alttaki tablodadır.
+fn segment_bars(
+    spec: &SegmentBars,
+    columns: &[dirhem_api_types::Column],
+    rows: &[dirhem_api_types::Row],
+) -> Option<AnyView> {
+    let names: Vec<String> = spec
+        .parts
+        .iter()
+        .map(|&part| {
+            columns
+                .get(part)
+                .map(|c| c.label.clone())
+                .unwrap_or_default()
+        })
+        .collect();
+    let bars: Vec<AnyView> = rows
+        .iter()
+        .filter(|row| row.emphasis)
+        .filter_map(|row| {
+            let label = row.cells.get(spec.label)?.label()?;
+            let parts: Vec<(String, Decimal)> = spec
+                .parts
+                .iter()
+                .zip(&names)
+                .map(|(&part, name)| {
+                    let value = row.cells.get(part).and_then(Cell::number);
+                    (name.clone(), value.unwrap_or_default())
+                })
+                .collect();
+            // Çubuğun adı para birimidir: tutarların birimi de odur.
+            charts::segmented_bar(label, label, &parts)
+        })
+        .collect();
+    if bars.is_empty() {
+        return None;
+    }
+    Some(
+        view! {
+            <div class="mt-3 max-w-3xl rounded-xl bg-white p-4 shadow-sm print:shadow-none">
+                <div class="space-y-3">{bars}</div>
+                {charts::segment_legend(&names)}
+            </div>
+        }
+        .into_any(),
+    )
 }
 
 /// Yatay çubuk grafik: satırlar tablodaki sırayla, ilk `limit` tanesi. Genişlikler en büyük

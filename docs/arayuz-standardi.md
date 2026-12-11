@@ -98,6 +98,25 @@ Sütunlar: kural, Dirhem'deki karşılığı, kuralı denetleyen test. "—" oto
 - Hesap kodu ve yazılım terimi sayfa metninde geçmez. Müşavirin aradığı ayrıntı `ui::AccountantNote` içindedir.
 - Yardım metinlerinin kuralları `help_text.rs` dosyasının başındadır; `cargo test -p dirhem-web` denetler.
 
+### 3.7 Grafik
+
+Grafik bakışı hızlandırır; sayının yerini tutmaz. Parçalar `crates/web/src/charts.rs` içindedir.
+
+| Kural | Karşılığı | Denetim |
+|---|---|---|
+| Grafiğin her sayısı bir tabloda da vardır. Tablo grafiğin altında, açılıp kapanan bir bölümdedir ya da raporun kendi tablosudur. | `charts::table_details`, `ReportView` | `reports_ledger` |
+| Grafik `role="img"` taşır. Adı içindekini söyler: ne ölçüldüğü, en yüksek değer ya da paylar. | `column_chart(summary)`, `segmented_bar` | `axe`, `reports_ledger` |
+| Biçimi verinin işi seçer. Zaman içindeki gidiş: sütun. Bir bütünün payları: bölmeli çubuk. Sıralama: yatay çubuk. Pasta ve halka grafik yoktur. | `column_chart`, `segmented_bar`, `reports_page::bar_chart` | — |
+| Bir grafikte tek eksen vardır. Birimi farklı iki ölçü aynı grafikte çizilmez. | `charts::Scale` | — |
+| Renk tek işaret değildir. Birden çok seri varsa gösterge vardır; yazı seri rengini taşımaz. | `charts::legend`, `segment_legend` | `axe` (karşıtlık) |
+| Serinin rengi sabittir: ciro mavi, brüt kâr turuncu. Bir seri gizlenince ötekinin rengi değişmez. | `charts::SERIES_1`, `SERIES_2` | `reports_ledger` |
+| Sıralı dilimler tek renkte açıktan koyuya boyanır; nötr dilim gridir. Kırmızı ve yeşil karşıtlığı kullanılmaz. | `charts::SEGMENTS` | — |
+| Yeni renk çifti renk körlüğü benzetimiyle sınanır: komşu renkler ayrışmalı, zeminle karşıtlık 3:1'i geçmelidir. | `charts.rs` içindeki notlar | — |
+| Eksen sıfırdan başlar. Çizgiler ince ve düzdür; etiketler kısadır ("20 bin"). | `Scale::fit`, `Scale::label` | `cargo test` |
+| Bitmemiş dönemin sütunu soluktur ve grafiğin altındaki not bunu söyler. | `ColumnGroup::partial` | `reports_ledger` |
+| İmleçle açılan değer kutusu yalnız kolaylıktır; bilgi yalnız orada durmaz. | `charts::TIP` | — |
+| Grafik 390 px'te kartına sığar ve yazdırmada renkleriyle çıkar. | yüzde genişlikler; `input.css` (`.grafik`) | `responsive`, `reports_ledger` |
+
 ## 4. Bilerek ayrılınan yerler
 
 GOV.UK kuralları halka açık, tek sorulu sayfalar içindir. Dirhem yoğun, çok sütunlu formlar kullanır. Aşağıdaki ayrılıklar bilerek seçilmiştir; yeni kodda da geçerlidir.
@@ -127,7 +146,8 @@ GOV.UK kuralları halka açık, tek sorulu sayfalar içindir. Dirhem yoğun, ço
 7. Boş liste `ui::EmptyState` ile gösteriliyor.
 8. Geri alınamayan işlem `ui::Confirm` ile soruluyor.
 9. Tablo başlık hücreleri `scope="col"` taşıyor; sayılar sağa yaslı.
-10. Sayfa `e2e/lib.cjs` içindeki `PAGES` listesine eklendi. `axe`, `standard`, `responsive` ve `help` testleri sayfayı bu listeden gezer.
+10. Grafik varsa 3.7'ye uyuyor: sayılar tabloda da var, grafiğin adı içindekini söylüyor.
+11. Sayfa `e2e/lib.cjs` içindeki `PAGES` listesine eklendi. `axe`, `standard`, `responsive` ve `help` testleri sayfayı bu listeden gezer.
 
 ## 6. Denetimler
 

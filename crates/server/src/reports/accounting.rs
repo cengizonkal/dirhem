@@ -246,6 +246,7 @@ async fn trial_balance(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(total_cells),
         notes,
+        segments: None,
         chart: None,
     })
 }
@@ -511,6 +512,7 @@ async fn vat_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              hesabından gelir. Toplamlar KDV dökümüyle aynıdır."
                 .to_owned(),
         ],
+        segments: None,
         chart: None,
     })
 }

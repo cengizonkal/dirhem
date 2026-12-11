@@ -1030,8 +1030,8 @@ static HOME: Topic = Topic {
     title: "Ana sayfa",
     about: "Ana sayfa günün özetini gösterir: bu ayın cirosu, kur, yedek durumu ve ilgilenmeniz \
             gereken işler. Bu işler hatırlatmalar, SKT'si yaklaşan mallar, vadesi geçen \
-            alacaklar, kritik stok ve bekleyen işlerdir. Sık işlerin düğmeleri başlığın \
-            yanındadır.",
+            alacaklar, kritik stok ve bekleyen işlerdir. İki grafik son 12 ayın cirosunu ve açık \
+            alacakların vadesini gösterir. Sık işlerin düğmeleri başlığın yanındadır.",
     steps: &[
         "Güne bu sayfadan başlayın.",
         "Yönetici iseniz, önce \"Kuruluş adımları\" kartındaki adımları sırayla yapın. Her adımın \
@@ -1046,6 +1046,9 @@ static HOME: Topic = Topic {
         "Stoğu bekleyen satışları ve taslak faturaları açmak için \"Bekleyen işler\" kartındaki \
          sayılara basın.",
         "Bir satırın belgesini ya da carisini açmak için satırdaki ada basın.",
+        "Bir grafiğin sayılarını görmek için grafiğin altındaki \"Sayıları göster\" ya da \
+         \"Tutarları göster\" satırına basın. Tablo açılır.",
+        "Bir ayın ciro raporunu açmak için tablodaki ay adına basın.",
     ],
     terms: &[
         (
@@ -1068,6 +1071,20 @@ static HOME: Topic = Topic {
             "Bu ayın brüt kârı",
             "Ciro eksi satılan malın maliyetidir. Bu kutuyu yalnız \"Maliyet ve kârı görme\" izni olan \
              kullanıcılar görür.",
+        ),
+        (
+            "Son 12 ay",
+            "Her ayın iki sütunu vardır: mavi sütun ciro, turuncu sütun brüt kârdır. Tutarlar EUR \
+             ve KDV hariçtir. Son sütun bu aydır. Ay bitmediği için bu sütun soluktur. Brüt kâr \
+             sütununu yalnız \"Maliyet ve kârı görme\" izni olan kullanıcılar görür.",
+        ),
+        (
+            "Açık alacaklar",
+            "Ödenmemiş alacakları vadeden bugüne geçen güne göre gösterir. Her para biriminin bir \
+             çubuğu vardır. Çubuğun bölmeleri şunlardır: vadesi gelmemiş, 0–30, 31–60, 61–90 ve \
+             90+ gün. Bölme koyulaştıkça alacak eskidir. Bölmedeki yüzde, o dilimin toplamdaki \
+             payıdır. \"Müşterilere göre\" bağlantısı aynı tutarları müşteri bazında gösteren \
+             \"Alacak yaşlandırma\" raporunu açar.",
         ),
         (
             "Bugünkü kur (TL)",

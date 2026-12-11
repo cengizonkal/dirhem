@@ -522,6 +522,7 @@ async fn turnover(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(totals),
         notes,
+        segments: None,
         chart: Some(BarChart {
             label: 0,
             value,
@@ -582,6 +583,7 @@ async fn concentration(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             Cell::Empty,
         ]),
         notes,
+        segments: None,
         chart: Some(BarChart {
             label: 1,
             value: 4,
@@ -682,6 +684,7 @@ async fn top_products(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
                 .to_owned(),
             currency_note(ctx.currency),
         ],
+        segments: None,
         chart: Some(BarChart {
             label: 1,
             value: if by_quantity { 3 } else { 5 },

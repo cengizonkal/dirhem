@@ -265,6 +265,16 @@ pub struct BarChart {
     pub limit: usize,
 }
 
+/// Tablonun üstünde çizilen bölmeli çubuklar: her vurgulu satır (ara toplam) bir çubuktur.
+/// `parts` sütunlarındaki tutarlar çubuğun bölmeleridir; bölmenin adı sütunun başlığıdır.
+/// Bölmeler sıralıdır (yaşlandırma dilimleri): ilki nötr, sonrakiler açıktan koyuya boyanır.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SegmentBars {
+    /// Çubuğun adının okunduğu sütun (ör. para birimi).
+    pub label: usize,
+    pub parts: Vec<usize>,
+}
+
 /// Raporun sonucu: `GET /api/v1/reports/{key}`; Excel'i `GET /api/v1/reports/{key}.xlsx`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReportTable {
@@ -281,4 +291,6 @@ pub struct ReportTable {
     pub notes: Vec<String>,
     #[serde(default)]
     pub chart: Option<BarChart>,
+    #[serde(default)]
+    pub segments: Option<SegmentBars>,
 }

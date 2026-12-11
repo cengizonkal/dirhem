@@ -631,10 +631,21 @@ async fn open_items_age_and_project_like_the_open_items_list(db: PgPool) {
     let expected = vec![(Currency::Eur, dec!(668)), (Currency::Try, dec!(5480))];
     assert_eq!(open_item_totals(admin, "receivable").await, expected);
     assert_eq!(aging_subtotals(&aging), expected);
+    // Bölmeli çubuk: çubuğun adı para birimi sütunu, bölmeler beş dilim sütunu.
+    let bars = |table: &ReportTable| {
+        let spec = table.segments.clone().expect("bölmeli çubuk");
+        assert_eq!(table.columns[spec.label].label, "Para birimi");
+        spec.parts
+            .iter()
+            .map(|&part| table.columns[part].label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bars(&aging), dirhem_domain::aging::DUE_BUCKETS);
 
     // Belge bazında: gün ve dilim.
     let documents = report(admin, "/api/v1/reports/aging?as_of=2026-11-30&by=document").await;
     assert_eq!(aging_subtotals(&documents), expected);
+    assert_eq!(bars(&documents), dirhem_domain::aging::DUE_BUCKETS);
     let rows: Vec<(&str, Option<Decimal>)> = documents
         .rows
         .iter()

@@ -302,6 +302,7 @@ async fn party_payments(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
             money(total_out),
         ]),
         notes,
+        segments: None,
         chart: None,
     })
 }
@@ -488,6 +489,7 @@ async fn party_balances(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         rows,
         totals: Some(totals),
         notes,
+        segments: None,
         chart: None,
     })
 }
@@ -609,6 +611,7 @@ async fn invoice_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              faturalar matbu numara denetimi için listede durur; tutarları toplama girmez."
                 .to_owned(),
         ],
+        segments: None,
         chart: None,
     })
 }
@@ -840,6 +843,7 @@ async fn purchase_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              girilen (taslak) masraflar listede yoktur."
                 .to_owned(),
         ],
+        segments: None,
         chart: None,
     })
 }
@@ -970,6 +974,7 @@ async fn expense_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
              (yevmiyeden). Maaş tahakkukları bu listede değil, mizanda (770 / 335) görünür."
                 .to_owned(),
         ],
+        segments: None,
         chart: None,
     })
 }
@@ -1086,6 +1091,7 @@ async fn contents(
             "Tutarlar TL'dir: defterdeki (yevmiye) tutarlar.".to_owned(),
             lock,
         ],
+        segments: None,
         chart: None,
     })
 }
