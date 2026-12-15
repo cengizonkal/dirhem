@@ -103,6 +103,15 @@ pub struct EInvoiceAlerts {
     pub invoices: Vec<EInvoiceAlert>,
     /// Pul azaldıysa uyarı cümlesi.
     pub stamp: Option<String>,
+    /// Gelen faturalar okunuyor mu: gerçek ortamın hesabı yazılmış ve denenmiş.
+    #[serde(default)]
+    pub incoming: bool,
+    /// Kaydedilmeyi bekleyen gelen fatura sayısı.
+    #[serde(default)]
+    pub incoming_waiting: u32,
+    /// Programda kayıtlı, ama tedarikçinin Maliye'de iptal ettiği gelen faturalar.
+    #[serde(default)]
+    pub incoming_cancelled: Vec<crate::IncomingAlert>,
 }
 
 impl EInvoiceStamp {

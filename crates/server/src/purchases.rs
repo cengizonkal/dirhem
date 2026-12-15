@@ -20,7 +20,7 @@ use dirhem_domain::posting::{
     AccountRef, Post, PurchaseInvoice as PurchasePosting, PurchaseLine as PostingLine, RuleKey,
 };
 use dirhem_domain::stock::UnitCost;
-use dirhem_domain::{Currency, DocumentRates, Quantity, VatRate, format};
+use dirhem_domain::{Currency, DocumentRates, Money, Quantity, VatRate, format};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -70,6 +70,7 @@ struct HeaderRow {
     gross_eur: Decimal,
     notes: Option<String>,
     cancel_reason: Option<String>,
+    incoming_code: Option<Uuid>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -128,7 +129,9 @@ pub async fn load(
         "SELECT i.id, i.status, i.supplier_id, p.name AS supplier_name, i.supplier_invoice_no,
                 i.invoice_date, i.due_date, i.received_on, i.currency, i.import_file_id,
                 i.prices_include_vat, i.rate_try, i.eur_rate_try, i.net_amount, i.vat_amount,
-                i.gross_amount, i.gross_try, i.gross_eur, i.notes, i.cancel_reason
+                i.gross_amount, i.gross_try, i.gross_eur, i.notes, i.cancel_reason,
+                (SELECT x.code FROM incoming_e_invoices x WHERE x.purchase_id = i.id LIMIT 1)
+                    AS incoming_code
            FROM purchase_invoices i JOIN parties p ON p.id = i.supplier_id
           WHERE i.id = $1",
     )
@@ -185,6 +188,7 @@ pub async fn load(
         gross_eur: posted.then_some(header.gross_eur),
         notes: header.notes,
         cancel_reason: header.cancel_reason,
+        incoming_code: header.incoming_code,
         open_amount,
         lines: lines
             .into_iter()
@@ -377,6 +381,23 @@ pub fn line_amounts(
     .map_err(|e| e.to_string())
 }
 
+/// Tutarları belgeden alınan (ya da taslağa yazılmış) kalem.
+fn given_amounts(
+    net: Decimal,
+    vat: Decimal,
+    vat_percent: Decimal,
+    currency: Currency,
+) -> Result<LineAmounts, String> {
+    let money = |amount| Money::new(amount, currency).map_err(|e| e.to_string());
+    Ok(LineAmounts {
+        list: money(net)?,
+        discount: money(Decimal::ZERO)?,
+        net: money(net)?,
+        vat: money(vat)?,
+        vat_rate: VatRate::from_percent(vat_percent).map_err(|e| e.to_string())?,
+    })
+}
+
 /// Değişiklik geçmişinde birim fiyatların biçimi.
 fn unit_prices_text(prices_include_vat: bool) -> &'static str {
     if prices_include_vat {
@@ -403,7 +424,28 @@ async fn save_draft(
     Path(id): Path<Uuid>,
     ApiJson(input): ApiJson<PurchaseInvoiceInput>,
 ) -> Result<(StatusCode, Json<PurchaseInvoice>), ApiError> {
-    let mut input = input;
+    let mut tx = state.db.begin().await?;
+    let (created, saved) = write_draft(&state.db, &mut tx, &user, id, input, None).await?;
+    tx.commit().await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(saved)))
+}
+
+/// Taslağı denetler ve `tx` içinde yazar (işlemi çağıran kapatır); yeni taslakta `true`.
+/// `given`: kalemlerin KDV hariç tutarı ve KDV'si belgeden alınmıştır (gelen e-Fatura), fiyattan
+/// yeniden hesaplanmaz; toplam belgenin toplamına kuruşu kuruşuna eşit kalır.
+pub(crate) async fn write_draft(
+    db: &sqlx::PgPool,
+    tx: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+    mut input: PurchaseInvoiceInput,
+    given: Option<&[(Decimal, Decimal)]>,
+) -> Result<(bool, PurchaseInvoice), ApiError> {
     input.supplier_invoice_no = input.supplier_invoice_no.trim().to_owned();
     input.notes = input::optional(input.notes);
     for line in &mut input.lines {
@@ -412,8 +454,7 @@ async fn save_draft(
         line.lot_no = input::optional(line.lot_no.take());
     }
 
-    let mut tx = state.db.begin().await?;
-    let old = load(&mut tx, id).await?;
+    let old = load(&mut *tx, id).await?;
     if old
         .as_ref()
         .is_some_and(|o| o.status != DocumentStatus::Draft)
@@ -460,7 +501,7 @@ async fn save_draft(
     if due_date < input.invoice_date {
         errors.add("due_date", "Vade fatura tarihinden önce olamaz.");
     }
-    if input.lines.len() > 100 {
+    if given.is_none() && input.lines.len() > 100 {
         errors.add("lines", "Bir alışta en çok 100 kalem olabilir.");
     }
     let mut amounts: Vec<LineAmounts> = Vec::with_capacity(input.lines.len());
@@ -494,7 +535,11 @@ async fn save_draft(
             errors.add(&field, "KDV en çok iki ondalık basamak taşır.");
             continue;
         }
-        match line_amounts(line, input.currency, input.prices_include_vat) {
+        let computed = match given.map(|rows| rows[index]) {
+            Some((net, vat)) => given_amounts(net, vat, line.vat_percent, input.currency),
+            None => line_amounts(line, input.currency, input.prices_include_vat),
+        };
+        match computed {
             Ok(line_amounts) => amounts.push(line_amounts),
             Err(message) => errors.add(&field, message),
         }
@@ -517,7 +562,7 @@ async fn save_draft(
     }
 
     let (rate_try, eur_rate_try) =
-        rates::provisional_rates(&state.db, input.invoice_date, input.currency).await;
+        rates::provisional_rates(db, input.invoice_date, input.currency).await;
     if old.is_none() {
         sqlx::query(
             "INSERT INTO purchase_invoices (id, supplier_id, supplier_invoice_no, import_file_id,
@@ -617,8 +662,8 @@ async fn save_draft(
     });
     let label = format!("{supplier_name} · {}", input.supplier_invoice_no);
     audit::record_save(
-        &mut tx,
-        &user,
+        &mut *tx,
+        user,
         audit::Card {
             entity_type: DOC_TYPE,
             entity_id: Some(id),
@@ -629,16 +674,10 @@ async fn save_draft(
         &audited,
     )
     .await?;
-    let saved = load(&mut tx, id)
+    let saved = load(&mut *tx, id)
         .await?
         .ok_or_else(crate::error::missing::purchase_invoice)?;
-    tx.commit().await?;
-    let status = if old.is_none() {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((status, Json(saved)))
+    Ok((old.is_none(), saved))
 }
 
 async fn delete_draft(
@@ -736,8 +775,8 @@ pub async fn begin_post(
 }
 
 /// Kalemlerin partilerini açar ve stoğa sokar. Partinin maliyeti `cost(satır)` ile verilir
-/// (yerel alışta kalem tutarı; ithalatta masraf payları eklenmiş). Muhasebeleştirme girdisini
-/// döndürür.
+/// (yerel alışta kalem tutarı; ithalatta masraf payları eklenmiş). Tutarlar taslağa yazılandır:
+/// gelen e-Fatura'da fiyattan yeniden hesaplanmaz. Muhasebeleştirme girdisini döndürür.
 pub async fn receive_lines(
     connection: &mut PgConnection,
     user: &CurrentUser,
@@ -747,8 +786,13 @@ pub async fn receive_lines(
     let received_on = invoice.received_on.unwrap_or(invoice.invoice_date);
     let mut posting = Vec::with_capacity(invoice.lines.len());
     for line in &invoice.lines {
-        let amounts = line_amounts(&line.input, invoice.currency, invoice.prices_include_vat)
-            .map_err(ApiError::internal)?;
+        let amounts = given_amounts(
+            line.net_amount,
+            line.vat_amount,
+            line.input.vat_percent,
+            invoice.currency,
+        )
+        .map_err(ApiError::internal)?;
         let quantity = Quantity::new(line.input.quantity).map_err(ApiError::internal)?;
         let total = rates
             .amounts(amounts.net)
@@ -807,11 +851,24 @@ async fn post_invoice(
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PurchaseInvoice>, ApiError> {
-    let settings = settings::load(&state.db).await?;
     let mut tx = state.db.begin().await?;
-    let invoice = match begin_post(&mut tx, id, settings.period_lock_date).await? {
+    let posted = post_in(&state.db, &mut tx, &user, id).await?;
+    tx.commit().await?;
+    Ok(Json(posted))
+}
+
+/// Taslağı `tx` içinde kesinleştirir (işlemi çağıran kapatır). Zaten kesinleşmişse belgeyi
+/// olduğu gibi döndürür.
+pub(crate) async fn post_in(
+    db: &sqlx::PgPool,
+    tx: &mut PgConnection,
+    user: &CurrentUser,
+    id: Uuid,
+) -> Result<PurchaseInvoice, ApiError> {
+    let settings = settings::load_in(&mut *tx).await?;
+    let invoice = match begin_post(&mut *tx, id, settings.period_lock_date).await? {
         Ok(invoice) => invoice,
-        Err(already) => return Ok(Json(already)),
+        Err(already) => return Ok(already),
     };
     if invoice.import_file_id.is_some() {
         return Err(ApiError::Conflict(
@@ -819,8 +876,8 @@ async fn post_invoice(
         ));
     }
     let (rates, rate_try, eur_rate_try) =
-        rates::document_rates(&state.db, invoice.invoice_date, invoice.currency).await?;
-    let lines = receive_lines(&mut tx, &user, &invoice, rates).await?;
+        rates::document_rates(db, invoice.invoice_date, invoice.currency).await?;
+    let lines = receive_lines(&mut *tx, user, &invoice, rates).await?;
     let entry = PurchasePosting {
         supplier_id: invoice.supplier_id,
         rates,
@@ -839,8 +896,8 @@ async fn post_invoice(
         invoice.supplier_invoice_no, invoice.supplier_name
     );
     ledger::write(
-        &mut tx,
-        &user,
+        &mut *tx,
+        user,
         ledger::Header {
             date: invoice.invoice_date,
             description: &description,
@@ -865,8 +922,8 @@ async fn post_invoice(
     .execute(&mut *tx)
     .await?;
     audit::record(
-        &mut tx,
-        &user,
+        &mut *tx,
+        user,
         audit::Entry {
             action: "post",
             entity_type: DOC_TYPE,
@@ -883,11 +940,9 @@ async fn post_invoice(
         },
     )
     .await?;
-    let posted = load(&mut tx, id)
+    load(&mut *tx, id)
         .await?
-        .ok_or_else(crate::error::missing::purchase_invoice)?;
-    tx.commit().await?;
-    Ok(Json(posted))
+        .ok_or_else(crate::error::missing::purchase_invoice)
 }
 
 /// Alış iptali: partilerden hiç çıkış yapılmadıysa. Satılmış maldan iade faturasıyla dönülür.

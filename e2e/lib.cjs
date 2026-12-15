@@ -41,7 +41,7 @@ if (!process.env.E2E_MENU_DEFAULT) {
 // Bütün sayfalar (e2e/seed.sql'deki ürün ve cariyle). Mobil uyum ve yardım senaryoları gezer.
 const PAGES = [
   '/', '/teklifler', '/teklifler/yeni', '/satis', '/satis/yeni', '/teslimat', '/bekleyen',
-  '/eski-faturalar', '/alis', '/alis/yeni', '/ithalat', '/ithalat/yeni', '/tahsilat', '/odemeler',
+  '/eski-faturalar', '/alis', '/alis/yeni', '/gelen-faturalar', '/ithalat', '/ithalat/yeni', '/tahsilat', '/odemeler',
   '/cekler', '/vade', '/hatirlatmalar', '/giderler', '/demirbaslar', '/krediler', '/krediler/yeni',
   '/uretim', '/haftalik-ozet', '/personel', '/urunler', '/urunler/yeni',
   '/urunler/01900000-0000-7000-8000-0000000000a1', '/urunler/01900000-0000-7000-8000-0000000000a1/duzenle',

@@ -27,6 +27,7 @@ mod help_text;
 mod history;
 mod home;
 mod imports_page;
+mod incoming_page;
 mod legacy_invoices;
 mod loans_page;
 mod login;

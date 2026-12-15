@@ -319,6 +319,8 @@ mod tests {
         "/kurlar",
         "/ayarlar",
         "/e-fatura",
+        "/gelen-faturalar",
+        "/gelen-faturalar/0190",
         "/kurulum",
         "/gecmis",
         "/kullanicilar",

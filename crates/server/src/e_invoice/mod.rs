@@ -5,7 +5,8 @@
 //! - `document`: satış faturasını Maliye'nin metnine çevirme, göndermeden önceki denetimler.
 //! - `issue`: kesme, yeniden deneme, iptal ve deneme faturası.
 //! - `pdf`: baskı ve resmî dosya (UBL).
-//! - `jobs`: arka plan işi (yarım kalan gönderimler, pul).
+//! - `incoming`: gelen faturalar ve programa kaydı.
+//! - `jobs`: arka plan işi (yarım kalan gönderimler, pul, gelen faturalar).
 
 /// Zaman damgasını firmanın saat diliminde `15.12.2026 14:05` yazar (SQL parçası).
 macro_rules! local_time {
@@ -22,6 +23,7 @@ macro_rules! local_time {
 pub mod account;
 pub mod client;
 pub mod document;
+pub mod incoming;
 pub mod issue;
 pub mod jobs;
 pub mod pdf;
@@ -55,6 +57,7 @@ impl EInvoice {
 
 pub fn protected_routes() -> Router<AppState> {
     account::routes()
+        .merge(incoming::routes())
         .merge(issue::routes())
         .merge(pdf::routes())
 }

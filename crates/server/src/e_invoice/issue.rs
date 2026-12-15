@@ -911,8 +911,15 @@ async fn alerts(State(state): State<AppState>) -> Result<Json<EInvoiceAlerts>, A
             }
         })
         .collect();
-    let stamp = account::load(&mut *state.db.acquire().await?, EInvoiceEnvironment::Production)
-        .await?
+    let account = account::load(
+        &mut *state.db.acquire().await?,
+        EInvoiceEnvironment::Production,
+    )
+    .await?;
+    let incoming = account
+        .as_ref()
+        .is_some_and(|account| account.vkn.is_some());
+    let stamp = account
         .filter(|account| account.enabled)
         .and_then(|account| account.stamp())
         .and_then(|stamp| stamp.invoices_left())
@@ -926,7 +933,15 @@ async fn alerts(State(state): State<AppState>) -> Result<Json<EInvoiceAlerts>, A
                 )
             }
         });
-    Ok(Json(EInvoiceAlerts { invoices, stamp }))
+    let (incoming_waiting, incoming_cancelled) =
+        super::incoming::alerts(&mut *state.db.acquire().await?).await?;
+    Ok(Json(EInvoiceAlerts {
+        invoices,
+        stamp,
+        incoming,
+        incoming_waiting,
+        incoming_cancelled,
+    }))
 }
 
 // ---------------------------------------------------------------------------

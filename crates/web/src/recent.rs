@@ -31,6 +31,7 @@ const KINDS: &[(&str, &str)] = &[
     ("satis", "Satış faturası"),
     ("teklifler", "Teklif"),
     ("alis", "Alış faturası"),
+    ("gelen-faturalar", "Gelen e-Fatura"),
     ("ithalat", "İthalat dosyası"),
     ("tahsilat", "Tahsilat"),
     ("odemeler", "Ödeme"),

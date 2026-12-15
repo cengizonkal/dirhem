@@ -1,6 +1,6 @@
 # KKTC e-Fatura planı
 
-**Durum (15.12.2026): Aşama 1–4'ün kodu yazıldı.** Yalnız sahte Maliye ile denendi; gerçek test ortamı hesap bekliyor (bölüm 3). "e-Fatura kesmeyi aç" düğmesine basılana kadar fatura kesme sayfası değişmez.
+**Durum (15.12.2026): Beş aşamanın kodu yazıldı.** Maliye'nin test ortamında denendi: kesme, cevabı kaybolan gönderim, iptal, baskı ve gelen fatura çalıştı (bölüm 10). Gerçek ortam denenmedi; işletmenin başvurusu gerekir (bölüm 3). "e-Fatura kesmeyi aç" düğmesine basılana kadar fatura kesme sayfası değişmez.
 
 Amaç: Kullanıcı bir satış faturasını isterse matbu forma, isterse e-Fatura olarak keser. Program e-Fatura'yı Maliye'nin sistemine kendisi gönderir.
 
@@ -46,7 +46,7 @@ Site bir WebAssembly uygulamasıdır. Şema dosyası: `/api/public/openapi-mukel
 - **Tarih:** En çok 14 gün geriye gider. İleri tarih kabul edilmez.
 - **Satıcı bilgisi:** Unvan, belge no ve belge tipi Daire'deki kayıtla harfi harfine aynı olur.
 - **Tutarlar:** Sistem toplamları kendisi de hesaplar ve karşılaştırır. Yuvarlama kuralı `domain::invoice` ile aynıdır: satır satır, 2 basamak, yarım yukarı.
-- **Fiyat:** Sıfır fiyatlı satır reddedilir. Bedelsiz mal %100 iskontolu satırla yazılabilir (test ortamında denenecek).
+- **Fiyat:** Sıfır fiyatlı satır reddedilir. Bedelsiz mal %100 iskontolu satırla yazılabilir (test ortamında denendi, kabul edildi).
 - **Pul:** Her fatura için ücret alınır. Bakiye yetmezse fatura reddedilir.
 
 ## 3. Başvuru (işletme yapar)
@@ -141,7 +141,7 @@ Kod bu iki yerdedir: `crates/server/src/e_invoice/` ve `crates/domain/src/e_invo
 - [x] Ayarlar → "e-Fatura" sayfası: hesap, "Bağlantıyı dene", satıcı bilgisinin Daire'den alınması, şube seçimi ya da açılması, pul bakiyesi.
 - [x] "Deneme faturası gönder".
 - [x] Kod listeleri "Bağlantıyı dene" ile okunur: vergi (KDV kodu), birim (`C62` adet), para birimi. Program en uygun kodu önerir, kullanıcı değiştirebilir.
-- [ ] Gerçek test ortamında deneme: TL, EUR, iskontolu, %0 KDV'li ve bedelsiz satırlı fatura. Hesap gerekir.
+- [x] Maliye'nin test ortamında deneme: TL, EUR, USD, iskontolu, %0 KDV'li ve bedelsiz satırlı fatura. Hepsi kabul edildi (15.12.2026).
 
 ### Aşama 2: Baskı
 
@@ -161,21 +161,22 @@ Kod bu iki yerdedir: `crates/server/src/e_invoice/` ve `crates/domain/src/e_invo
 
 - [x] Maliye'de iptal, son iptal gününün gösterilmesi, "düzelterek yeniden kes" (14 günden eski tarihte bugünün tarihi önerilir).
 
-### Aşama 5: Gelen faturalar (isteğe bağlı)
+### Aşama 5: Gelen faturalar
 
-Ayrıca onaylanır; e-Fatura kesmek için gerekmez. Yalnız Aşama 1'e dayanır.
+e-Fatura kesmek için gerekmez; yalnız Aşama 1'e dayanır. Maliye hesabı yazılıp denenince çalışır, "e-Fatura kesmeyi aç" gerekmez.
 
-**Akış:** Program gelen faturaları indirir ve "Gelen e-Faturalar" sayfasında listeler. Kullanıcı her fatura için bir yol seçer: alış, masraf ya da "kaydetme" (nedeniyle). Program hiçbir faturayı kendiliğinden kesinleştirmez.
+**Akış:** Program gelen faturaları indirir ve "Gelen e-Faturalar" sayfasında listeler (`/gelen-faturalar`; bağlantısı alış listesinde ve ana sayfa uyarısındadır). Kullanıcı her fatura için bir yol seçer: alış, masraf ya da "Kaydetme" (nedeniyle). Program hiçbir faturayı kendiliğinden kaydetmez.
 
-- [ ] **İndirme:** Saatlik iş ve "Şimdi denetle" düğmesi. `gelen-faturalar` listesi `sort=olusturmaTarihi&direction=Descending` ile okunur; geriye tarihli fatura böyle kaçmaz. Ayrıntı ve UBL, doğrulama koduyla açık servisten alınır.
-- [ ] **Saklama:** `incoming_e_invoices` (doğrulama kodu tekil, fatura no, tedarikçi VKN'si, tutarlar, ayrıntı, durum, bağlı alış ya da masraf). UBL dosyası eklerde durur (m.17 adımıza kesilen faturayı da kapsar).
-- [ ] **Tedarikçi eşleme:** VKN ile. Bulunmazsa kullanıcı var olan tedarikçiyi seçer ya da faturadaki bilgiyle yenisini açar; VKN karta yazılır.
-- [ ] **Ürün eşleme:** `supplier_products` (tedarikçi, tedarikçinin ürün kodu ya da satır adı, ürün, bir birimdeki adet). İlk faturada kullanıcı seçer, sonraki faturada program kendisi eşler.
-- [ ] **Alış taslağı:** Tedarikçi, fatura no, tarih, para birimi ve kalemler dolu gelir. SKT ve lot API'de yok; kullanıcı yazar.
-- [ ] **Tutarlar faturadan alınır, yeniden hesaplanmaz.** Alış kaleminde bugün iskonto alanı yok ve miktar tam sayıdır. İskonto ya da kutu-adet çevirisi birim fiyatı yuvarlar; toplam kuruş farkı verebilir. Taslağın toplamı e-Fatura'nın toplamına eşit değilse kesinleşmez.
-- [ ] **Masraf:** Kategori seçilir. Masraf fişinde tek KDV oranı var; faturada birden çok oran varsa her orana bir fiş açılır.
-- [ ] **Çift kayıt:** Aynı tedarikçi ve numara zaten iki kez kaydedilemiyor. Elle girilmiş alışta numara farklı yazılmış olabilir; tedarikçi, tarih ve toplam aynıysa program "Bu alış zaten kayıtlı olabilir" der ve bağlamayı önerir.
-- [ ] **Tedarikçinin iptali:** Program faturayı izleyen ayın 20'sine kadar yeniden sorgular. Kaydedilmiş fatura Maliye'de iptal edilirse ana sayfada uyarı çıkar; alışı kullanıcı iptal eder.
+- [x] **İndirme:** Saatlik iş ve "Şimdi denetle" düğmesi. `gelen-faturalar` listesi `sort=olusturmaTarihi&direction=Descending` ile okunur; geriye tarihli fatura böyle kaçmaz. Her denetim son 55 güne bakar. Ayrıntı ve UBL, doğrulama koduyla açık servisten alınır.
+- [x] **Saklama:** `incoming_e_invoices` (doğrulama kodu tekil, fatura no, tedarikçi VKN'si, tutarlar, ayrıntı, UBL, bağlı alış). Bağlı masraf fişleri `incoming_e_invoice_expenses` tablosundadır. UBL ek dosyada değil bu tablodadır (m.17 adımıza kesilen faturayı da kapsar).
+- [x] **Tedarikçi eşleme:** VKN ile. Bulunmazsa kullanıcı var olan tedarikçiyi seçer ya da faturadaki bilgiyle kart açar. Kartın vergi no'su boşsa VKN yazılır; başka bir no varsa kayıt reddedilir.
+- [x] **Satır eşleme:** `supplier_items` (tedarikçi, tedarikçinin ürün kodu ya da satır adı; ürün ve bir birimdeki adet ya da gider kategorisi). İlk faturada kullanıcı seçer, sonraki faturada program doldurur.
+- [x] **Alış:** Taslak yok; form faturanın kendisidir ve "Alışı kaydet" tek işlemde kesinleştirir. SKT ve lot API'de yok; kullanıcı yazar. Bir satır birden çok SKT'ye bölünebilir.
+- [x] **Karışık fatura:** Mal ile nakliye aynı faturadaysa mal alışa, hizmet satırı masraf fişine yazılır.
+- [x] **Tutarlar faturadan alınır, yeniden hesaplanmaz.** Adet çevirisi ve iskonto yalnız birim maliyeti değiştirir. Kayıtların toplamı e-Fatura'nın toplamıdır; bölünen satırın kuruşu son parçaya değil, en büyük kalana göre dağılır.
+- [x] **Masraf:** Kategori seçilir. Masraf fişinde tek KDV oranı var; her kategori ve oran için bir fiş kesilir. Veresiye ya da peşin olabilir.
+- [x] **Çift kayıt:** Aynı numara ya da aynı tarih ve toplam varsa program "Bu fatura zaten kayıtlı olabilir" der. Kullanıcı o kayda bağlar ya da ayrı fatura olduğunu işaretler.
+- [x] **Tedarikçinin iptali:** Kaydedilmiş fatura Maliye'de iptal edilirse ana sayfada uyarı çıkar; alışı ya da masrafı kullanıcı iptal eder. 55 günlük pencere, iptalin son gününü (izleyen ayın 20'si) kapsar.
 
 Sınırlar: Tedarikçi işletmenin VKN'sini yazmadıysa fatura listede görünmez. Yurt dışı alışları ve kâğıt faturalar elle girilir. Sistemde kabul ya da ret işlemi yoktur.
 
@@ -221,3 +222,18 @@ Hiçbiri Aşama 1'i bekletmez.
 - Elektronik borç ve alacak fişi: API'de yok.
 - Pul satın alma: portaldan yapılır; program bağlantıyı gösterir.
 - Geçmiş faturaların e-Fatura'ya çevrilmesi: 14 günden eski tarih kabul edilmiyor.
+
+## 10. Test ortamında öğrenilenler (15.12.2026)
+
+- **Kodlar doğru:** KDV `0002`, adet `C62`. Para birimleri: TRY, EUR, USD, GBP.
+- **Belge no şarttır.** Maliye'deki mükellef kaydında belge no ya da belge tipi boşsa API fatura kabul etmez. Alan boş bırakılınca da, faturaya elle bir numara yazılınca da ret gelir. Ayar sayfası eksik olanı söyler; işletme eksiği Vergi Dairesi'ne yazdırır. **Başvuruda bu kaydı da denetletin.**
+- **Doğrulama kodu UUIDv7 olmalıdır.** Program bunu üretiyor.
+- **Tutarlar:** Maliye'nin sakladığı toplamlar programınkiyle aynıdır (iskontolu ve üç ondalıklı fiyatlarda da). `malHizmetTutari` iskontodan önceki tutardır.
+- **Çakışan numara:** Maliye ret döndürür. Program sırayı düzeltir ve kullanıcıdan yeniden kesmesini ister.
+- **Kaybolan cevap:** Program faturayı doğrulama koduyla bulur ve kesilmiş sayar.
+- **İptal:** İkinci iptal `FATURA_ZATEN_IPTAL` döndürür; program bunu başarı sayar. İptal pulu geri vermez.
+- **Gelen fatura:** Yeni fatura hemen listeye düşer. Tedarikçinin iptali bir sonraki denetimde görülür.
+- **Hesapta birden çok mükellef olabilir.** Program seçtirir, kendisi seçmez.
+- **Ücret:** Test ortamında fatura başına 5 TL. Gerçek ortamın ücreti ayar sayfasında görünür.
+
+Denenmedi: 14 günden eski tarih, biten pul, süresi geçen iptal. Bunlar sahte Maliye'yle sınanıyor.

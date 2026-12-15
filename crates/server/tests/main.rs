@@ -23,6 +23,7 @@ mod expenses;
 mod failures;
 mod fixed_assets;
 mod imports;
+mod incoming;
 mod legacy;
 mod loans;
 mod money_accounts;

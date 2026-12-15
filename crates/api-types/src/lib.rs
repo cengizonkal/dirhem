@@ -18,6 +18,8 @@ mod cash;
 pub use cash::*;
 mod e_invoice;
 pub use e_invoice::*;
+mod incoming;
+pub use incoming::*;
 mod expenses;
 pub use expenses::*;
 mod stock_ops;
@@ -1206,6 +1208,9 @@ pub struct PurchaseInvoice {
     pub gross_eur: Option<Decimal>,
     pub notes: Option<String>,
     pub cancel_reason: Option<String>,
+    /// Gelen e-Fatura'dan kaydedildiyse o faturanın doğrulama kodu.
+    #[serde(default)]
+    pub incoming_code: Option<Uuid>,
     /// Kesinleşmiş alışın ödenmemiş kısmı, fatura para biriminde: tutardan, kesinleşmiş
     /// ödemelerin (ithalat dosyasının ön ödemeleri dahil) bu faturaya eşlenen, geri alınmamış
     /// kısımları düşülür. Taslakta ve iptalde yok.

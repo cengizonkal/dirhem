@@ -3,8 +3,8 @@
 
 use dirhem_api_types::{
     AuditPage, Branding, CancelSalesInvoice, CompanySettings, CurrentUser, CustomerPrice,
-    CustomerPriceInput, DateCheck, ExchangeRateRow, FieldError, FirstAdminInput, Health,
-    LoginRequest, Lookups, LotStock, ManualRate, MoneyAccount, MoneyAccountInput, Party,
+    CustomerPriceInput, DateCheck, EInvoiceAlerts, ExchangeRateRow, FieldError, FirstAdminInput,
+    Health, LoginRequest, Lookups, LotStock, ManualRate, MoneyAccount, MoneyAccountInput, Party,
     PartyInput, PostPreview, PostSalesInvoice, PriceHistoryRow, PriceSuggestion, PrintSample,
     Problem, ProblemCode, Product, ProductInput, RateForDate, RateKind, RatesStatus, Role,
     RoleInput, SalesInvoice, SalesInvoiceInput, SalesInvoiceSummary, SearchResults, Settings,
@@ -466,6 +466,11 @@ pub async fn sales_invoices(
             .await?,
     )
     .await
+}
+
+/// e-Fatura uyarıları: ana sayfa ve alış listesi.
+pub async fn e_invoice_alerts() -> Result<EInvoiceAlerts, ApiError> {
+    get("/api/v1/e-invoice/alerts").await
 }
 
 pub async fn sales_invoice(id: Uuid) -> Result<SalesInvoice, ApiError> {

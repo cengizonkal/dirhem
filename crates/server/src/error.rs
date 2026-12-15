@@ -82,6 +82,12 @@ pub mod missing {
     pub fn cheque() -> ApiError {
         of("Çek", &[("Çekleri aç", "/cekler")])
     }
+    pub fn incoming_e_invoice() -> ApiError {
+        of(
+            "Gelen e-Fatura",
+            &[("Gelen e-Faturaları aç", "/gelen-faturalar")],
+        )
+    }
     pub fn party() -> ApiError {
         of("Cari", &[("Carileri aç", "/cariler")])
     }

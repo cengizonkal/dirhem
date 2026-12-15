@@ -670,18 +670,21 @@ fn TrialRow(trial: EInvoiceTrial) -> impl IntoView {
     }
 }
 
-/// Ana sayfadaki e-Fatura uyarıları: ilgi isteyen faturalar ve azalan pul.
+/// Ana sayfadaki e-Fatura uyarıları: ilgi isteyen ve gelen faturalar, azalan pul.
 #[component]
 pub fn EInvoiceAlertBox() -> impl IntoView {
-    let alerts = LocalResource::new(|| {
-        api::get::<dirhem_api_types::EInvoiceAlerts>("/api/v1/e-invoice/alerts")
-    });
+    let alerts = LocalResource::new(api::e_invoice_alerts);
     move || {
         let found = alerts.get().and_then(Result::ok)?;
-        if found.invoices.is_empty() && found.stamp.is_none() {
+        if found.invoices.is_empty()
+            && found.stamp.is_none()
+            && found.incoming_waiting == 0
+            && found.incoming_cancelled.is_empty()
+        {
             return None;
         }
-        let urgent = found.invoices.iter().any(|alert| alert.needs_action);
+        let urgent = !found.incoming_cancelled.is_empty()
+            || found.invoices.iter().any(|alert| alert.needs_action);
         Some(view! {
             <section
                 aria-label="e-Fatura uyarıları"
@@ -691,6 +694,26 @@ pub fn EInvoiceAlertBox() -> impl IntoView {
                 )
             >
                 {found.stamp.map(|text| view! { <p>{text}</p> })}
+                {(found.incoming_waiting > 0).then(|| view! {
+                    <p>
+                        <a href="/gelen-faturalar" class="font-medium underline">
+                            {format!("{} gelen e-Fatura", found.incoming_waiting)}
+                        </a>
+                        " kayıt bekliyor."
+                    </p>
+                })}
+                {found
+                    .incoming_cancelled
+                    .into_iter()
+                    .map(|alert| view! {
+                        <p>
+                            <a href=format!("/gelen-faturalar/{}", alert.code) class="font-medium underline">
+                                {format!("{} · {}", alert.number, alert.seller_title)}
+                            </a>
+                            ": tedarikçi bu faturayı Maliye'de iptal etti. Dirhem'deki kaydı da iptal edin."
+                        </p>
+                    })
+                    .collect_view()}
                 {found
                     .invoices
                     .into_iter()

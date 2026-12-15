@@ -626,7 +626,7 @@ pub async fn create(
 
 /// Kesinleşmiş fişin düzeltilmesi: eski fiş iptal edilir (ters kayıt), yerine `id` ile yenisi
 /// kesilir. Çağıranın işlemi içindedir: yeni fiş kesilemezse eski fiş de iptal olmaz. Belge
-/// ekleri, demirbaş kartının bağı ve tekrarlayan giderin dönemi yeni fişe geçer. İptal izni ister.
+/// ekleri, demirbaş kartının ve gelen e-Fatura'nın bağı, tekrarlayan giderin dönemi yeni fişe geçer. İptal izni ister.
 /// Aynı istek tekrar gelirse yeni fiş döner; eski fişe yeniden dokunulmaz.
 async fn correct(
     db: &sqlx::PgPool,
@@ -680,6 +680,11 @@ async fn correct(
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("UPDATE incoming_e_invoice_expenses SET expense_id = $2 WHERE expense_id = $1")
+        .bind(old_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE fixed_assets SET expense_id = $2 WHERE expense_id = $1")
         .bind(old_id)
         .bind(id)

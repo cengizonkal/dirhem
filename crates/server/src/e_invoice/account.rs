@@ -129,11 +129,21 @@ impl Account {
             list.push("Fatura kesilecek mükellefi seçin.".to_owned());
             return list;
         }
-        if self.title.is_none() || self.document_no.is_none() || self.document_type.is_none() {
-            list.push(
-                "Maliye'deki mükellef kaydında unvan, belge numarası ya da belge tipi eksik. Vergi Dairesi'ne bildirin."
-                    .to_owned(),
-            );
+        // Maliye bu alanlar boşken de kayıttakinden farklıyken de faturayı reddeder (test
+        // ortamında denendi, 15.12.2026): kullanıcının elle yazması işe yaramaz.
+        let absent: Vec<&str> = [
+            (self.title.is_none(), "unvan"),
+            (self.document_no.is_none(), "belge no"),
+            (self.document_type.is_none(), "belge tipi"),
+        ]
+        .into_iter()
+        .filter_map(|(absent, name)| absent.then_some(name))
+        .collect();
+        if !absent.is_empty() {
+            list.push(format!(
+                "Maliye'deki mükellef kaydında eksik var: {}. Maliye bu kayıtla fatura kabul etmez. Eksiği Vergi Dairesi'ne yazdırın, sonra \"Bağlantıyı dene\" düğmesine basın.",
+                absent.join(", ")
+            ));
         }
         if self.branch_info.is_none() {
             list.push("Bir şube seçin ya da yeni şube açın.".to_owned());

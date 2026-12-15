@@ -1,6 +1,6 @@
 // e-Fatura: ayar sayfası, deneme faturası, e-Fatura kesme, kaybolan cevap, Maliye'de iptal.
 // Maliye taklittir (e2e/maliye.cjs). Veri: e2e/seed.sql.
-const { chromium, exe, BASE, out, action, hasAction, overflow } = require('./lib.cjs');
+const { chromium, exe, BASE, out, action, closeActions, hasAction, overflow } = require('./lib.cjs');
 const maliye = require('./maliye.cjs');
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -168,7 +168,8 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
       return invoice.e_invoice.has_ubl;
     }, first, { timeout: 90000, polling: 2000 });
     await page.goto(`${BASE}/satis/${first}`);
-    if (!(await hasAction(page, 'Resmî dosya (XML)'))) throw new Error('UBL yok');
+    await action(page, 'Resmî dosya (XML)');
+    await closeActions(page);
   });
   await step('refused-stays-draft', async () => {
     const id = await draft(1);
@@ -191,6 +192,115 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     await page.getByRole('button', { name: /^Faturayı iptal et$|^İptal et$/ }).last().click();
     await page.getByText('iptal', { exact: true }).first().waitFor();
     if (ministry.worlds.production.cancelled.size !== 1) throw new Error('Maliye\'de iptal edilmedi');
+  });
+
+  // Gelen faturalar (Aşama 5).
+  const arrive = (number, items, kdv, gross) => {
+    const code = crypto.randomUUID();
+    const now = new Date().toISOString();
+    ministry.incoming.push({
+      faturaNo: number, dogrulamaKodu: code, paraBirimi: 'TRY', kur: null, faturaTarihi: now, olusturmaTarihi: now,
+      tedarikciUnvan: 'DENİZ TEDARİK LTD.', iptalEdildigiTarih: null, aciklama: null,
+      tedarikci: { unvan: 'DENİZ TEDARİK LTD.', vkn: '555666777', sehir: 'Gazimağusa', adresSatir1: 'Liman Yolu 3', telefon: '0392 111 11 11' },
+      malHizmetler: items.map(([adi, kod, miktar, fiyat, oran, vergi]) => ({
+        adi, saticiUrunKodu: kod, birimMiktari: miktar, birimTur: 'Kutu', birimTurKod: 'BX', birimFiyat: fiyat,
+        iskontoVeEkUcretler: [], vergiler: [{ vergiKodu: '0002', vergiOrani: oran, vergiTutari: vergi }],
+      })),
+      faturaToplami: gross, iskontoToplami: '0', kdvToplami: kdv, vergiDahilToplam: gross,
+    });
+    return code;
+  };
+  const denetle = async () => {
+    await page.goto(BASE + '/gelen-faturalar');
+    await page.getByRole('button', { name: 'Şimdi denetle' }).click();
+    await page.getByText('Gelen faturalar denetlendi.').waitFor();
+  };
+  let purchase;
+  await step('incoming-goods-and-freight', async () => {
+    await page.goto(BASE + '/alis');
+    await page.getByRole('link', { name: 'Gelen e-Faturalar' }).click();
+    arrive('DT-2026-1', [['Besiyeri 100 ml', 'B-7', '3', '33.335', '16', '16'], ['Nakliye', null, '1', '20', '5', '1']], '17', '137.01');
+    await page.getByRole('button', { name: 'Şimdi denetle' }).click();
+    await page.getByRole('link', { name: 'DENİZ TEDARİK LTD.' }).click();
+    await page.getByText('137,01 TRY').waitFor();
+    // Boş form neyin eksik olduğunu söyler.
+    await page.getByRole('button', { name: 'Alışı kaydet' }).click();
+    await page.getByText('3 yerde düzeltme gerekiyor.').waitFor();
+    await page.getByText('Tedarikçiyi seçin ya da satıcıya kart açın.').waitFor();
+    await shot('10-gelen-eksik');
+    await page.getByRole('button', { name: 'Bu satıcıya tedarikçi kartı aç' }).click();
+    await page.getByText('Tedarikçi açıldı.').waitFor();
+    const lines = page.getByRole('listitem').filter({ hasText: 'Mal değil, masraf' });
+    const goods = lines.filter({ hasText: 'Besiyeri' });
+    await goods.getByRole('searchbox').fill('MED');
+    await page.getByRole('option', { name: /KÜLTÜR BESİYERİ/ }).click();
+    await goods.getByText('KÜLTÜR BESİYERİ · MED-1').waitFor();
+    const next = iso(new Date(Date.now() + 300 * 86400000));
+    await goods.getByLabel('Stoğa girecek adet').fill('100');
+    await goods.getByLabel('SKT', { exact: true }).fill(next);
+    await goods.getByRole('button', { name: 'Başka SKT ekle' }).click();
+    await goods.getByLabel('Stoğa girecek adet').nth(1).fill('200');
+    await goods.getByLabel('SKT', { exact: true }).nth(1).fill(iso(new Date(Date.now() + 400 * 86400000)));
+    const freight = lines.filter({ hasText: 'Nakliye' });
+    await freight.getByLabel('Mal değil, masraf').check();
+    await freight.locator('select').selectOption({ index: 1 });
+    if (await page.getByText('Ürünü seçin.').count()) throw new Error('düzeltilen satırın hatası kaldı');
+    await shot('11-gelen-dolu');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await fits();
+    await shot('11-gelen-dolu-telefon');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: 'Alışı kaydet' }).click();
+    await page.getByText('Bu fatura Dirhem\'de kayıtlı.').waitFor();
+    await page.getByRole('link', { name: 'Masraf: Nakliye' }).waitFor();
+    await shot('12-gelen-kayitli');
+    await page.getByRole('link', { name: 'Alış DT-2026-1' }).click();
+    await page.getByRole('link', { name: 'Gelen e-Fatura' }).waitFor();
+    await page.getByText('116,01 TRY').first().waitFor();
+    purchase = page.url();
+  });
+  await step('incoming-remembers', async () => {
+    const code = arrive('DT-2026-2', [['Besiyeri 100 ml', 'B-7', '2', '30', '16', '9.6'], ['Nakliye', null, '1', '20', '5', '1']], '10.6', '90.6');
+    await denetle();
+    await page.goto(`${BASE}/gelen-faturalar/${code}`);
+    await page.getByText('KÜLTÜR BESİYERİ · MED-1').waitFor();
+    if (await page.getByLabel('Stoğa girecek adet').inputValue() !== '200') throw new Error('adet hatırlanmadı');
+    if (!(await page.getByLabel('Mal değil, masraf').nth(1).isChecked())) throw new Error('masraf hatırlanmadı');
+  });
+  await step('incoming-dismiss-and-restore', async () => {
+    await (await action(page, 'Kaydetme')).click();
+    await page.getByRole('region', { name: 'Fatura kaydedilmesin mi?' }).getByRole('textbox').fill('Kişisel alışveriş');
+    await page.getByRole('region', { name: 'Fatura kaydedilmesin mi?' }).getByRole('button', { name: 'Kaydetme' }).click();
+    await page.getByText('Kaydedilmeme nedeni: Kişisel alışveriş').waitFor();
+    await (await action(page, 'Yeniden kayda al')).click();
+    await page.getByRole('button', { name: 'Alışı kaydet' }).waitFor();
+  });
+  await step('incoming-expense', async () => {
+    const code = arrive('DT-2026-3', [['Akaryakıt', null, '10', '30', '16', '48']], '48', '348');
+    await denetle();
+    await page.goto(`${BASE}/gelen-faturalar/${code}`);
+    await page.getByRole('radio', { name: 'Masraf' }).check();
+    await page.getByRole('button', { name: 'Masrafı kaydet' }).click();
+    await page.getByText('Gider kategorisini seçin.').waitFor();
+    await page.locator('form').getByRole('combobox', { name: /Gider kategorisi/ }).selectOption({ index: 1 });
+    await shot('13-gelen-masraf');
+    await page.getByRole('button', { name: 'Masrafı kaydet' }).click();
+    await page.getByRole('link', { name: 'Masraf: Akaryakıt' }).waitFor();
+  });
+  await step('incoming-cancelled-by-the-seller', async () => {
+    ministry.incoming[0].iptalEdildigiTarih = new Date().toISOString();
+    await denetle();
+    await shot('14-gelen-liste');
+    await page.goto(BASE + '/');
+    const box = page.getByRole('region', { name: 'e-Fatura uyarıları' });
+    await box.getByText(/tedarikçi bu faturayı Maliye'de iptal etti/).waitFor();
+    await box.getByRole('link', { name: '1 gelen e-Fatura' }).waitFor();
+    await shot('15-ana-sayfa');
+    await page.goto(purchase);
+    await (await action(page, 'İptal et')).click();
+    await page.getByLabel(/neden/i).first().fill('Tedarikçi iptal etti');
+    await page.getByRole('button', { name: 'Alışı iptal et' }).click();
+    await page.getByText('Alış iptal edildi; partiler stoktan çıktı.').waitFor();
   });
 
   console.log('console problems:', problems.length ? problems : 'none');

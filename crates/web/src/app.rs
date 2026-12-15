@@ -19,6 +19,7 @@ use crate::fixed_assets_page::{FixedAssetPage, FixedAssetsPage};
 use crate::history::AuditFeed;
 use crate::home::{Home, NotFound};
 use crate::imports_page::{ImportFilePage, ImportList};
+use crate::incoming_page::{IncomingInvoicePage, IncomingPage};
 use crate::legacy_invoices::{LegacyInvoiceList, LegacyInvoicePage};
 use crate::loans_page::{LoanPage, LoansPage};
 use crate::login::{FirstAdmin, Login};
@@ -222,6 +223,8 @@ pub fn App() -> impl IntoView {
                                     <Route path=path!("bekleyen") view=PendingSales />
                                     <Route path=path!("kurlar") view=RatesPage />
                                     <Route path=path!("ayarlar") view=SettingsPage />
+                                    <Route path=path!("gelen-faturalar") view=IncomingPage />
+                                    <Route path=path!("gelen-faturalar/:code") view=IncomingInvoicePage />
                                     <Route path=path!("e-fatura") view=|| view! { <Guard permission=Permission::SettingsEdit><EInvoicePage /></Guard> } />
                                     <Route path=path!("kurulum") view=|| view! { <Guard permission=Permission::SettingsEdit><SetupPage /></Guard> } />
                                     <Route path=path!("gecmis") view=|| view! { <Guard permission=Permission::AuditView><AuditFeed /></Guard> } />

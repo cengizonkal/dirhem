@@ -83,6 +83,7 @@ pub fn PurchaseList() -> impl IntoView {
             show_action=true
             on_action=open_new
         />
+        <IncomingLink />
         <div class="mt-4 flex flex-wrap items-end gap-x-4 gap-y-2">
             <input
                 type="search"
@@ -165,6 +166,29 @@ pub fn PurchaseList() -> impl IntoView {
 }
 
 /// Listedeki alış: solda tedarikçi, durum, fatura no ve tarihler; sağda tutar.
+/// Gelen e-Faturalar sayfasının bağlantısı; Maliye hesabı yoksa çıkmaz.
+#[component]
+fn IncomingLink() -> impl IntoView {
+    let alerts = LocalResource::new(api::e_invoice_alerts);
+    move || {
+        let found = alerts
+            .get()
+            .and_then(Result::ok)
+            .filter(|found| found.incoming)?;
+        let text = match found.incoming_waiting {
+            0 => "Gelen e-Faturalar".to_owned(),
+            count => format!("Gelen e-Faturalar ({count} kayıt bekliyor)"),
+        };
+        Some(view! {
+            <p class="mt-3 text-sm">
+                <A href="/gelen-faturalar" attr:class="font-medium text-sky-800 hover:underline">
+                    {text}
+                </A>
+            </p>
+        })
+    }
+}
+
 #[component]
 fn InvoiceCard(invoice: PurchaseInvoiceSummary) -> impl IntoView {
     let href = format!("/alis/{}", invoice.id);
@@ -1733,6 +1757,14 @@ fn InvoiceView(invoice: PurchaseInvoice, on_changed: Callback<PurchaseInvoice>) 
                 }
             })}
             <div class="sm:col-span-2 text-xs text-slate-500">{rates}</div>
+            {invoice.incoming_code.map(|code| view! {
+                <div class="sm:col-span-2">
+                    <span class="block text-xs text-slate-500">"Kaynak"</span>
+                    <A href=format!("/gelen-faturalar/{code}") attr:class="text-sky-800 hover:underline">
+                        "Gelen e-Fatura"
+                    </A>
+                </div>
+            })}
             {invoice.cancel_reason.clone().map(|text| view! {
                 <div class="sm:col-span-4 rounded bg-slate-100 px-2 py-1">{format!("İptal nedeni: {text}")}</div>
             })}

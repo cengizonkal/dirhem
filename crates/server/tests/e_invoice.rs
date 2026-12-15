@@ -438,7 +438,12 @@ async fn an_e_invoice_is_issued_and_printed(db: PgPool) {
         .json();
     assert_eq!(deliveries[0].e_invoice_no, Some(number(&world, 1)));
     let alerts: EInvoiceAlerts = world.admin.get("/api/v1/e-invoice/alerts").await.json();
-    assert_eq!(alerts, EInvoiceAlerts::default());
+    // Uyarı yok; hesap bağlı olduğu için gelen faturalar okunur.
+    let quiet = EInvoiceAlerts {
+        incoming: true,
+        ..EInvoiceAlerts::default()
+    };
+    assert_eq!(alerts, quiet);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

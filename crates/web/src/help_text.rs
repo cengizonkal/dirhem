@@ -83,6 +83,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         // Alış
         ["alis"] => &PURCHASES,
         ["alis", _] => &PURCHASE_INVOICE,
+        ["gelen-faturalar"] | ["gelen-faturalar", _] => &INCOMING,
         ["ithalat"] => &IMPORTS,
         ["ithalat", _] => &IMPORT_FILE,
         // Stok
@@ -1134,6 +1135,12 @@ static HOME: Topic = Topic {
             "Son kullanma tarihi yaklaşan ya da geçen partilerdir.",
         ),
         (
+            "e-Fatura uyarıları",
+            "Maliye'ye ulaşmayan e-Fatura'yı, azalan pulu ve kayıt bekleyen gelen e-Fatura'yı \
+             gösterir. Faturayı açmak için kutudaki bağlantıya basın. e-Fatura kullanmıyorsanız \
+             bu kutu çıkmaz.",
+        ),
+        (
             "Kritik stok",
             "Eldeki miktarı, ürün kartındaki kritik stok seviyesinin altına inen ürünlerdir.",
         ),
@@ -1989,6 +1996,67 @@ static LEGACY_INVOICES: Topic = Topic {
 // Alış
 // ---------------------------------------------------------------------------------------------
 
+static INCOMING: Topic = Topic {
+    title: "Gelen e-Faturalar",
+    about: "Tedarikçilerin size kestiği e-Faturalar. Dirhem faturaları saatte bir Maliye'den \
+            alır. Dirhem hiçbir faturayı kendisi kaydetmez: alış ya da masraf olarak siz \
+            kaydedersiniz.",
+    steps: &[
+        "Yeni faturayı beklemeden almak için \"Şimdi denetle\"ye basın.",
+        "Faturayı açmak için kartına basın.",
+        "Tedarikçiyi kontrol edin. Tedarikçi boşsa, kutudan seçin ya da \"Bu satıcıya tedarikçi kartı aç\"a basın.",
+        "\"Fatura nereye yazılacak?\" bölümünde \"Alış\" ya da \"Masraf\" seçin.",
+        "Alışta her satırın ürününü seçin ve stoğa girecek adedi yazın.",
+        "Üründe SKT takip ediliyorsa, SKT'yi yazın. Aynı satırda iki SKT varsa, \"Başka SKT ekle\"ye basın.",
+        "Satır nakliye gibi bir hizmetse, \"Mal değil, masraf\" kutusunu işaretleyin. Sonra kategoriyi seçin.",
+        "Masrafta kategoriyi seçin. Peşin ödediyseniz, kasa ya da banka hesabını da seçin.",
+        "\"Alışı kaydet\" ya da \"Masrafı kaydet\" düğmesine basın.",
+    ],
+    terms: &[
+        (
+            "kayıt bekliyor",
+            "Henüz Dirhem'e yazılmamış fatura. Stok ve tedarikçi borcu değişmedi.",
+        ),
+        (
+            "kaydedildi",
+            "Alışı ya da masraf fişi olan fatura. Kaydın bağlantısı faturanın sayfasındadır.",
+        ),
+        (
+            "kaydedilmedi",
+            "\"Kaydetme\" ile kapatılan fatura. \"Yeniden kayda al\" kararı geri alır.",
+        ),
+        (
+            "tedarikçi iptal etti",
+            "Tedarikçi faturayı Maliye'de iptal etti. Fatura Dirhem'de kayıtlıysa, o kaydı siz \
+             iptal edersiniz.",
+        ),
+        (
+            "Bu fatura zaten kayıtlı olabilir",
+            "Aynı numaralı ya da aynı gün ve aynı tutarlı bir kayıt var. Aynı faturaysa, \"Bu \
+             kayda bağla\"ya basın. Değilse, \"Hayır, bu ayrı bir fatura\" kutusunu işaretleyin.",
+        ),
+        (
+            "Stoğa girecek adet",
+            "Faturadaki 5 kutu stokta 500 adetse, 500 yazın. Dirhem bunu sonraki fatura için \
+             hatırlar.",
+        ),
+    ],
+    notes: &[
+        "Tutarlar faturadan gelir ve değişmez. Adedi değiştirmek yalnız birim maliyeti değiştirir.",
+        "Dirhem seçtiğiniz ürünü ve kategoriyi hatırlar. Aynı tedarikçinin sonraki faturası dolu \
+         gelir.",
+        "Dirhem KDV oranı başına bir masraf fişi keser. Fişlerin toplamı faturanın toplamıdır.",
+        "Tedarikçi faturaya vergi numaranızı yazmadıysa, fatura bu listede görünmez. O faturayı \
+         elle girin.",
+        "Dirhem yalnız son 55 günün faturalarını alır.",
+    ],
+    related: &[
+        ("Alış faturaları", "/alis"),
+        ("Giderler", "/giderler"),
+        ("e-Fatura ayarları", "/e-fatura"),
+    ],
+};
+
 static PURCHASES: Topic = Topic {
     title: "Alış faturaları",
     about: "Tedarikçilerden gelen faturaların listesi. Kesinleşen alış malı stoğa alır ve \
@@ -2027,6 +2095,8 @@ static PURCHASES: Topic = Topic {
         "Yurt dışından ya da Türkiye'den gelen mal için önce ithalat dosyası açın. Faturayı \
          dosyanın içinden ekleyin.",
         "Hizmet ve masraf faturaları bu sayfaya girmez. Onları \"Giderler\" sayfasında kaydedin.",
+        "Maliye hesabı yazıldıysa, aramanın üstünde \"Gelen e-Faturalar\" bağlantısı vardır. \
+         Tedarikçinin e-Fatura'sını oradan kaydedin.",
     ],
     related: &[
         ("İthalat dosyaları", "/ithalat"),

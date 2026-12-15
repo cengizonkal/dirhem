@@ -234,7 +234,8 @@ const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz'
     await till.selectOption({ label: 'Merkez kasa (TRY)' });
     await form.getByLabel('Tutar (KDV hariç)').fill('1.000,00');
     await form.getByLabel('KDV %').fill('20');
-    await form.getByLabel('Ayın kaçında').fill('15');
+    // Ödeme günü iki hafta sonradır: sabit gün, o gün koşan testte bugünün işi olurdu.
+    await form.getByLabel('Ayın kaçında').fill(String(new Date(Date.now() + 14 * DAY).getDate()));
     await form.getByRole('button', { name: 'Kaydet' }).click();
     await toast(/Şablon kaydedildi/);
     const electricity = templates.getByRole('listitem').filter({ hasText: 'Elektrik faturası' });

@@ -36,9 +36,8 @@ Her madde bir konudur; iş paketlerine bölünmemiştir.
 - [ ] **İşletmenin verdiği çekler ve senet takibi.**
   - Ne zaman gündeme gelir: işletme tedarikçilere kendi çekini ya da senedini vermeye başlarsa. Kullanıcıya soruldu, cevap beklenmiyor (sonraya bırakıldı).
   - Ne gerektirir: verilen çek kartı ve durumları, 103 Verilen Çekler hesabı, vade takibine eklenmesi.
-- [ ] **E-fatura entegrasyonu.**
-  - Ne zaman gündeme gelir: KKTC'de e-fatura zorunlu olursa.
-  - Ne gerektirir: 15.12.2026'da planlandı: [e-Fatura planı](../e-fatura-plani.md). Sistem isteğe bağlı kullanılabiliyor; işletmenin Daire'ye başvurması gerekir.
+- [x] **E-fatura entegrasyonu.** 15.12.2026'da yazıldı: [e-Fatura planı](../e-fatura-plani.md). Kapalı gelir.
+  - Maliye'nin test ortamında denendi. Kalan: işletmenin Daire'ye başvurması ve gerçek ortamın hesabı.
 
 - [ ] **OpenAPI dokümanı (`utoipa`) ve doğrulama kütüphanesi (`garde`).** Faz 1'den taşındı. Dışarıdan bir program (muhasebe yazılımı, e-fatura aracısı) API'ye bağlanacaksa açılır; bugün tek istemci kendi arayüzümüzdür ve sözleşmeyi ortak tipler korur.
 
