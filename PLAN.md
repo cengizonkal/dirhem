@@ -586,6 +586,7 @@ Tasarım ayrı belgede: [docs/veritabani-tasarimi.md](docs/veritabani-tasarimi.m
 - **Postgres başlangıç ayarları (8 GB, makine Postgres'e ayrılmış):**
   - `shared_buffers=2GB`, `effective_cache_size=5GB`
   - `work_mem=16MB`, `maintenance_work_mem=256MB`
+  - 4 GB'lık cihazda: `shared_buffers=512MB`, `effective_cache_size=2GB`, `maintenance_work_mem=128MB`. `setup.sh` cihazın belleğini okur ve uygun dosyayı seçer (sınır 6 GB).
   - `random_page_cost=1.1` (SD kart ve SSD), `wal_compression=on`
   - Sayfa sağlama toplamları açık: diskte bozulan veri okunurken fark edilir.
   - Veritabanı yerel ayarı `C.UTF-8`; Türkçe sıra sorguda istenir (gerekçe: [veritabanı tasarımı](docs/veritabani-tasarimi.md) 3.14).

@@ -63,9 +63,14 @@ if [[ "$(timedatectl show -p Timezone --value)" != "$timezone" ]]; then
 fi
 
 step "PostgreSQL ayarları"
+# Bellek değerleri cihaza göre seçilir (ortak.sh: postgres_ayari). Dosya değişmediyse
+# PostgreSQL yeniden başlatılmaz.
 conf=/etc/postgresql/17/main/conf.d/dirhem.conf
-if ! cmp -s "$here/postgresql.conf" "$conf"; then
-    install -m 644 "$here/postgresql.conf" "$conf"
+bellek="$(toplam_bellek)"
+ayar="$(postgres_ayari "$bellek")"
+echo "bellek: $(( ${bellek:-0} / 1024 )) MB, ayar dosyası: $ayar"
+if ! cmp -s "$here/$ayar" "$conf"; then
+    install -m 644 "$here/$ayar" "$conf"
     systemctl restart postgresql@17-main
 fi
 

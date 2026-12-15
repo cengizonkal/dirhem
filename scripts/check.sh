@@ -7,6 +7,8 @@ docker compose up -d --wait > /dev/null    # testler yerel PostgreSQL ister
 
 echo "== Sürüm kuralları (Pi güncelleyicisi)"
 scripts/surum-testi.sh
+echo "== PostgreSQL ayar seçimi (Pi kurulumu)"
+scripts/postgres-ayari-testi.sh
 echo "== Biçim"
 cargo fmt --all --check
 echo "== Clippy"

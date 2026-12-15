@@ -15,6 +15,20 @@ yarim="$durum_dizini/yarim"
 step() { printf '\n== %s\n' "$1"; }
 as_postgres() { runuser -u postgres -- "$@"; }
 
+# Cihazın toplam belleği (kB). Çekirdeğin ayırdığı pay düşülmüştür: 4 GB'lık cihazda
+# 4 milyondan biraz az ya da çok, 8 GB'lıkta 8 milyon dolayında görünür.
+toplam_bellek() { awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo; }
+
+# Belleğe uyan PostgreSQL ayar dosyasının adı. Sınır 4 ile 8 GB'ın ortasındadır. Bellek
+# okunamazsa küçük ayar seçilir: o her cihazda çalışır.
+postgres_ayari() {    # toplam bellek (kB)
+    if [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 6000000 )); then
+        echo postgresql.conf
+    else
+        echo postgresql-4gb.conf
+    fi
+}
+
 # Ortam: servis kullanıcısı, aynı adlı veritabanı ve /opt/<ad> dizini. Yalnızca canlı (dirhem)
 # var; test ortamı (dirhem_test) 25.11.2026'da kaldırıldı.
 ortam_birimi() {

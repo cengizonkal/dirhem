@@ -46,6 +46,9 @@ Pi'de tek ortam vardır; test ortamı 25.11.2026'da kaldırıldı (`setup.sh` es
 | Sürümler | `/opt/dirhem/releases` |
 | Ayarlar | `/etc/dirhem/dirhem.env` |
 | Günlük | `sudo journalctl -u dirhem -f` |
+| PostgreSQL ayarları | `/etc/postgresql/17/main/conf.d/dirhem.conf` |
+
+PostgreSQL ayar dosyasını `setup.sh` cihazın belleğine göre seçer: 6 GB ve üstünde `deploy/pi/postgresql.conf`, altında `deploy/pi/postgresql-4gb.conf`. Pi'deki dosyayı elle değiştirmeyin: her güncelleme onu yeniden yazar. Seçilen dosya kurulum çıktısında görünür.
 
 ## İlk yönetici ve kullanıcılar
 
