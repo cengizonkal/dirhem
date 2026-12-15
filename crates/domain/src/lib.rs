@@ -8,6 +8,7 @@ pub mod amounts;
 pub mod checks;
 pub mod currency;
 pub mod distribution;
+pub mod e_invoice;
 pub mod format;
 pub mod fx;
 pub mod invoice;

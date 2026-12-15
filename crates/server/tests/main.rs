@@ -17,6 +17,7 @@ mod auth;
 mod backup;
 mod cash;
 mod delivery;
+mod e_invoice;
 mod erase;
 mod expenses;
 mod failures;

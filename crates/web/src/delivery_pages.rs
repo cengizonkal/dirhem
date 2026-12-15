@@ -6,8 +6,8 @@
 //! düz kâğıda basar.
 
 use dirhem_api_types::{
-    Delivery, DeliverySummary, DocumentStatus, Permission, PickingLine, PickingList, SalesInvoice,
-    UndoDelivery,
+    Delivery, DeliverySummary, DocumentStatus, EInvoiceStatus, Permission, PickingLine,
+    PickingList, SalesInvoice, UndoDelivery,
 };
 use dirhem_domain::format;
 use leptos::prelude::*;
@@ -110,6 +110,14 @@ pub fn InvoiceDelivery(invoice: SalesInvoice) -> impl IntoView {
     let posted = invoice.status == DocumentStatus::Posted;
     let number = invoice.invoice_no.clone().unwrap_or_default();
     let pending: u32 = invoice.lines.iter().map(|l| l.pending_quantity).sum();
+    // e-Fatura'nın sureti yoktur, aslı paylaşılır; Maliye kabul etmeden PDF verilmez.
+    let e_invoice = invoice.e_invoice.as_ref().map(|info| info.status);
+    let has_pdf = e_invoice.is_none_or(|status| status == EInvoiceStatus::Accepted);
+    let pdf_label = if e_invoice.is_some() {
+        "e-Fatura (PDF)"
+    } else {
+        "Suret (PDF)"
+    };
     let state = RwSignal::new(invoice.delivery.clone());
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(None::<String>);
@@ -186,10 +194,12 @@ pub fn InvoiceDelivery(invoice: SalesInvoice) -> impl IntoView {
             </div>
             <Show when=move || posted>
                 <A href=format!("/hazirlik/{id}") attr:class=SECONDARY_BUTTON>"Hazırlık listesi"</A>
-                <SharePdf url=copy_url(id) file_name=file_name.clone() title=share_title.clone() />
-                <a href=copy_url(id) target="_blank" rel="noopener" class="font-medium text-sky-800 hover:underline">
-                    "Suret (PDF)"
-                </a>
+                {has_pdf.then(|| view! {
+                    <SharePdf url=copy_url(id) file_name=file_name.clone() title=share_title.clone() />
+                    <a href=copy_url(id) target="_blank" rel="noopener" class="font-medium text-sky-800 hover:underline">
+                        {pdf_label}
+                    </a>
+                })}
             </Show>
             <Show when=move || posted && !state.with(Delivery::is_delivered)>
                 <ConfirmButton
@@ -330,6 +340,7 @@ fn PickingView(list: PickingList) -> impl IntoView {
                     <span class="font-mono text-sm">
                         {list.invoice_no.clone()}
                         {list.form_no.map(|n| format!(" · matbu no {n}"))}
+                        {list.e_invoice_no.clone().map(|no| format!(" · e-Fatura {no}"))}
                     </span>
                 </div>
                 <p class="mt-1 text-sm text-slate-600">
@@ -559,9 +570,10 @@ fn DeliveryCard(row: DeliverySummary) -> impl IntoView {
     let question = deliver_question(&row.invoice_no, &row.customer_name, row.pending_quantity);
     // Teslimden sonra tahsilat önerilir; fatura bütünüyle ödendiyse önerilmez.
     let open = row.open_amount > Decimal::ZERO;
-    let title = match row.form_no {
-        Some(form) => format!("{} · matbu no {form}", row.invoice_no),
-        None => row.invoice_no.clone(),
+    let title = match (row.form_no, &row.e_invoice_no) {
+        (Some(form), _) => format!("{} · matbu no {form}", row.invoice_no),
+        (None, Some(no)) => format!("{} · e-Fatura {no}", row.invoice_no),
+        (None, None) => row.invoice_no.clone(),
     };
     view! {
         <li class="rounded-xl bg-white p-4 shadow-sm">

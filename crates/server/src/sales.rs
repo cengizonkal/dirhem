@@ -14,10 +14,12 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use dirhem_api_types::{
-    CancelSalesInvoice, CurrentUser, Delivery, DocumentStatus, IssuedLot, LotPick,
-    PaymentDirection, PendingReason, Permission, PostPreview, PostSalesInvoice, QuoteRef,
-    SalesInvoice, SalesInvoiceInput, SalesInvoiceSummary, SalesLine, SalesLineInput, Shortage,
+    CancelSalesInvoice, CurrentUser, Delivery, DocumentStatus, EInvoiceEnvironment, IssuedLot,
+    LotPick, PaymentDirection, PendingApproval, PendingReason, Permission, PostEInvoice,
+    PostPreview, PostSalesInvoice, QuoteRef, SalesInvoice, SalesInvoiceInput, SalesInvoiceSummary,
+    SalesLine, SalesLineInput, Shortage,
 };
+use dirhem_domain::e_invoice as e_invoice_rules;
 use dirhem_domain::invoice::{self, Line, LineAmounts};
 use dirhem_domain::posting::{
     AccountRef, LotIssue, Post, RuleKey, SalesInvoice as SalesPosting, SalesLine as PostingLine,
@@ -32,10 +34,10 @@ use time::{Date, Duration};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiJson};
-use crate::{AppState, audit, authz, input, ledger, payments, rates, settings};
+use crate::{AppState, audit, authz, e_invoice, input, ledger, payments, rates, settings};
 
 /// `document_series` ve `journal_entries.source_type` için belge türü.
-const DOC_TYPE: &str = "sales_invoice";
+pub(crate) const DOC_TYPE: &str = "sales_invoice";
 
 pub fn protected_routes() -> Router<AppState> {
     Router::new()
@@ -46,6 +48,10 @@ pub fn protected_routes() -> Router<AppState> {
         )
         .route("/api/v1/sales-invoices/{id}/preview", get(preview))
         .route("/api/v1/sales-invoices/{id}/post", post(post_invoice))
+        .route(
+            "/api/v1/sales-invoices/{id}/post-e-invoice",
+            post(post_e_invoice),
+        )
         .route("/api/v1/sales-invoices/{id}/cancel", post(cancel))
         .route("/api/v1/sales-invoices/{id}/reissue", post(reissue))
         .route("/api/v1/sales-invoices/{id}/pdf", get(pdf))
@@ -192,6 +198,7 @@ pub(crate) async fn load(
     } else {
         None
     };
+    let e_invoice = e_invoice::issue::info(&mut *connection, id, header.invoice_date).await?;
     let posted = status != DocumentStatus::Draft;
     let count = |n: i32| u32::try_from(n).unwrap_or_default();
     let lines = lines
@@ -241,6 +248,7 @@ pub(crate) async fn load(
         status,
         invoice_no: header.invoice_no,
         form_no: header.form_no.map(count),
+        e_invoice,
         customer_id: header.customer_id,
         customer_name: header.customer_name,
         invoice_date: header.invoice_date,
@@ -321,16 +329,22 @@ async fn list(
         String,
         Decimal,
         i64,
+        Option<String>,
+        Option<String>,
     )> = sqlx::query_as(
         "SELECT i.id, i.status, i.invoice_no, i.form_no, i.customer_id, p.name, i.invoice_date,
                 i.due_date, i.currency, i.gross_amount,
-                (SELECT count(*) FROM sales_invoice_lines l WHERE l.invoice_id = i.id)
+                (SELECT count(*) FROM sales_invoice_lines l WHERE l.invoice_id = i.id),
+                e.number, e.status
            FROM sales_invoices i JOIN parties p ON p.id = i.customer_id
+           LEFT JOIN e_invoices e ON e.invoice_id = i.id AND e.environment = 'production'
+                                 AND e.status <> 'failed'
           WHERE ($1::text IS NULL OR i.status = $1)
             AND ($2::uuid IS NULL OR i.customer_id = $2)
             AND ($3::date IS NULL OR i.invoice_date >= $3)
             AND ($4::date IS NULL OR i.invoice_date <= $4)
             AND (search_fold(coalesce(i.invoice_no, '') || ' ' || coalesce(i.form_no::text, '')
+                             || ' ' || coalesce(e.number, '')
                              || ' ' || p.name) LIKE '%' || search_fold($5) || '%')
           ORDER BY i.status = 'draft' DESC, i.invoice_date DESC, i.invoice_no DESC NULLS FIRST
           LIMIT 500",
@@ -362,12 +376,19 @@ async fn list(
                 currency,
                 gross,
                 lines,
+                e_invoice_no,
+                e_invoice_status,
             )| {
                 Ok(SalesInvoiceSummary {
                     id,
                     status: status_of(&status)?,
                     invoice_no,
                     form_no: form_no.and_then(|n| u32::try_from(n).ok()),
+                    e_invoice_no,
+                    e_invoice_status: e_invoice_status
+                        .as_deref()
+                        .map(e_invoice::issue::status_of)
+                        .transpose()?,
                     customer_id,
                     customer_name,
                     invoice_date,
@@ -458,6 +479,7 @@ async fn save_draft(
             "Kesinleşmiş fatura değiştirilemez; iptal edip düzelterek yeniden kesin.".to_owned(),
         ));
     }
+    e_invoice::issue::ensure_not_sending(&mut tx, id).await?;
 
     let customer: Option<(String, bool, bool, Option<i32>)> = sqlx::query_as(
         "SELECT name, is_customer, is_active, payment_term_days FROM parties WHERE id = $1",
@@ -496,7 +518,13 @@ async fn save_draft(
         errors.add("due_date", "Vade fatura tarihinden önce olamaz.");
     }
     errors.max_len_opt("notes", input.notes.as_ref(), "Not", 1000);
-    let max_lines = settings.invoice_max_lines as usize;
+    // Kalem sınırı matbu formundur; e-Fatura kesme açıksa taslak onunla sınırlanmaz (matbu forma
+    // kesilirken yine denetlenir).
+    let max_lines = match e_invoice::account::load(&mut tx, EInvoiceEnvironment::Production).await?
+    {
+        Some(account) if account.enabled => e_invoice_rules::MAX_LINES,
+        _ => settings.invoice_max_lines as usize,
+    };
     if input.lines.len() > max_lines {
         errors.add(
             "lines",
@@ -701,6 +729,7 @@ async fn delete_draft(
             "Kesinleşmiş fatura silinemez; iptal edin.".to_owned(),
         ));
     }
+    e_invoice::issue::ensure_not_sending(&mut tx, id).await?;
     sqlx::query("DELETE FROM sales_invoices WHERE id = $1")
         .bind(id)
         .execute(&mut *tx)
@@ -899,6 +928,7 @@ async fn plan_lots(
 
 async fn preview(
     State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PostPreview>, ApiError> {
     let mut connection = state.db.acquire().await?;
@@ -938,6 +968,7 @@ async fn preview(
     .bind(year)
     .fetch_one(&mut *connection)
     .await?;
+    let e_invoice = e_invoice::issue::offer(&mut connection, &user, &invoice).await?;
     // Yönetici ilk matbu numarayı yazdıysa ondan küçük önerilmez (`month_end::next_form_no`).
     let suggested = crate::month_end::next_form_no(&state.db).await?;
     Ok(Json(PostPreview {
@@ -955,6 +986,7 @@ async fn preview(
             year,
             last.unwrap_or(0) + 1,
         ),
+        e_invoice,
     }))
 }
 
@@ -962,14 +994,59 @@ fn invoice_number(prefix: &str, year: i32, number: i32) -> String {
     format!("{prefix}-{year}-{number:05}")
 }
 
+/// Faturanın kesildiği form.
+#[derive(Clone, Copy)]
+pub(crate) enum Form<'a> {
+    /// Matbu form ve numarası.
+    Printed(u32),
+    /// e-Fatura ve Maliye numarası.
+    EInvoice(&'a str),
+}
+
+/// Matbu forma kesme.
 async fn post_invoice(
     State(state): State<AppState>,
     Extension(user): Extension<CurrentUser>,
     Path(id): Path<Uuid>,
     ApiJson(request): ApiJson<PostSalesInvoice>,
 ) -> Result<Json<SalesInvoice>, ApiError> {
-    let settings = settings::load(&state.db).await?;
     let mut tx = state.db.begin().await?;
+    let posted = post_in(
+        &mut tx,
+        &state,
+        &user,
+        id,
+        Form::Printed(request.form_no),
+        &request.pending,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(posted))
+}
+
+/// e-Fatura olarak kesme.
+async fn post_e_invoice(
+    State(state): State<AppState>,
+    Extension(user): Extension<CurrentUser>,
+    Path(id): Path<Uuid>,
+    ApiJson(request): ApiJson<PostEInvoice>,
+) -> Result<Json<SalesInvoice>, ApiError> {
+    e_invoice::issue::issue(&state, &user, id, request.pending)
+        .await
+        .map(Json)
+}
+
+/// Taslağı verilen işlemde kesinleştirir: numara, partiler, stok, yevmiye ve denetim izi.
+/// İşlemi çağıran kesinleştirir; e-Fatura'da bu, Maliye'nin cevabından sonradır.
+pub(crate) async fn post_in(
+    tx: &mut PgConnection,
+    state: &AppState,
+    user: &CurrentUser,
+    id: Uuid,
+    form: Form<'_>,
+    pending: &[PendingApproval],
+) -> Result<SalesInvoice, ApiError> {
+    let settings = settings::load(&state.db).await?;
     let invoice = sqlx::query_scalar::<_, String>(
         "SELECT status FROM sales_invoices WHERE id = $1 FOR UPDATE",
     )
@@ -979,12 +1056,14 @@ async fn post_invoice(
     .ok_or_else(crate::error::missing::sales_invoice)?;
     if invoice != "draft" {
         // Aynı isteğin tekrarı: fatura zaten kesinleşmişse olduğu gibi döner.
-        let current = load(&mut tx, id)
+        return load(&mut *tx, id)
             .await?
-            .ok_or_else(crate::error::missing::sales_invoice)?;
-        return Ok(Json(current));
+            .ok_or_else(crate::error::missing::sales_invoice);
     }
-    let invoice = load(&mut tx, id)
+    if matches!(form, Form::Printed(_)) {
+        e_invoice::issue::ensure_not_sending(&mut *tx, id).await?;
+    }
+    let invoice = load(&mut *tx, id)
         .await?
         .ok_or_else(crate::error::missing::sales_invoice)?;
 
@@ -992,18 +1071,27 @@ async fn post_invoice(
     if invoice.lines.is_empty() {
         errors.add("lines", "Faturada kalem yok.");
     }
-    if invoice.lines.len() > settings.fields.invoice_max_lines as usize {
+    if matches!(form, Form::Printed(_))
+        && invoice.lines.len() > settings.fields.invoice_max_lines as usize
+    {
         errors.add(
             "lines",
             format!(
-                "Bir faturada en çok {} kalem olabilir.",
+                "Matbu forma en çok {} kalem sığar; kalanını ikinci faturayla kesin.",
                 settings.fields.invoice_max_lines
             ),
         );
     }
-    if request.form_no == 0 || i32::try_from(request.form_no).is_err() {
-        errors.add("form_no", "Matbu numarayı yazın.");
-    }
+    let form_no = match form {
+        Form::Printed(number) => {
+            let number = i32::try_from(number).ok().filter(|number| *number > 0);
+            if number.is_none() {
+                errors.add("form_no", "Matbu numarayı yazın.");
+            }
+            number
+        }
+        Form::EInvoice(_) => None,
+    };
     errors.finish()?;
     if let Some(lock) = settings.period_lock_date
         && invoice.invoice_date <= lock
@@ -1018,7 +1106,7 @@ async fn post_invoice(
     }
     let voided: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM void_forms WHERE form_no = $1)")
-            .bind(request.form_no as i32)
+            .bind(form_no)
             .fetch_one(&mut *tx)
             .await?;
     if voided {
@@ -1041,9 +1129,9 @@ async fn post_invoice(
 
     let (rates, rate_try, eur_rate_try) =
         rates::document_rates(&state.db, invoice.invoice_date, invoice.currency).await?;
-    let (plans, shortages) = plan_lots(&mut tx, id, invoice.invoice_date, true).await?;
+    let (plans, shortages) = plan_lots(&mut *tx, id, invoice.invoice_date, true).await?;
     if !shortages.is_empty() {
-        let approved = |line_id: Uuid| request.pending.iter().any(|p| p.line_id == line_id);
+        let approved = |line_id: Uuid| pending.iter().any(|p| p.line_id == line_id);
         let unapproved: Vec<&Shortage> =
             shortages.iter().filter(|s| !approved(s.line_id)).collect();
         if !unapproved.is_empty() || !user.can(Permission::StockPendingSale) {
@@ -1098,8 +1186,8 @@ async fn post_invoice(
         .ok_or_else(|| ApiError::internal("satış fişinde 120 satırı yok"))?;
 
     let year = invoice.invoice_date.year();
-    let default_prefix = settings::invoice_prefix(&mut tx).await?;
-    let (prefix, number) = ledger::next_number(&mut tx, DOC_TYPE, year, &default_prefix).await?;
+    let default_prefix = settings::invoice_prefix(&mut *tx).await?;
+    let (prefix, number) = ledger::next_number(&mut *tx, DOC_TYPE, year, &default_prefix).await?;
     let invoice_no = invoice_number(&prefix, year, number);
 
     // Taslaktaki parti seçimi yerine düşülen partiler yazılır.
@@ -1141,8 +1229,7 @@ async fn post_invoice(
             .await?;
         }
         if plan.pending > 0 {
-            let reason = request
-                .pending
+            let reason = pending
                 .iter()
                 .find(|p| p.line_id == line.input.id)
                 .map(|p| p.reason)
@@ -1167,8 +1254,8 @@ async fn post_invoice(
 
     let description = format!("Satış faturası {invoice_no} · {}", invoice.customer_name);
     ledger::write(
-        &mut tx,
-        &user,
+        &mut *tx,
+        user,
         ledger::Header {
             date: invoice.invoice_date,
             description: &description,
@@ -1182,26 +1269,30 @@ async fn post_invoice(
     let updated = sqlx::query(
         "UPDATE sales_invoices
             SET status = 'posted', invoice_no = $2, form_no = $3, rate_try = $4, eur_rate_try = $5,
-                gross_try = $6, gross_eur = $7, posted_at = now(), posted_by = $8
+                gross_try = $6, gross_eur = $7, posted_at = now(), posted_by = $8, kind = $9
           WHERE id = $1",
     )
     .bind(id)
     .bind(&invoice_no)
-    .bind(request.form_no as i32)
+    .bind(form_no)
     .bind(rate_try)
     .bind(eur_rate_try)
     .bind(receivable.try_amount.amount())
     .bind(receivable.eur_amount.amount())
     .bind(user.id)
+    .bind(match form {
+        Form::Printed(_) => "printed",
+        Form::EInvoice(_) => "e_invoice",
+    })
     .execute(&mut *tx)
     .await;
     match updated {
-        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() && form_no.is_some() => {
             return Err(ApiError::field(
                 "form_no",
                 &format!(
                     "{} matbu numarası başka bir faturada kullanılmış.",
-                    request.form_no
+                    form_no.unwrap_or_default()
                 ),
             ));
         }
@@ -1211,15 +1302,18 @@ async fn post_invoice(
     }
 
     audit::record(
-        &mut tx,
-        &user,
+        &mut *tx,
+        user,
         audit::Entry {
             action: "post",
             entity_type: DOC_TYPE,
             entity_id: Some(id),
             summary: format!(
-                "Fatura kesildi: {invoice_no} (matbu {}) · {} · {} {}",
-                request.form_no,
+                "Fatura kesildi: {invoice_no} ({}) · {} · {} {}",
+                match form {
+                    Form::Printed(number) => format!("matbu {number}"),
+                    Form::EInvoice(number) => format!("e-Fatura {number}"),
+                },
                 invoice.customer_name,
                 format::decimal(invoice.gross_amount, 2),
                 invoice.currency
@@ -1228,11 +1322,9 @@ async fn post_invoice(
         },
     )
     .await?;
-    let posted = load(&mut tx, id)
+    load(&mut *tx, id)
         .await?
-        .ok_or_else(crate::error::missing::sales_invoice)?;
-    tx.commit().await?;
-    Ok(Json(posted))
+        .ok_or_else(crate::error::missing::sales_invoice)
 }
 
 fn unit_cost(lot: &LotRow) -> Result<UnitCost, ApiError> {
@@ -1266,8 +1358,38 @@ async fn cancel(
     let mut errors = input::Errors::default();
     errors.required("reason", &reason, "İptal nedeni", 500);
     errors.finish()?;
+    // İptal kendi görevinde yürür: tarayıcı kapanırsa Maliye'deki iptalle programdaki iptal
+    // birbirinden ayrılmaz.
+    let ip = audit::client_ip();
+    tokio::spawn(audit::CLIENT_IP.scope(ip, async move {
+        cancel_posted(&state, &user, id, &reason).await
+    }))
+    .await
+    .map_err(ApiError::internal)?
+    .map(Json)
+}
 
+async fn cancel_posted(
+    state: &AppState,
+    user: &CurrentUser,
+    id: Uuid,
+    reason: &str,
+) -> Result<SalesInvoice, ApiError> {
     let settings = settings::load(&state.db).await?;
+    let e_invoice_date: Option<Date> = sqlx::query_scalar(
+        "SELECT invoice_date FROM sales_invoices
+          WHERE id = $1 AND kind = 'e_invoice' AND status = 'posted'",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    let _turn = match e_invoice_date {
+        Some(_) => Some(state.e_invoice.turn.lock().await),
+        None => None,
+    };
+    if e_invoice_date.is_some() {
+        e_invoice::issue::settle_before_cancel(state, id).await?;
+    }
     let mut tx = state.db.begin().await?;
     let found: Option<(String, Date, Option<String>)> = sqlx::query_as(
         "SELECT status, invoice_date, invoice_no FROM sales_invoices WHERE id = $1 FOR UPDATE",
@@ -1282,7 +1404,7 @@ async fn cancel(
             let current = load(&mut tx, id)
                 .await?
                 .ok_or_else(crate::error::missing::sales_invoice)?;
-            return Ok(Json(current));
+            return Ok(current);
         }
         "draft" => {
             return Err(ApiError::Conflict(
@@ -1349,7 +1471,7 @@ async fn cancel(
     }
     ledger::reverse_source(
         &mut tx,
-        &user,
+        user,
         DOC_TYPE,
         id,
         &format!("İptal: satış faturası {invoice_no} · {reason}"),
@@ -1362,12 +1484,12 @@ async fn cancel(
     )
     .bind(id)
     .bind(user.id)
-    .bind(&reason)
+    .bind(reason)
     .execute(&mut *tx)
     .await?;
     audit::record(
         &mut tx,
-        &user,
+        user,
         audit::Entry {
             action: "cancel",
             entity_type: DOC_TYPE,
@@ -1377,11 +1499,16 @@ async fn cancel(
         },
     )
     .await?;
+    // En son Maliye'de: buraya kadar bir denetim takılırsa orada iptal edilmemiş olur.
+    if let Some(date) = e_invoice_date {
+        e_invoice::issue::begin_cancel(state, id, date).await?;
+        e_invoice::issue::cancel(state, &mut tx, id).await?;
+    }
     let cancelled = load(&mut tx, id)
         .await?
         .ok_or_else(crate::error::missing::sales_invoice)?;
     tx.commit().await?;
-    Ok(Json(cancelled))
+    Ok(cancelled)
 }
 
 #[derive(Deserialize)]
@@ -1414,8 +1541,21 @@ async fn reissue(
             "Yalnızca iptal edilmiş fatura yeniden kesilir; önce iptal edin.".to_owned(),
         ));
     }
+    // e-Fatura 14 günden eski tarihle kesilemez: yeni fatura bugünün tarihini alır, vade aynı
+    // gün sayısı kadar ileri gider.
+    let (_, today) = e_invoice::document::issue_time(&mut tx, original.invoice_date).await?;
+    let (invoice_date, due_date) = if original.e_invoice.is_some()
+        && original.invoice_date < e_invoice_rules::oldest_date(today)
+    {
+        (
+            today,
+            today.saturating_add(original.due_date - original.invoice_date),
+        )
+    } else {
+        (original.invoice_date, original.due_date)
+    };
     let (rate_try, eur_rate_try) =
-        rates::provisional_rates(&state.db, original.invoice_date, original.currency).await;
+        rates::provisional_rates(&state.db, invoice_date, original.currency).await;
     sqlx::query(
         "INSERT INTO sales_invoices (id, customer_id, invoice_date, due_date, currency, rate_try,
                                      eur_rate_try, net_amount, vat_amount, gross_amount, notes,
@@ -1424,8 +1564,8 @@ async fn reissue(
     )
     .bind(request.id)
     .bind(original.customer_id)
-    .bind(original.invoice_date)
-    .bind(original.due_date)
+    .bind(invoice_date)
+    .bind(due_date)
     .bind(original.currency.code())
     .bind(rate_try)
     .bind(eur_rate_try)
@@ -1503,6 +1643,10 @@ async fn pdf(
     let invoice = load(&mut connection, id)
         .await?
         .ok_or_else(crate::error::missing::sales_invoice)?;
+    if invoice.e_invoice.is_some() {
+        drop(connection);
+        return e_invoice::pdf::invoice_pdf(&state, &invoice).await;
+    }
     if invoice.status != DocumentStatus::Posted {
         return Err(ApiError::Conflict(
             "Yalnızca kesinleşmiş fatura basılır.".to_owned(),

@@ -253,6 +253,7 @@ struct SummaryRow {
     id: Uuid,
     invoice_no: Option<String>,
     form_no: Option<i32>,
+    e_invoice_no: Option<String>,
     invoice_date: Date,
     customer_id: Uuid,
     customer_name: String,
@@ -283,7 +284,8 @@ async fn list(
     };
     errors.finish()?;
     let rows: Vec<SummaryRow> = sqlx::query_as(concat!(
-        "SELECT i.id, i.invoice_no, i.form_no, i.invoice_date, i.customer_id,
+        "SELECT i.id, i.invoice_no, i.form_no, e.number AS e_invoice_no, i.invoice_date,
+                i.customer_id,
                 p.name AS customer_name, p.address AS customer_address, i.currency, i.gross_amount,
                 (SELECT count(*) FROM sales_invoice_lines l WHERE l.invoice_id = i.id) AS line_count,
                 (SELECT coalesce(sum(l.quantity), 0)::bigint FROM sales_invoice_lines l
@@ -295,9 +297,11 @@ async fn list(
            FROM sales_invoices i
            JOIN parties p ON p.id = i.customer_id
            LEFT JOIN users du ON du.id = i.delivered_by
+           LEFT JOIN e_invoices e ON e.invoice_id = i.id AND e.environment = 'production'
+                                 AND e.status <> 'failed'
           WHERE i.status = 'posted' AND i.delivery_status = $1
             AND search_fold(coalesce(i.invoice_no, '') || ' ' || coalesce(i.form_no::text, '')
-                            || ' ' || p.name) LIKE '%' || search_fold($2) || '%'
+                            || ' ' || coalesce(e.number, '') || ' ' || p.name) LIKE '%' || search_fold($2) || '%'
           ORDER BY CASE WHEN $1 = 'preparing' THEN i.invoice_date END,
                    i.delivered_at DESC NULLS LAST, i.invoice_no
           LIMIT 300"
@@ -317,6 +321,7 @@ async fn list(
                 invoice_id: row.id,
                 invoice_no: row.invoice_no.unwrap_or_default(),
                 form_no: row.form_no.and_then(|n| u32::try_from(n).ok()),
+                e_invoice_no: row.e_invoice_no,
                 invoice_date: row.invoice_date,
                 customer_id: row.customer_id,
                 customer_name: row.customer_name,
@@ -350,6 +355,7 @@ struct PickingHeader {
     status: String,
     invoice_no: Option<String>,
     form_no: Option<i32>,
+    e_invoice_no: Option<String>,
     invoice_date: Date,
     customer_id: Uuid,
     customer_name: String,
@@ -365,10 +371,12 @@ async fn picking(
 ) -> Result<Json<PickingList>, ApiError> {
     let mut connection = state.db.acquire().await?;
     let header: PickingHeader = sqlx::query_as(
-        "SELECT i.status, i.invoice_no, i.form_no, i.invoice_date, i.customer_id,
-                p.name AS customer_name, p.address AS customer_address, p.phone AS customer_phone,
-                i.notes
+        "SELECT i.status, i.invoice_no, i.form_no, e.number AS e_invoice_no, i.invoice_date,
+                i.customer_id, p.name AS customer_name, p.address AS customer_address,
+                p.phone AS customer_phone, i.notes
            FROM sales_invoices i JOIN parties p ON p.id = i.customer_id
+           LEFT JOIN e_invoices e ON e.invoice_id = i.id AND e.environment = 'production'
+                                 AND e.status <> 'failed'
           WHERE i.id = $1",
     )
     .bind(id)
@@ -418,6 +426,7 @@ async fn picking(
         invoice_id: id,
         invoice_no: header.invoice_no.unwrap_or_default(),
         form_no: header.form_no.and_then(|n| u32::try_from(n).ok()),
+        e_invoice_no: header.e_invoice_no,
         invoice_date: header.invoice_date,
         customer_id: header.customer_id,
         customer_name: header.customer_name,
@@ -464,6 +473,11 @@ async fn copy_pdf(
     let invoice = sales::load(&mut connection, id)
         .await?
         .ok_or_else(crate::error::missing::sales_invoice)?;
+    if invoice.e_invoice.is_some() {
+        // e-Fatura'nın sureti yoktur; müşteriye aslı gider.
+        drop(connection);
+        return crate::e_invoice::pdf::invoice_pdf(&state, &invoice).await;
+    }
     if invoice.status != DocumentStatus::Posted {
         return Err(ApiError::Conflict(
             "Yalnızca kesinleşmiş faturanın sureti alınır.".to_owned(),

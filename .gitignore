@@ -6,6 +6,7 @@ dist/
 /documents/
 
 # Yerel ayarlar ve sırlar
+/gizli/
 .env
 .env.*
 !.env.example

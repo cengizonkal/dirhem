@@ -17,6 +17,8 @@ axum = { version = "0.8", features = ["macros"] }
 axum-extra = { version = "0.12", features = ["cookie"] }
 dotenvy = "0.15"
 getrandom = "0.4"
+# Maliye parolasının şifrelenmesi (`e_invoice::secret`).
+chacha20poly1305 = "0.10"
 # Yüklenen güncelleme paketi diske akıtılır (`update.rs`).
 http-body-util = "0.1"
 rpassword = "7"
@@ -35,7 +37,7 @@ uuid = { workspace = true, features = ["v7"] }
 calamine = "0.38.0"
 # Raporların Excel dosyası (`reports::excel`).
 rust_xlsxwriter = { version = "0.104.0", features = ["rust_decimal"] }
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "process", "time"] }
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "process", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 roxmltree = "0.21.2"

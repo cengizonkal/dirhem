@@ -81,6 +81,28 @@ pub async fn find_user(db: &PgPool, token: &str) -> Result<Option<CurrentUser>, 
     ))
 }
 
+/// Kullanıcı, izinleriyle; arka plan işi faturayı kesen kullanıcının adına tamamlar.
+pub async fn user_by_id(db: &PgPool, id: Uuid) -> Result<Option<CurrentUser>, sqlx::Error> {
+    let row: Option<(Uuid, String, String, String, Vec<String>)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, r.name,
+                ARRAY(SELECT permission FROM role_permissions WHERE role_id = r.id ORDER BY permission)
+           FROM users u JOIN roles r ON r.id = u.role_id
+          WHERE u.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(
+        |(id, username, display_name, role, permissions)| CurrentUser {
+            id,
+            username,
+            display_name,
+            role,
+            permissions,
+        },
+    ))
+}
+
 /// Oturumu kapatır. Bilinmeyen anahtar sessizce yok sayılır.
 pub async fn revoke(db: &PgPool, token: &str) -> Result<(), sqlx::Error> {
     sqlx::query(

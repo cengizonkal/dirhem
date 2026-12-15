@@ -19,6 +19,10 @@ export E2E_SHOTS="$PWD/target/e2e-shots$suffix"
 dist="$PWD/target/e2e-dist$suffix"
 files="$PWD/target/e2e-files$suffix"
 log="$PWD/target/e2e-server$suffix.log"
+# Sunucu Maliye'nin e-Fatura servisine değil bu adrese bağlanır. Adreste yalnız e-Fatura
+# senaryosu bir sunucu açar (e2e/maliye.cjs); öteki senaryolarda kimse dinlemez.
+export E2E_MINISTRY_PORT="$((port + 1000))"
+export DIRHEM_E_INVOICE_URL="http://127.0.0.1:$E2E_MINISTRY_PORT"
 export DATABASE_URL="postgres://dirhem:dirhem@127.0.0.1:54317/$db"
 if [[ -z "${PLAYWRIGHT:-}" && -d e2e/node_modules/playwright ]]; then
     export PLAYWRIGHT="$PWD/e2e/node_modules/playwright"
@@ -69,6 +73,7 @@ prepare() {
     fi
     rm -rf "$files" && mkdir -p "$files"
     DIRHEM_BIND="127.0.0.1:$port" DIRHEM_WEB_DIR="$dist" DIRHEM_FILES_DIR="$files" \
+        DIRHEM_SECRET_DIR="$files/gizli" \
         $server serve >> "$log" 2>&1 &
     pid=$!
     for _ in $(seq 1 40); do curl -fs "$E2E_BASE/api/v1/health" > /dev/null && break; sleep 0.25; done

@@ -1,11 +1,12 @@
 //! Baskı denemesi: örnek faturaları matbu form düzeninde PDF olarak yazar.
-//! Her örnek iki kez yazılır: düz ve ayar cetvelleriyle.
+//! Her örnek iki kez yazılır: düz ve ayar cetvelleriyle. e-Fatura örnekleri de yazılır; gerçek
+//! amblem için SVG dosyası ikinci değişken olarak verilir.
 //!
-//!   cargo run -p dirhem-print --bin dirhem-print-sample -- <çıktı dizini>
+//!   cargo run -p dirhem-print --bin dirhem-print-sample -- <çıktı dizini> [amblem.svg]
 
 use std::path::{Path, PathBuf};
 
-use dirhem_print::{FormLayout, InvoiceForm, samples};
+use dirhem_print::{FormLayout, InvoiceForm, Rendered, samples};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::args()
@@ -13,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(PathBuf::from)
         .ok_or("kullanım: dirhem-print-sample <çıktı dizini>")?;
     std::fs::create_dir_all(&dir)?;
+    let emblem = std::env::args().nth(2).map(std::fs::read).transpose()?;
 
     let plain = FormLayout::default();
     let ruled = FormLayout {
@@ -31,6 +33,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &ruled,
         )?;
     }
+    for mut sample in samples::e_invoices() {
+        if let Some(emblem) = &emblem {
+            sample.doc.emblem.clone_from(emblem);
+        }
+        save(
+            &dir.join(format!("{}.pdf", sample.name)),
+            &sample.doc.render()?,
+        )?;
+    }
     Ok(())
 }
 
@@ -39,7 +50,10 @@ fn write(
     form: &InvoiceForm,
     layout: &FormLayout,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let rendered = form.render(layout)?;
+    save(path, &form.render(layout)?)
+}
+
+fn save(path: &Path, rendered: &Rendered) -> Result<(), Box<dyn std::error::Error>> {
     for warning in &rendered.warnings {
         eprintln!("uyarı ({}): {warning}", path.display());
     }

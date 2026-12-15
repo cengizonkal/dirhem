@@ -16,6 +16,8 @@ pub struct PickingList {
     pub invoice_id: Uuid,
     pub invoice_no: String,
     pub form_no: Option<u32>,
+    #[serde(default)]
+    pub e_invoice_no: Option<String>,
     pub invoice_date: Date,
     pub customer_id: Uuid,
     pub customer_name: String,
@@ -57,6 +59,8 @@ pub struct DeliverySummary {
     pub invoice_id: Uuid,
     pub invoice_no: String,
     pub form_no: Option<u32>,
+    #[serde(default)]
+    pub e_invoice_no: Option<String>,
     pub invoice_date: Date,
     pub customer_id: Uuid,
     pub customer_name: String,

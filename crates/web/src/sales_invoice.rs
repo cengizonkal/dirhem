@@ -9,9 +9,10 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use dirhem_api_types::{
-    CancelSalesInvoice, CustomerPriceInput, DocumentStatus, Lookups, LotPick, LotStock, Party,
-    PendingApproval, PendingReason, Permission, PostPreview, PostSalesInvoice, PriceSource,
-    PriceSuggestion, Product, ProductStock, SalesInvoice, SalesInvoiceInput, SalesLineInput,
+    CancelSalesInvoice, CustomerPriceInput, DocumentStatus, EInvoiceInfo, EInvoiceOffer,
+    EInvoiceStatus, Lookups, LotPick, LotStock, Party, PendingApproval, PendingReason, Permission,
+    PostEInvoice, PostPreview, PostSalesInvoice, PriceSource, PriceSuggestion, Product,
+    ProductStock, SalesInvoice, SalesInvoiceInput, SalesLineInput,
 };
 use dirhem_domain::invoice::{self, Line, LineAmounts, Totals};
 use dirhem_domain::{Currency, Money, VatRate, format};
@@ -30,11 +31,12 @@ use crate::api::{self, PartyRole};
 use crate::delivery_pages::InvoiceDelivery;
 use crate::history::CardHistory;
 use crate::party_search::PartySearch;
-use crate::sales_list::{payment_badge, status_badge};
+use crate::sales_list::{e_invoice_badge, payment_badge, status_badge};
 use crate::ui::{
     ACTION_BAR, BackLink, Badge, Confirm, ConfirmButton, DANGER_BUTTON, DateWarnings, ErrorAlert,
     ErrorNote, Field, INPUT, LoadError, NOTE_BOX, PRIMARY_BUTTON, PageAction, PageActions, Panel,
-    SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone, Unsaved, UnsavedGuard, can, sized_input,
+    SECONDARY_BUTTON, TD, TH, THEAD, Toasts, Tone, Unsaved, UnsavedGuard, can, copy_text,
+    sized_input,
 };
 
 // ---------------------------------------------------------------------------
@@ -148,7 +150,16 @@ fn Loader(id: Uuid) -> impl IntoView {
         }
         .into_any(),
         Some(Ok(invoice)) if invoice.status == DocumentStatus::Draft => {
-            view! { <Editor initial=Some(invoice) on_posted=replace /> }.into_any()
+            match invoice.e_invoice.clone() {
+                // Gönderim yarım kaldı: sonuç belli olana kadar taslak değiştirilemez.
+                Some(info) => view! {
+                    <BackLink href="/satis" label="Satış faturaları" />
+                    <h1 class="text-xl font-semibold">"Taslak fatura"</h1>
+                    <EInvoiceState id=invoice.id info on_changed=replace />
+                }
+                .into_any(),
+                None => view! { <Editor initial=Some(invoice) on_posted=replace /> }.into_any(),
+            }
         }
         Some(Ok(invoice)) => view! { <InvoiceView invoice on_changed=replace /> }.into_any(),
     }
@@ -427,11 +438,23 @@ fn Editor(
 
     let lookups = LocalResource::new(api::lookups);
     let settings = LocalResource::new(api::settings);
-    let max_lines = move || {
+    // Matbu formun kalem sınırı. e-Fatura kesme açıksa taslak onunla sınırlanmaz.
+    let printed_lines = move || {
         settings
             .get()
             .and_then(Result::ok)
             .map_or(15, |s| s.fields.invoice_max_lines as usize)
+    };
+    let max_lines = move || {
+        if settings
+            .get()
+            .and_then(Result::ok)
+            .is_some_and(|s| s.e_invoice)
+        {
+            dirhem_domain::e_invoice::MAX_LINES
+        } else {
+            printed_lines()
+        }
     };
     let rate = LocalResource::new(move || {
         let (date, currency) = (invoice_date.get(), currency.get());
@@ -455,6 +478,8 @@ fn Editor(
     // Sınıra iki kalem kala uyarı.
     let near_limit = move || !too_many() && line_count() > 0 && line_count() + 2 >= max_lines();
     let well_below = move || line_count() + 2 < max_lines();
+    // Yalnız e-Fatura olarak kesilebilen taslak.
+    let only_e_invoice = move || !too_many() && line_count() > printed_lines();
 
     // Ürünler eklenir: KDV ürünün oranı, iskonto müşterinin, fiyat öneriden.
     // Satırların sinyalleri editörün sahipliğinde oluşturulur: ekleme bir efektin içinden de
@@ -652,10 +677,7 @@ fn Editor(
     });
     let posted = Callback::new(move |invoice: SalesInvoice| {
         preview.set(None);
-        toasts.show(format!(
-            "Fatura kesildi: {}",
-            invoice.invoice_no.clone().unwrap_or_default()
-        ));
+        toasts.show(posted_text(&invoice));
         match on_posted {
             Some(callback) => callback.run(invoice),
             None => navigate(&format!("/satis/{}", invoice.id), Default::default()),
@@ -798,8 +820,17 @@ fn Editor(
             <Show when=too_many>
                 <p role="alert" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
                     {move || format!(
-                        "Matbu forma en çok {} kalem sığar. Fazla kalemleri silip kalanını ikinci faturayla kesin.",
+                        "{} en çok {} kalem sığar. Fazla kalemleri silip kalanını ikinci faturayla kesin.",
+                        if max_lines() > printed_lines() { "Bir e-Fatura'ya" } else { "Matbu forma" },
                         max_lines()
+                    )}
+                </p>
+            </Show>
+            <Show when=only_e_invoice>
+                <p class="mt-2 text-sm text-amber-800">
+                    {move || format!(
+                        "Matbu forma en çok {} kalem sığar. Bu fatura yalnız e-Fatura olarak kesilir.",
+                        printed_lines()
                     )}
                 </p>
             </Show>
@@ -870,6 +901,7 @@ fn Editor(
                                 preview=found
                                 labels
                                 vat_free
+                                fits_form=line_count() <= printed_lines()
                                 can_pending
                                 on_close=Callback::new(move |()| preview.set(None))
                                 on_posted=posted
@@ -2004,12 +2036,24 @@ impl VatFree {
     }
 }
 
+/// Kesmeden sonraki bildirim.
+fn posted_text(invoice: &SalesInvoice) -> String {
+    let number = invoice.invoice_no.clone().unwrap_or_default();
+    match invoice.e_invoice.as_ref().map(|info| info.status) {
+        None => format!("Fatura kesildi: {number}"),
+        Some(EInvoiceStatus::Accepted) => format!("e-Fatura kesildi: {number}"),
+        Some(_) => format!("Fatura kesildi: {number}. Maliye'nin onayı bekleniyor."),
+    }
+}
+
 #[component]
 fn PostPanel(
     id: Uuid,
     preview: PostPreview,
     labels: HashMap<Uuid, String>,
     vat_free: VatFree,
+    /// Kalemler matbu forma sığıyor mu.
+    fits_form: bool,
     can_pending: Signal<bool>,
     on_close: Callback<()>,
     on_posted: Callback<SalesInvoice>,
@@ -2026,15 +2070,29 @@ fn PostPanel(
     let vat_free_confirmed = RwSignal::new(false);
     let rate_problem = preview.rate_problem.clone();
     let rate_actions = preview.rate_actions.clone();
+    // Matbu form mu, e-Fatura mı. Seçenek yalnız e-Fatura kesme açıksa vardır.
+    let offer = preview.e_invoice.clone();
+    let offer_problem = offer.as_ref().and_then(|offer| offer.problem.clone());
+    let suggested = offer.as_ref().is_some_and(|offer| offer.suggested);
+    let electronic =
+        RwSignal::new(offer.is_some() && offer_problem.is_none() && (suggested || !fits_form));
     // "Faturayı kes" kapalıysa nedeni; düğmenin altında yazar.
     let blocked_reason = {
         let shortages = shortages.clone();
         let rate_blocked = rate_problem.is_some();
+        let e_invoice_blocked = offer_problem.is_some();
         move || -> Option<&'static str> {
             if rate_blocked {
                 return Some(
                     "Kur bulunmadan fatura kesilemez. Önce yukarıdaki kur sorununu giderin.",
                 );
+            }
+            if electronic.get() {
+                if e_invoice_blocked {
+                    return Some("e-Fatura kesmek için yukarıdaki sorunu giderin.");
+                }
+            } else if !fits_form {
+                return Some("Kalemler matbu forma sığmıyor. e-Fatura seçin ya da faturayı bölün.");
             }
             if !shortages.is_empty() {
                 if !can_pending.get() {
@@ -2073,11 +2131,13 @@ fn PostPanel(
             }
             form_error.set(None);
             problem.set(None);
-            let Some(number) = whole(&form_no.get_untracked()).filter(|n| *n > 0) else {
+            let by_e_invoice = electronic.get_untracked();
+            let number = whole(&form_no.get_untracked()).filter(|n| *n > 0);
+            if !by_e_invoice && number.is_none() {
                 form_error.set(Some("Matbu numarayı yazın.".to_owned()));
                 return;
-            };
-            if !confirmed.get_untracked() {
+            }
+            if !by_e_invoice && !confirmed.get_untracked() {
                 form_error.set(Some(
                     "Yazıcıdaki formun numarasını kontrol edip onaylayın.".to_owned(),
                 ));
@@ -2090,15 +2150,16 @@ fn PostPanel(
                 .collect();
             busy.set(true);
             spawn_local(async move {
-                match api::post_sales_invoice(
-                    id,
-                    &PostSalesInvoice {
-                        form_no: number,
-                        pending,
-                    },
-                )
-                .await
-                {
+                let result = match number.filter(|_| !by_e_invoice) {
+                    Some(form_no) => {
+                        api::post_sales_invoice(id, &PostSalesInvoice { form_no, pending }).await
+                    }
+                    None => {
+                        let url = format!("/api/v1/sales-invoices/{id}/post-e-invoice");
+                        api::post(&url, &PostEInvoice { pending }).await
+                    }
+                };
+                match result {
                     Ok(invoice) => on_posted.run(invoice),
                     Err(error) => {
                         match error.field_errors().iter().find(|e| e.field == "form_no") {
@@ -2241,23 +2302,26 @@ fn PostPanel(
                     }
                 })}
 
-                <Field label="Matbu no" error=Signal::derive(move || form_error.get())>
-                    <input
-                        type="text"
-                        inputmode="numeric"
-                        bind:value=form_no
-                        class=sized_input("w-40 text-right tabular-nums")
-                    />
-                </Field>
-                <label class="flex items-start gap-2">
-                    <input
-                        type="checkbox"
-                        class="mt-0.5 h-4 w-4 rounded border-slate-300"
-                        prop:checked=move || confirmed.get()
-                        on:change=move |event| confirmed.set(event_target_checked(&event))
-                    />
-                    <span>"Yazıcıdaki boş formun numarası bu. (Farklıysa kutuya formun üstündeki numarayı yazın.)"</span>
-                </label>
+                {offer.map(|offer| view! { <FormChoice offer electronic /> })}
+                <Show when=move || !electronic.get()>
+                    <Field label="Matbu no" error=Signal::derive(move || form_error.get())>
+                        <input
+                            type="text"
+                            inputmode="numeric"
+                            bind:value=form_no
+                            class=sized_input("w-40 text-right tabular-nums")
+                        />
+                    </Field>
+                    <label class="flex items-start gap-2">
+                        <input
+                            type="checkbox"
+                            class="mt-0.5 h-4 w-4 rounded border-slate-300"
+                            prop:checked=move || confirmed.get()
+                            on:change=move |event| confirmed.set(event_target_checked(&event))
+                        />
+                        <span>"Yazıcıdaki boş formun numarası bu. (Farklıysa kutuya formun üstündeki numarayı yazın.)"</span>
+                    </label>
+                </Show>
                 <ErrorAlert message=problem />
                 <div class="flex justify-end gap-3 border-t border-slate-200 pt-4">
                     <button type="button" class=SECONDARY_BUTTON on:click=move |_| on_close.run(())>
@@ -2269,7 +2333,12 @@ fn PostPanel(
                         disabled=move || busy.get() || blocked()
                         on:click=submit
                     >
-                        {move || if busy.get() { "Kesiliyor…" } else { "Faturayı kes" }}
+                        {move || match (busy.get(), electronic.get()) {
+                            (true, true) => "Maliye'ye gönderiliyor…",
+                            (true, false) => "Kesiliyor…",
+                            (false, true) => "e-Fatura kes",
+                            (false, false) => "Faturayı kes",
+                        }}
                     </button>
                 </div>
                 {move || blocked_reason().map(|reason| view! {
@@ -2278,6 +2347,108 @@ fn PostPanel(
             </div>
         </Panel>
     }
+}
+
+/// Matbu form ile e-Fatura arasında seçim ve e-Fatura'nın bilgileri.
+#[component]
+fn FormChoice(offer: EInvoiceOffer, electronic: RwSignal<bool>) -> impl IntoView {
+    let suggested = offer.suggested;
+    let option = move |value: bool, text: &'static str| {
+        view! {
+            <label class="flex items-center gap-2">
+                <input
+                    type="radio"
+                    name="fatura-turu"
+                    class="h-4 w-4 border-slate-300"
+                    prop:checked=move || electronic.get() == value
+                    on:change=move |_| electronic.set(value)
+                />
+                <span>{text}</span>
+            </label>
+        }
+    };
+    let stamp = offer.stamp.as_ref().map(crate::e_invoice_page::stamp_text);
+    view! {
+        <fieldset class="space-y-2 rounded-lg border border-slate-200 p-3">
+            <legend class="px-1 font-medium text-slate-700">"Fatura nereye kesilecek?"</legend>
+            <div class="flex flex-wrap gap-x-6 gap-y-2">
+                {option(false, "Matbu form")} {option(true, "e-Fatura")}
+            </div>
+            <Show when=move || suggested && !electronic.get()>
+                <p class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+                    "Bu müşteri e-Fatura kullanıyor. İki taraf da e-Fatura kullanıyorsa fatura e-Fatura olmalıdır."
+                </p>
+            </Show>
+            <Show when=move || electronic.get()>
+                <div class="space-y-2">
+                    <p class="break-words">
+                        <span class="text-slate-500">"e-Fatura no: "</span>
+                        {offer.next_number.clone()}
+                    </p>
+                    {stamp.clone().map(|text| view! {
+                        <p><span class="text-slate-500">"Pul: "</span>{text}</p>
+                    })}
+                    {offer.problem.clone().map(|text| view! {
+                        <ErrorNote text actions=offer.actions.clone() />
+                    })}
+                    {offer.notes.iter().map(|text| view! {
+                        <p class="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">{text.clone()}</p>
+                    }).collect_view()}
+                </div>
+            </Show>
+        </fieldset>
+    }
+}
+
+/// Maliye'nin cevabı beklenen ya da reddettiği faturanın kutusu. Kabul edilen faturada yoktur.
+#[component]
+fn EInvoiceState(
+    id: Uuid,
+    info: EInvoiceInfo,
+    on_changed: Callback<SalesInvoice>,
+) -> impl IntoView {
+    let problem = RwSignal::new(None::<String>);
+    let busy = RwSignal::new(false);
+    let look = move |_| {
+        problem.set(None);
+        busy.set(true);
+        spawn_local(async move {
+            match api::sales_invoice(id).await {
+                Ok(invoice) => on_changed.run(invoice),
+                Err(error) => problem.set(Some(error.message())),
+            }
+            busy.set(false);
+        });
+    };
+    let reason = info.error.clone().unwrap_or_default();
+    let (class, text, waits) = match info.status {
+        EInvoiceStatus::Waiting | EInvoiceStatus::Sending => (
+            "bg-amber-50 text-amber-950",
+            format!(
+                "Maliye'nin onayı bekleniyor. {reason} Dirhem kendisi yeniden soruyor. Onay gelince PDF açılır."
+            ),
+            true,
+        ),
+        EInvoiceStatus::Refused => (
+            "bg-red-50 text-red-800",
+            format!("{reason} Faturayı iptal edin, sonra düzelterek yeniden kesin."),
+            false,
+        ),
+        EInvoiceStatus::Accepted if !reason.is_empty() => ("bg-red-50 text-red-800", reason, false),
+        EInvoiceStatus::Accepted | EInvoiceStatus::Cancelled => return ().into_any(),
+    };
+    view! {
+        <div role="status" class=format!("mt-4 space-y-2 rounded-lg px-3 py-2 text-sm {class}")>
+            <p>{text}</p>
+            {waits.then(|| view! {
+                <button type="button" class=SECONDARY_BUTTON disabled=move || busy.get() on:click=look>
+                    "Yeniden bak"
+                </button>
+            })}
+            <ErrorAlert message=problem />
+        </div>
+    }
+    .into_any()
 }
 
 // ---------------------------------------------------------------------------
@@ -2323,14 +2494,29 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
     // Sağ üstteki işlemler. Kesilen fatura: yazdırma, tahsilat (açık tutar varsa), iptal (izin
     // varsa). İptal edilen fatura: düzelterek yeniden kesme.
     let start_cancel = Callback::new(move |()| cancelling.set(true));
+    let e_invoice = invoice.e_invoice.clone();
+    let e_status = e_invoice.as_ref().map(|info| info.status);
+    let has_ubl = e_invoice.as_ref().is_some_and(|info| info.has_ubl);
+    // Maliye'de de iptal edilecek faturanın son iptal günü.
+    let cancel_until = e_invoice
+        .as_ref()
+        .filter(|info| info.status == EInvoiceStatus::Accepted)
+        .map(|info| info.cancel_until);
     let actions = {
         let collect_href = collect_href.clone();
         Signal::derive(move || {
             let mut list = Vec::new();
-            if status == DocumentStatus::Posted {
+            let accepted = e_status.is_none_or(|status| status == EInvoiceStatus::Accepted);
+            if status == DocumentStatus::Posted && accepted {
                 list.push(PageAction::external(
                     "Yazdır (PDF)",
                     format!("/api/v1/sales-invoices/{id}/pdf"),
+                ));
+            }
+            if has_ubl {
+                list.push(PageAction::external(
+                    "Resmî dosya (XML)",
+                    format!("/api/v1/sales-invoices/{id}/ubl"),
                 ));
             }
             if let Some(href) = collect_href.clone() {
@@ -2373,6 +2559,7 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             <h1 class="text-xl font-semibold">
                 {if number.is_empty() { "Fatura".to_owned() } else { number.clone() }}
                 {status_badge(status)}
+                {e_status.and_then(e_invoice_badge)}
                 {payment_badge(open_amount, invoice.gross_amount, currency)}
             </h1>
             <div class="flex flex-wrap items-center gap-3">
@@ -2384,6 +2571,7 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             <CancelPanel
                 id
                 number=number_for_cancel.clone()
+                until=cancel_until
                 on_close=Callback::new(move |()| cancelling.set(false))
                 on_cancelled=Callback::new(move |invoice: SalesInvoice| {
                     cancelling.set(false);
@@ -2393,6 +2581,10 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
             />
         </Show>
         <ErrorAlert message=problem />
+        {e_invoice
+            .clone()
+            .filter(|_| status == DocumentStatus::Posted)
+            .map(|info| view! { <EInvoiceState id info on_changed /> })}
         <InvoiceDelivery invoice=invoice.clone() />
 
         <section class="mt-4 grid gap-x-6 gap-y-2 rounded-xl bg-white p-4 text-sm shadow-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -2402,10 +2594,15 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
                     {invoice.customer_name.clone()}
                 </A>
             </p>
-            <p>
-                <span class="text-slate-500">"Matbu no: "</span>
-                {invoice.form_no.map(|n| n.to_string()).unwrap_or_else(|| "—".to_owned())}
-            </p>
+            {match e_invoice {
+                Some(info) => view! { <EInvoiceFacts info /> }.into_any(),
+                None => view! {
+                    <p>
+                        <span class="text-slate-500">"Matbu no: "</span>
+                        {invoice.form_no.map(|n| n.to_string()).unwrap_or_else(|| "—".to_owned())}
+                    </p>
+                }.into_any(),
+            }}
             <p><span class="text-slate-500">"Fatura tarihi: "</span>{format::date(invoice.invoice_date)}</p>
             <p><span class="text-slate-500">"Vade: "</span>{format::date(invoice.due_date)}</p>
             {invoice.rate_try.filter(|_| currency != Currency::Try).map(|rate| view! {
@@ -2549,10 +2746,53 @@ fn InvoiceView(invoice: SalesInvoice, on_changed: Callback<SalesInvoice>) -> imp
     }
 }
 
+/// Kesilmiş e-Fatura'nın numarası, durumu, son iptal günü ve doğrulama bağlantısı.
+#[component]
+fn EInvoiceFacts(info: EInvoiceInfo) -> impl IntoView {
+    let toasts = expect_context::<Toasts>();
+    let accepted = info.status == EInvoiceStatus::Accepted;
+    let url = info.verify_url.clone();
+    let copy = move |_| {
+        toasts.show(if copy_text(&url) {
+            "Doğrulama bağlantısı kopyalandı."
+        } else {
+            "Bağlantı kopyalanamadı. \"Doğrulama sayfası\"nı açıp adresini kopyalayın."
+        });
+    };
+    view! {
+        <p class="break-words sm:col-span-2 lg:col-span-2">
+            <span class="text-slate-500">"e-Fatura no: "</span>
+            {info.number.clone()}
+        </p>
+        <p><span class="text-slate-500">"Maliye'deki durumu: "</span>{info.status.label()}</p>
+        {accepted.then(|| view! {
+            <p>
+                <span class="text-slate-500">"Son iptal günü: "</span>
+                {format::date(info.cancel_until)}
+            </p>
+            <p class="flex flex-wrap gap-x-4 gap-y-1 sm:col-span-2 lg:col-span-1">
+                <a
+                    href=info.verify_url.clone()
+                    target="_blank"
+                    rel="noopener"
+                    class="font-medium text-sky-800 hover:underline"
+                >
+                    "Doğrulama sayfası"
+                </a>
+                <button type="button" class="font-medium text-sky-800 hover:underline" on:click=copy>
+                    "Bağlantıyı kopyala"
+                </button>
+            </p>
+        })}
+    }
+}
+
 #[component]
 fn CancelPanel(
     id: Uuid,
     number: String,
+    /// e-Fatura'nın Maliye'de son iptal günü.
+    until: Option<Date>,
     on_close: Callback<()>,
     on_cancelled: Callback<SalesInvoice>,
 ) -> impl IntoView {
@@ -2587,6 +2827,14 @@ fn CancelPanel(
                      kaydı ters kayıtla kapatılır. Gerekirse ardından \"Düzelterek yeniden kes\" \
                      ile kopyasını açabilirsiniz."
                 </p>
+                {until.map(|until| view! {
+                    <p class="text-slate-700">
+                        {format!(
+                            "Dirhem bu e-Fatura'yı Maliye'de de iptal eder. Son iptal günü {}.",
+                            format::date(until)
+                        )}
+                    </p>
+                })}
                 <label class="block space-y-1">
                     <span class="font-medium text-slate-700">"İptal nedeni"</span>
                     <textarea rows="2" bind:value=reason class=INPUT></textarea>

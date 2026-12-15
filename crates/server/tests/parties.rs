@@ -35,6 +35,7 @@ fn clinic() -> PartyInput {
         swift: None,
         notes: None,
         is_active: true,
+        is_e_invoice_user: false,
     }
 }
 
@@ -58,6 +59,7 @@ fn supplier() -> PartyInput {
         swift: Some("COBADEFFXXX".to_owned()),
         notes: None,
         is_active: true,
+        is_e_invoice_user: false,
     }
 }
 

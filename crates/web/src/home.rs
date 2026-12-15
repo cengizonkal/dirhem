@@ -51,6 +51,7 @@ pub fn Home() -> impl IntoView {
         <SetupCard />
         <crate::weekly_page::WeeklyBanner />
         <crate::update_page::UpdateBanner />
+        <crate::e_invoice_page::EInvoiceAlertBox />
         {move || {
             rates
                 .get()

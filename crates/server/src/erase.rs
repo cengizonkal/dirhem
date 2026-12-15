@@ -55,6 +55,8 @@ pub const KEEP: &[&str] = &[
     "exchange_rates",
     "job_runs",
     "server_errors",
+    "e_invoice_accounts",
+    "e_invoice_emblem",
 ];
 
 /// Silinen tablolar.
@@ -74,6 +76,7 @@ pub const ERASE: &[&str] = &[
     "sales_invoice_lines",
     "sales_invoice_line_lots",
     "pending_sale_lines",
+    "e_invoices",
     "void_forms",
     "form_start",
     "purchase_invoices",

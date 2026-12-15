@@ -127,6 +127,7 @@ pub fn lookup(segments: &[&str]) -> Option<&'static Topic> {
         ["matbu"] => &FORMS,
         // Ayarlar
         ["ayarlar"] => &SETTINGS,
+        ["e-fatura"] => &E_INVOICE,
         ["kurulum"] => &SETUP,
         ["kullanicilar"] => &USERS,
         ["kullanicilar", _] => &USER_FORM,
@@ -358,6 +359,11 @@ static PARTY_FORM: Topic = Topic {
             "Risk limiti",
             "Müşterinin açık hesabı için düşündüğünüz üst sınırdır. Bir para biriminin kutusu \
              boşsa, o para biriminde limit yoktur.",
+        ),
+        (
+            "e-Fatura kullanıyor",
+            "Müşteri de e-Fatura kullanıyorsa işaretleyin. Faturayı keserken Dirhem e-Fatura'yı \
+             önerir. Vergi no alanında 9 haneli VKN olmalıdır.",
         ),
         (
             "Aktif",
@@ -1316,6 +1322,8 @@ static SALES_INVOICE: Topic = Topic {
         "Numara doğruysa, \"Yazıcıdaki boş formun numarası bu\" kutusunu işaretleyin.",
         "Faturada KDV'siz kalem varsa, \"KDV'siz satışı onaylıyorum\" kutusunu işaretleyin.",
         "\"Faturayı kes\" düğmesine basın. Fatura numara alır ve mal stoktan düşer.",
+        "e-Fatura kesecekseniz, bölümde önce \"e-Fatura\"yı seçin. Sonra \"e-Fatura kes\" \
+         düğmesine basın. Matbu no gerekmez.",
         "Faturayı matbu forma basmak için \"İşlemler\" menüsünden \"Yazdır (PDF)\"yi seçin.",
         "Müşteri ödeyince, kesilen faturada \"İşlemler\" menüsünden \"Tahsilat gir\"i seçin. Tahsilat sayfası \
          müşteri ve fatura seçili olarak açılır.",
@@ -1349,6 +1357,22 @@ static SALES_INVOICE: Topic = Topic {
             "Matbu no",
             "Yazıcıdaki boş formun üstünde basılı numara. Dirhem sıradaki numarayı önerir. \
              Formdaki numara farklıysa, formdaki numarayı yazın.",
+        ),
+        (
+            "e-Fatura",
+            "Maliye'nin sistemine kesilen fatura. Seçenek, yönetici e-Fatura kesmeyi açınca \
+             çıkar. Dirhem faturayı gönderir ve Maliye'nin onayını bekler. Kesilen faturada \
+             \"Doğrulama sayfası\" bağlantısı vardır.",
+        ),
+        (
+            "Maliye onayı bekliyor",
+            "Maliye'den cevap gelmedi. Fatura Dirhem'de kesildi. Dirhem her dakika yeniden \
+             sorar. Onay gelince PDF açılır.",
+        ),
+        (
+            "Maliye reddetti",
+            "Maliye faturayı kabul etmedi. Nedeni faturanın üstünde yazar. Faturayı iptal edin, \
+             sonra düzelterek yeniden kesin.",
         ),
         (
             "KDV'siz satış",
@@ -1403,6 +1427,10 @@ static SALES_INVOICE: Topic = Topic {
          \"Kurlar\" sayfasına yazın.",
         "Dirhem tahsilat eşlenmiş faturayı iptal etmez. Önce tahsilattaki eşleştirmeyi geri alın.",
         "İptal için rolünüzde \"Fatura iptali\" izni gerekir.",
+        "e-Fatura en geç sonraki ayın 20'sinde iptal edilebilir. Son iptal günü faturada yazar. \
+         Dirhem faturayı Maliye'de de iptal eder.",
+        "e-Fatura en çok 14 gün önceki tarihle kesilebilir. Her e-Fatura için pul harcanır.",
+        "Matbu forma sığmayan fatura e-Fatura olarak kesilebilir.",
         "Kaydetmeden başka bir sayfaya geçerseniz, Dirhem önce sorar. Değişiklikleri korumak için \
          önce \"Taslağı kaydet\" düğmesine basın.",
         "Klavye: Enter tuşu bir sonraki kutuya geçer. Ürün aramada ↑ ve ↓ tuşları sonuçlar \
@@ -3420,6 +3448,63 @@ static SETUP: Topic = Topic {
         ("Açılış", "/acilis"),
         ("Kasa ve banka", "/kasa-banka"),
         ("Kullanıcılar", "/kullanicilar"),
+    ],
+};
+
+static E_INVOICE: Topic = Topic {
+    title: "e-Fatura",
+    about: "Dirhem satış faturasını Maliye'nin e-Fatura sistemine kesebilir. Bu sayfada Maliye \
+            hesabını yazarsınız ve e-Fatura kesmeyi açarsınız. Matbu form kullanılmaya devam \
+            eder.",
+    steps: &[
+        "Vergi Dairesi'nden e-Fatura hesabı isteyin. Dirhem için ayrı bir kullanıcı isteyin.",
+        "\"Gerçek ortam\" bölümüne kullanıcı adını ve parolayı yazın.",
+        "\"Hesabı kaydet\"e basın.",
+        "\"Bağlantıyı dene\"ye basın. Dirhem firma bilgisini, şubeleri ve pul bakiyesini okur.",
+        "Şubeyi seçin. Dirhem için ayrı bir şube yoksa, \"Yeni şube aç\"a basın.",
+        "KDV kodunu ve adedin birim kodunu kontrol edin.",
+        "\"Hesap henüz hazır değil\" kutusu varsa, kutudaki eksikleri giderin.",
+        "\"e-Fatura kesmeyi aç\"a basın. Artık \"Faturayı kes\" bölümünde e-Fatura seçeneği vardır.",
+        "Önce denemek istiyorsanız, \"Test ortamı\" hesabını yazın. Sonra \"Deneme faturası gönder\"e \
+         basın.",
+    ],
+    terms: &[
+        (
+            "Gerçek ortam",
+            "Maliye'nin resmî sistemi. Bu hesapla kesilen fatura resmîdir.",
+        ),
+        (
+            "Test ortamı",
+            "Maliye'nin deneme sistemi. Buraya giden fatura resmî değildir ve pul harcamaz.",
+        ),
+        (
+            "Şube",
+            "Fatura numarasında yazan kod. Maliye her şube için numaraları sırayla ister.",
+        ),
+        (
+            "Pul",
+            "Maliye her e-Fatura için hesaptaki puldan düşer. Pul biterse e-Fatura kesilemez. \
+             Pulu Maliye'nin sitesinden alın.",
+        ),
+        (
+            "Deneme faturası",
+            "Seçilen faturanın kopyası. Test ortamına gider. Stok, cari hesap ve fatura \
+             numaraları değişmez.",
+        ),
+    ],
+    notes: &[
+        "Dikkat: Dirhem'in şubesinden Maliye'nin sitesinde elle fatura kesmeyin. Elle kesilen \
+         fatura sıradaki numarayı kullanır.",
+        "Parola şifreli saklanır. Dirhem parolayı göstermez ve yedeğe açık yazmaz.",
+        "Yedek başka bir cihaza yüklenirse, parolayı bu sayfaya yeniden yazın.",
+        "Pul azalınca ana sayfada uyarı çıkar.",
+        "Hesabı silerseniz, kesilmiş e-Faturalar kalır. Dirhem onları Maliye'de iptal edemez.",
+        "Bu sayfa için rolünüzde \"Firma ayarları\" izni gerekir.",
+    ],
+    related: &[
+        ("Firma ayarları", "/ayarlar"),
+        ("Satış faturaları", "/satis"),
+        ("Cariler", "/cariler"),
     ],
 };
 

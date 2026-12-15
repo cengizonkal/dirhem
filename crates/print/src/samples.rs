@@ -4,7 +4,8 @@ use dirhem_domain::invoice::Line;
 use dirhem_domain::{Currency, VatRate};
 use rust_decimal::{Decimal, dec};
 
-use crate::{Customer, FormLine, InvoiceForm};
+use crate::e_invoice::Party;
+use crate::{Customer, EInvoiceDoc, FormLine, InvoiceForm};
 
 const PRODUCTS: [(&str, &str, Decimal); 15] = [
     ("DSH-100", "100 MM DISH", dec!(42.50)),
@@ -134,6 +135,102 @@ pub fn all() -> Vec<Sample> {
             name: "fatura-uzun-metin",
             title: "Uzun adlar ve büyük tutarlar",
             form: long_text(),
+        },
+    ]
+}
+
+/// Bir e-Fatura örneği: Daire'ye onay için verilir (docs/e-fatura-plani.md 3).
+pub struct EInvoiceSample {
+    pub name: &'static str,
+    pub doc: EInvoiceDoc,
+    /// Beklenen sayfa sayısı.
+    pub pages: usize,
+}
+
+/// Amblem yerine geçen düz şekil; gerçek amblem programla dağıtılmaz.
+const PLACEHOLDER_EMBLEM: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 60\" width=\"60\" height=\"60\"><circle cx=\"30\" cy=\"30\" r=\"28\" fill=\"none\" stroke=\"#888\" stroke-width=\"2\"/></svg>";
+
+fn e_invoice(currency: Currency, lines: Vec<FormLine>) -> EInvoiceDoc {
+    let foreign = currency != Currency::Try;
+    EInvoiceDoc {
+        emblem: PLACEHOLDER_EMBLEM.as_bytes().to_vec(),
+        logo: None,
+        seller: Party {
+            name: "ÖRNEK MEDİKAL LTD.".to_owned(),
+            address: "Örnek Sokak No:1, Lefkoşa".to_owned(),
+            vkn: "123456789".to_owned(),
+            document: "Vergi sicil no: 12345".to_owned(),
+            branch: "DIRHEM".to_owned(),
+            phone: "0392 000 00 00".to_owned(),
+            email: "info@ornek.com".to_owned(),
+        },
+        customer: Party {
+            name: "Örnek Tüp Bebek Merkezi Ltd.".to_owned(),
+            address: "Atatürk Cad. No:12 Kat:3, Lefkoşa".to_owned(),
+            vkn: "987654321".to_owned(),
+            ..Party::default()
+        },
+        number: "123456789-2026-DIRHEM-00000000001".to_owned(),
+        invoice_no: "KM-2026-00001".to_owned(),
+        code: "0197c2f0-0000-7000-8000-000000000001".to_owned(),
+        verify_url:
+            "https://efatura.maliye.gov.ct.tr/dogrula/?code=0197c2f0-0000-7000-8000-000000000001"
+                .to_owned(),
+        issued_at: "15.12.2026 14:30".to_owned(),
+        due_date: "14.01.2027".to_owned(),
+        currency,
+        rate: if foreign {
+            format!("1 {currency} = 50,0000 TL")
+        } else {
+            String::new()
+        },
+        gross_try: if foreign {
+            "22.312,50 TL".to_owned()
+        } else {
+            String::new()
+        },
+        notes: String::new(),
+        lines,
+        trial: false,
+    }
+}
+
+/// Bütün e-Fatura örnekleri: TL, dövizli, iskontolu ve çok sayfalı.
+pub fn e_invoices() -> Vec<EInvoiceSample> {
+    vec![
+        EInvoiceSample {
+            name: "e-fatura-tl",
+            doc: e_invoice(Currency::Try, vec![line(0, 10, dec!(0), dec!(5))]),
+            pages: 1,
+        },
+        EInvoiceSample {
+            name: "e-fatura-eur",
+            doc: e_invoice(Currency::Eur, vec![line(0, 10, dec!(0), dec!(5))]),
+            pages: 1,
+        },
+        EInvoiceSample {
+            name: "e-fatura-iskontolu",
+            doc: EInvoiceDoc {
+                notes: "Numuneler bedelsizdir.".to_owned(),
+                trial: true,
+                ..e_invoice(
+                    Currency::Try,
+                    vec![
+                        line(6, 2, dec!(10), dec!(5)),
+                        line(11, 500, dec!(0), dec!(16)),
+                        line(13, 25, dec!(100), dec!(0)),
+                    ],
+                )
+            },
+            pages: 1,
+        },
+        EInvoiceSample {
+            name: "e-fatura-cok-sayfali",
+            doc: e_invoice(
+                Currency::Eur,
+                (0..60).map(|i| line(i, 3, dec!(0), dec!(5))).collect(),
+            ),
+            pages: 2,
         },
     ]
 }

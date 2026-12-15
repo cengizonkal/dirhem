@@ -2145,7 +2145,8 @@ async fn line_documents(
 }
 
 /// Müşterinin elindeki fatura numaraları, belge kimliğiyle. Matbu forma program numarası
-/// basılmaz: müşteri faturayı matbu numarasıyla bilir. Satış faturasında matbu numara; eski
+/// basılmaz: müşteri faturayı matbu numarasıyla bilir. Satış faturasında matbu numara,
+/// e-Fatura'da Maliye numarası; eski
 /// programdan devralınan açılış kaleminde aynı numaralı eski faturanın matbu numarası.
 /// Müşteriye giden çıktılar (ekstre, hesap bildirisi) belge numarası yerine bunu basar.
 /// Burada olmayan belgenin numarası değişmez.
@@ -2156,6 +2157,11 @@ pub async fn form_numbers(
     let rows: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, form_no::text FROM sales_invoices
           WHERE customer_id = $1 AND status <> 'draft' AND form_no IS NOT NULL
+         UNION ALL
+         SELECT i.id, e.number
+           FROM sales_invoices i JOIN e_invoices e ON e.invoice_id = i.id
+          WHERE i.customer_id = $1 AND i.status <> 'draft' AND e.environment = 'production'
+            AND e.status <> 'failed'
          UNION ALL
          SELECT o.id, l.form_no::text
            FROM opening_items o

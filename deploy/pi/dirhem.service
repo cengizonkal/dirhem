@@ -19,6 +19,8 @@ ReadWritePaths=/var/lib/dirhem/files
 # Güncelleme istekleri ("Şimdi denetle", yüklenen paket): güncelleyici buradan okur.
 # Dizin yoksa servis yine açılır (baştaki eksi); yalnızca arayüzden güncelleme istenemez.
 ReadWritePaths=-/var/lib/dirhem/guncelleme
+# Maliye parolasının anahtarı (e-Fatura). Dizin yoksa servis yine açılır.
+ReadWritePaths=-/var/lib/dirhem/gizli
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

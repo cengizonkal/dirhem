@@ -1,6 +1,8 @@
 //! Test yardımcıları: kullanıcı açıp giriş yapan ve istek gönderen küçük bir istemci.
 #![allow(dead_code)]
 
+pub mod ministry;
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use dirhem_api_types::{LoginRequest, Problem};
@@ -18,6 +20,8 @@ pub struct Client {
     cookie: Option<String>,
     /// Caddy'nin eklediği `X-Forwarded-For` başlığı.
     forwarded_for: Option<String>,
+    /// Sahte Maliye'ye bağlı sunucu durumu; e-Fatura testleri verir.
+    state: Option<AppState>,
 }
 
 pub struct Reply {
@@ -46,6 +50,7 @@ impl Client {
             db: db.clone(),
             cookie: None,
             forwarded_for: None,
+            state: None,
         }
     }
 
@@ -74,6 +79,7 @@ impl Client {
             db: db.clone(),
             cookie: Some(set_cookie.split(';').next().unwrap().to_owned()),
             forwarded_for: None,
+            state: None,
         }
     }
 
@@ -101,7 +107,14 @@ impl Client {
             db: db.clone(),
             cookie: Some(set_cookie.split(';').next().unwrap().to_owned()),
             forwarded_for: None,
+            state: None,
         })
+    }
+
+    /// İstekler bu durumla çalışan sunucuya gider (sahte Maliye).
+    pub fn with_state(mut self, state: AppState) -> Self {
+        self.state = Some(state);
+        self
     }
 
     /// Oturum çerezi (`ad=değer`); ham istek gönderen testler için.
@@ -163,10 +176,11 @@ impl Client {
         let request = request.body(body).unwrap();
         let line = format!("{} {}", request.method(), request.uri());
         let started = std::time::Instant::now();
-        let response = app(AppState::new(self.db.clone()))
-            .oneshot(request)
-            .await
-            .unwrap();
+        let state = self
+            .state
+            .clone()
+            .unwrap_or_else(|| AppState::new(self.db.clone()));
+        let response = app(state).oneshot(request).await.unwrap();
         // Beklenmeyen hatanın ayrıntısı kullanıcıya gitmez; test başarısız olursa çıktıda görünsün.
         if let Some(failure) = response.extensions().get::<dirhem_server::error::Failure>() {
             eprintln!(

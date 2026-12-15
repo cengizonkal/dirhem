@@ -28,7 +28,7 @@ macro_rules! columns {
     () => {
         "id, name, is_customer, is_supplier, tax_office, tax_no, address, phone, email, \
          default_currency, payment_term_days, default_discount_percent, supplier_origin, \
-         supplier_payment_terms, iban, swift, notes, is_active"
+         supplier_payment_terms, iban, swift, notes, is_active, is_e_invoice_user"
     };
 }
 
@@ -52,6 +52,7 @@ struct Row {
     swift: Option<String>,
     notes: Option<String>,
     is_active: bool,
+    is_e_invoice_user: bool,
 }
 
 impl Row {
@@ -99,6 +100,7 @@ impl Row {
                 swift: self.swift,
                 notes: self.notes,
                 is_active: self.is_active,
+                is_e_invoice_user: self.is_e_invoice_user,
             },
         })
     }
@@ -248,8 +250,9 @@ async fn save(
         "INSERT INTO parties (id, name, is_customer, is_supplier, tax_office, tax_no, address, phone,
                               email, default_currency, payment_term_days, default_discount_percent,
                               supplier_origin, supplier_payment_terms, iban, swift, notes, is_active,
-                              created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)"
+                              created_by, is_e_invoice_user)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                 $20)"
     } else {
         // Personel olarak da kayıtlı bir cari müşteri/tedarikçi rolünden çıkarılabilir;
         // CHECK (is_customer OR is_supplier OR is_employee) bunu korur.
@@ -257,7 +260,8 @@ async fn save(
             SET name = $2, is_customer = $3, is_supplier = $4, tax_office = $5, tax_no = $6,
                 address = $7, phone = $8, email = $9, default_currency = $10,
                 payment_term_days = $11, default_discount_percent = $12, supplier_origin = $13,
-                supplier_payment_terms = $14, iban = $15, swift = $16, notes = $17, is_active = $18
+                supplier_payment_terms = $14, iban = $15, swift = $16, notes = $17, is_active = $18,
+                is_e_invoice_user = $20
           WHERE id = $1 AND $19::uuid IS NOT NULL"
     };
     sqlx::query(sql)
@@ -287,6 +291,7 @@ async fn save(
         .bind(&input.notes)
         .bind(input.is_active)
         .bind(user.id)
+        .bind(input.is_e_invoice_user)
         .execute(&mut *tx)
         .await?;
 
@@ -352,7 +357,8 @@ fn normalize(mut input: PartyInput) -> PartyInput {
     }
     input.credit_limits.sort_by_key(|limit| limit.currency);
     if !input.is_customer {
-        // İskonto ve risk limiti yalnızca müşteride anlamlı.
+        // İskonto, risk limiti ve e-Fatura işareti yalnızca müşteride anlamlı.
+        input.is_e_invoice_user = false;
         input.default_discount_percent = Decimal::ZERO;
         input.credit_limits.clear();
     }
@@ -376,6 +382,17 @@ fn validate(input: &PartyInput) -> Result<(), ApiError> {
         100,
     );
     errors.max_len_opt("tax_no", input.tax_no.as_ref(), "Vergi numarası", 20);
+    if input.is_e_invoice_user
+        && !input.tax_no.as_ref().is_some_and(|no| {
+            let digits: String = no.chars().filter(|c| !c.is_whitespace()).collect();
+            dirhem_domain::e_invoice::is_vkn(&digits)
+        })
+    {
+        errors.add(
+            "tax_no",
+            "e-Fatura kullanan müşterinin 9 haneli VKN'sini yazın.",
+        );
+    }
     errors.max_len_opt("address", input.address.as_ref(), "Adres", 500);
     errors.max_len_opt("phone", input.phone.as_ref(), "Telefon", 50);
     errors.max_len_opt("notes", input.notes.as_ref(), "Notlar", 2000);

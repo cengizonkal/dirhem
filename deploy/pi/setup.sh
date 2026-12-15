@@ -122,6 +122,9 @@ CONF
     # Belge ekleri: servis yalnızca buraya yazabilir (ReadWritePaths); gece yedeğine girer.
     install -d -o "$name" -g "$name" -m 750 "/var/lib/$name/files"
     ensure_setting "/etc/dirhem/$name.env" DIRHEM_FILES_DIR "/var/lib/$name/files"
+    # Maliye parolasının anahtarı (e-Fatura): gece yedeğine girmez, yalnız servis okur.
+    install -d -o "$name" -g "$name" -m 700 "/var/lib/$name/gizli"
+    ensure_setting "/etc/dirhem/$name.env" DIRHEM_SECRET_DIR "/var/lib/$name/gizli"
     # Haftalık özetteki "son yedek": yedek dizininin yalnızca dosya zamanları okunur.
     ensure_setting "/etc/dirhem/$name.env" DIRHEM_BACKUP_DIR /var/backups/dirhem
     # Güncelleme: sunucu güncelleyicinin yazdığı durumu okur, isteklerini kendi dizinine bırakır

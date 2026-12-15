@@ -16,6 +16,8 @@ mod imports;
 pub use imports::*;
 mod cash;
 pub use cash::*;
+mod e_invoice;
+pub use e_invoice::*;
 mod expenses;
 pub use expenses::*;
 mod stock_ops;
@@ -226,10 +228,13 @@ pub enum Permission {
     /// Personel kartları, maaş tahakkuku ve ödemesi.
     #[serde(rename = "payroll.manage")]
     PayrollManage,
+    /// Maliye hesabıyla e-Fatura kesme.
+    #[serde(rename = "invoice.e_invoice")]
+    EInvoice,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 10] = [
+    pub const ALL: [Permission; 11] = [
         Permission::CardWrite,
         Permission::CostView,
         Permission::InvoiceCancel,
@@ -240,6 +245,7 @@ impl Permission {
         Permission::AuditView,
         Permission::SettingsEdit,
         Permission::PayrollManage,
+        Permission::EInvoice,
     ];
 
     /// Veritabanındaki ve API'deki adı, ör. `card.write`.
@@ -255,6 +261,7 @@ impl Permission {
             Permission::AuditView => "audit.view",
             Permission::SettingsEdit => "settings.edit",
             Permission::PayrollManage => "payroll.manage",
+            Permission::EInvoice => "invoice.e_invoice",
         }
     }
 }
@@ -273,6 +280,7 @@ impl Permission {
             Permission::AuditView => "Değişiklik geçmişini görme",
             Permission::SettingsEdit => "Firma ayarları",
             Permission::PayrollManage => "Personel ve maaş",
+            Permission::EInvoice => "e-Fatura kesme",
         }
     }
 
@@ -291,6 +299,9 @@ impl Permission {
             Permission::AuditView => "Bütün kullanıcıların işlemlerinin akışı.",
             Permission::SettingsEdit => "Unvan, vergi bilgileri, kur kuralı, uyarı eşikleri.",
             Permission::PayrollManage => "Personel kartları, maaş tahakkuku ve ödemesi.",
+            Permission::EInvoice => {
+                "İşletmenin Maliye hesabıyla e-Fatura kesme ve gelen e-Faturaları alma."
+            }
         }
     }
 }
@@ -424,6 +435,9 @@ pub struct PartyInput {
     pub swift: Option<String>,
     pub notes: Option<String>,
     pub is_active: bool,
+    /// Müşteri e-Fatura kullanıyor: faturası kesilirken e-Fatura seçili gelir.
+    #[serde(default)]
+    pub is_e_invoice_user: bool,
 }
 
 /// Cari kartı: `GET /api/v1/parties` öğesi ve `PUT` cevabı.
@@ -612,6 +626,9 @@ pub struct Settings {
     /// Firma logosu yüklendi mi (`GET /api/v1/branding`).
     #[serde(default)]
     pub has_logo: bool,
+    /// e-Fatura kesme açık mı. Kapalıysa arayüz e-Fatura'dan söz etmez.
+    #[serde(default)]
+    pub e_invoice: bool,
 }
 
 /// Giriş ekranında ve menüde görünen firma: `GET /api/v1/branding` (oturum istemez).
@@ -892,8 +909,11 @@ pub struct SalesInvoice {
     pub status: DocumentStatus,
     /// Program numarası (`KM-2026-00236`); kesinleşince verilir.
     pub invoice_no: Option<String>,
-    /// Matbu form numarası; kesinleşince yazılır.
+    /// Matbu form numarası; kesinleşince yazılır. e-Fatura'da yok.
     pub form_no: Option<u32>,
+    /// e-Fatura olarak kesilen (ya da gönderimi yarım kalan) faturanın Maliye bilgisi.
+    #[serde(default)]
+    pub e_invoice: Option<EInvoiceInfo>,
     pub customer_id: Uuid,
     pub customer_name: String,
     pub invoice_date: Date,
@@ -957,6 +977,11 @@ pub struct SalesInvoiceSummary {
     pub status: DocumentStatus,
     pub invoice_no: Option<String>,
     pub form_no: Option<u32>,
+    /// e-Fatura numarası; matbu faturada yok.
+    #[serde(default)]
+    pub e_invoice_no: Option<String>,
+    #[serde(default)]
+    pub e_invoice_status: Option<EInvoiceStatus>,
     pub customer_id: Uuid,
     pub customer_name: String,
     pub invoice_date: Date,
@@ -1018,6 +1043,9 @@ pub struct PostPreview {
     pub shortages: Vec<Shortage>,
     /// Faturaya kesinleşince verilecek numaranın tahmini (`KM-2026-00236`).
     pub next_invoice_no: String,
+    /// e-Fatura kesme açıksa seçenek; yoksa yalnız matbu form vardır.
+    #[serde(default)]
+    pub e_invoice: Option<EInvoiceOffer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

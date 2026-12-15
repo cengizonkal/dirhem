@@ -28,7 +28,7 @@ tokio::task_local! {
     pub static CLIENT_IP: Option<IpAddr>;
 }
 
-fn client_ip() -> Option<IpAddr> {
+pub(crate) fn client_ip() -> Option<IpAddr> {
     CLIENT_IP.try_with(|ip| *ip).ok().flatten()
 }
 

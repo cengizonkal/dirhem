@@ -506,7 +506,7 @@ async fn invoice_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         Uuid,
         Date,
         Option<String>,
-        Option<i32>,
+        Option<String>,
         Uuid,
         String,
         String,
@@ -518,7 +518,12 @@ async fn invoice_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         Decimal,
         Decimal,
     )> = sqlx::query_as(
-        "SELECT i.id, i.invoice_date, i.invoice_no, i.form_no, p.id, p.name, i.currency,
+        "SELECT i.id, i.invoice_date, i.invoice_no,
+                coalesce(i.form_no::text,
+                         (SELECT e.number FROM e_invoices e
+                           WHERE e.invoice_id = i.id AND e.environment = 'production'
+                             AND e.status <> 'failed')),
+                p.id, p.name, i.currency,
                 i.rate_try, i.gross_amount, i.status, i.cancel_reason,
                 coalesce(sum(l.credit_try - l.debit_try) FILTER (WHERE l.account_id =
                     (SELECT account_id FROM posting_rules WHERE rule_key = 'sales.revenue')), 0),
@@ -562,7 +567,7 @@ async fn invoice_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
                 Row::new(vec![
                     Cell::Date(date),
                     Cell::link(no.unwrap_or_default(), format!("/satis/{id}")),
-                    form_no.map_or(Cell::Empty, count),
+                    form_no.map_or(Cell::Empty, Cell::text),
                     party_cell(Some(customer_id), &customer),
                     Cell::text(currency),
                     Cell::Number(rate.normalize()),
@@ -594,7 +599,7 @@ async fn invoice_list(ctx: &Ctx<'_>) -> Result<ReportTable, ApiError> {
         columns: vec![
             Column::new("Tarih", ColumnKind::Date),
             Column::new("Fatura no", ColumnKind::Text),
-            Column::new("Matbu no", ColumnKind::Integer),
+            Column::new("Matbu / e-Fatura no", ColumnKind::Text),
             Column::new("Müşteri", ColumnKind::Text),
             Column::new("Para birimi", ColumnKind::Text),
             Column::new("Kur", ColumnKind::Rate),

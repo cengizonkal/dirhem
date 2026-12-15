@@ -38,7 +38,7 @@ Her madde bir konudur; iş paketlerine bölünmemiştir.
   - Ne gerektirir: verilen çek kartı ve durumları, 103 Verilen Çekler hesabı, vade takibine eklenmesi.
 - [ ] **E-fatura entegrasyonu.**
   - Ne zaman gündeme gelir: KKTC'de e-fatura zorunlu olursa.
-  - Ne gerektirir: o günkü mevzuat ve servis sağlayıcıya göre tasarlanır. Bugünden bilinmiyor.
+  - Ne gerektirir: 15.12.2026'da planlandı: [e-Fatura planı](../e-fatura-plani.md). Sistem isteğe bağlı kullanılabiliyor; işletmenin Daire'ye başvurması gerekir.
 
 - [ ] **OpenAPI dokümanı (`utoipa`) ve doğrulama kütüphanesi (`garde`).** Faz 1'den taşındı. Dışarıdan bir program (muhasebe yazılımı, e-fatura aracısı) API'ye bağlanacaksa açılır; bugün tek istemci kendi arayüzümüzdür ve sözleşmeyi ortak tipler korur.
 

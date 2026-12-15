@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use dirhem_server::config::Config;
 use dirhem_server::migrations::{self, MIGRATOR};
-use dirhem_server::{AppState, admin, app, app_with_web, rates, weekly};
+use dirhem_server::{AppState, admin, app, app_with_web, e_invoice, rates, weekly};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -147,7 +147,16 @@ async fn serve(config: Config, db: PgPool) -> Result<(), AnyError> {
         .with_backup_dir(config.backup_dir.clone())
         .with_database_url(Some(config.database_url.clone()))
         .with_release(dirhem_server::update::running_release())
-        .with_update(config.update.clone());
+        .with_update(config.update.clone())
+        .with_secret_dir(config.secret_dir.clone())
+        .with_e_invoice(e_invoice::EInvoice::new(
+            std::sync::Arc::new(e_invoice::client::Curl),
+            config.e_invoice_url.clone(),
+        ));
+    if let Some(url) = &config.e_invoice_url {
+        tracing::warn!("DIRHEM_E_INVOICE_URL: e-Fatura Maliye'ye değil {url} adresine gider");
+    }
+    tokio::spawn(e_invoice::jobs::run(state.clone()));
     let router = match &config.web_dir {
         Some(dir) => {
             if !dir.join("index.html").is_file() {

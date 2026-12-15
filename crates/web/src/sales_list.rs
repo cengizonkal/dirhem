@@ -3,7 +3,7 @@
 //! faturaları ("eski program" rozetiyle) Dirhem'in faturalarının altındadır: hepsi geçişten
 //! öncedir.
 
-use dirhem_api_types::{DocumentStatus, SalesInvoiceSummary};
+use dirhem_api_types::{DocumentStatus, EInvoiceStatus, SalesInvoiceSummary};
 use dirhem_domain::{Currency, format};
 use leptos::prelude::*;
 use leptos_router::components::A;
@@ -200,6 +200,16 @@ pub fn SalesList() -> impl IntoView {
     }
 }
 
+/// Maliye'nin henüz kabul etmediği e-Fatura'nın rozeti; kabul edilende rozet yoktur.
+pub fn e_invoice_badge(status: EInvoiceStatus) -> Option<AnyView> {
+    let text = match status {
+        EInvoiceStatus::Sending | EInvoiceStatus::Waiting => "Maliye onayı bekliyor",
+        EInvoiceStatus::Refused => "Maliye reddetti",
+        EInvoiceStatus::Accepted | EInvoiceStatus::Cancelled => return None,
+    };
+    Some(view! { <Badge text tone=Tone::Warning /> }.into_any())
+}
+
 /// Listedeki fatura: solda numara, durum, ödeme, müşteri ve tarihler; sağda tutar.
 /// Taslağın numarası yoktur: bağlantı "Taslak fatura" der, durum rozeti tekrar edilmez.
 #[component]
@@ -216,6 +226,10 @@ fn InvoiceCard(invoice: SalesInvoiceSummary) -> impl IntoView {
         Some(format::date(invoice.invoice_date)),
         Some(format!("vade {}", format::date(invoice.due_date))),
         invoice.form_no.map(|n| format!("matbu no {n}")),
+        invoice
+            .e_invoice_no
+            .as_ref()
+            .map(|no| format!("e-Fatura {no}")),
     ]
     .into_iter()
     .flatten()
@@ -227,6 +241,7 @@ fn InvoiceCard(invoice: SalesInvoiceSummary) -> impl IntoView {
                 <A href=href attr:class=CARD_LINK>{number}</A>
                 {(!draft).then(|| status_badge(invoice.status))}
                 {paid}
+                {invoice.e_invoice_status.and_then(e_invoice_badge)}
                 <p class="mt-0.5 text-sm text-slate-700">{invoice.customer_name}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{details}</p>
             </div>

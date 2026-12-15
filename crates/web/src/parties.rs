@@ -1046,6 +1046,10 @@ fn CardDetails(
     };
     add("Vergi dairesi", fields.tax_office);
     add("Vergi no", fields.tax_no);
+    add(
+        "e-Fatura",
+        fields.is_e_invoice_user.then(|| "Kullanıyor".to_owned()),
+    );
     add("Telefon", fields.phone);
     add("E-posta", fields.email);
     add("Adres", fields.address);
@@ -1226,6 +1230,16 @@ fn PartyForm(
     let origin = RwSignal::new(start.as_ref().and_then(|p| p.supplier_origin));
     let terms = RwSignal::new(start.as_ref().and_then(|p| p.supplier_payment_terms));
     let is_active = RwSignal::new(start.as_ref().is_none_or(|p| p.is_active));
+    let is_e_invoice_user = RwSignal::new(start.as_ref().is_some_and(|p| p.is_e_invoice_user));
+    // Firma e-Fatura kesmiyorsa kart e-Fatura'dan söz etmez (işaretli kart dışında).
+    let settings = LocalResource::new(api::settings);
+    let asks_e_invoice = Signal::derive(move || {
+        is_e_invoice_user.get()
+            || settings
+                .get()
+                .and_then(Result::ok)
+                .is_some_and(|settings| settings.e_invoice)
+    });
 
     let errors = FormErrors::new();
     let general_error = RwSignal::new(None::<String>);
@@ -1346,6 +1360,7 @@ fn PartyForm(
                 swift: optional_text(&swift.get_untracked()),
                 notes: optional_text(&notes.get_untracked()),
                 is_active: is_active.get_untracked(),
+                is_e_invoice_user: customer && is_e_invoice_user.get_untracked(),
             };
             errors.clear();
             busy.set(true);
@@ -1460,6 +1475,13 @@ fn PartyForm(
             <Show when=move || is_customer.get()>
                 <fieldset class="space-y-3 rounded-lg border border-slate-200 p-3">
                     <legend class="px-1 text-sm font-semibold text-slate-700">"Müşteri"</legend>
+                    <Show when=move || asks_e_invoice.get()>
+                        <Checkbox
+                            label="e-Fatura kullanıyor"
+                            checked=is_e_invoice_user
+                            hint="(vergi no alanına 9 haneli VKN yazılır)"
+                        />
+                    </Show>
                     <TextField
                         label="Varsayılan iskonto (%)"
                         value=discount

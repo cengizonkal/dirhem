@@ -145,6 +145,7 @@ const GROUPS: &[Group] = &[
         icon: Icon::Settings,
         items: &[
             guarded("Firma ayarları", "/ayarlar", Permission::SettingsEdit),
+            guarded("e-Fatura", "/e-fatura", Permission::SettingsEdit),
             guarded("Kullanıcılar", "/kullanicilar", Permission::UserManage),
             guarded("Roller ve izinler", "/roller", Permission::UserManage),
             guarded("Değişiklik geçmişi", "/gecmis", Permission::AuditView),

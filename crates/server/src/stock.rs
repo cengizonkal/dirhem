@@ -184,17 +184,21 @@ async fn search(
         Uuid,
         Option<String>,
         Option<i32>,
+        Option<String>,
         String,
         String,
         Date,
         Decimal,
         String,
     )> = sqlx::query_as(
-        "SELECT i.id, i.invoice_no, i.form_no, i.status, p.name, i.invoice_date,
+        "SELECT i.id, i.invoice_no, i.form_no, e.number, i.status, p.name, i.invoice_date,
                     i.gross_amount, i.currency
                FROM sales_invoices i JOIN parties p ON p.id = i.customer_id
+               LEFT JOIN e_invoices e ON e.invoice_id = i.id AND e.environment = 'production'
+                                     AND e.status <> 'failed'
               WHERE i.status <> 'draft'
-                AND (i.invoice_no ILIKE '%' || $1 || '%' OR i.form_no::text = $1)
+                AND (i.invoice_no ILIKE '%' || $1 || '%' OR i.form_no::text = $1
+                     OR e.number ILIKE '%' || $1 || '%')
               ORDER BY i.invoice_date DESC, i.invoice_no DESC
               LIMIT 8",
     )
@@ -275,25 +279,28 @@ async fn search(
         invoices: invoices
             .into_iter()
             .map(
-                |(id, no, form_no, status, customer, date, gross, currency)| SearchHit {
-                    id,
-                    label: format!(
-                        "{}{} · {customer}",
-                        no.unwrap_or_default(),
-                        form_no
-                            .map(|n| format!(" · matbu no {n}"))
-                            .unwrap_or_default()
-                    ),
-                    detail: format!(
-                        "Fatura · {} · {} {currency}{}",
-                        dirhem_domain::format::date(date),
-                        dirhem_domain::format::decimal(gross, 2),
-                        if status == "cancelled" {
-                            " · iptal"
-                        } else {
-                            ""
-                        }
-                    ),
+                |(id, no, form_no, e_invoice_no, status, customer, date, gross, currency)| {
+                    SearchHit {
+                        id,
+                        label: format!(
+                            "{}{} · {customer}",
+                            no.unwrap_or_default(),
+                            form_no
+                                .map(|n| format!(" · matbu no {n}"))
+                                .or_else(|| e_invoice_no.map(|no| format!(" · e-Fatura {no}")))
+                                .unwrap_or_default()
+                        ),
+                        detail: format!(
+                            "Fatura · {} · {} {currency}{}",
+                            dirhem_domain::format::date(date),
+                            dirhem_domain::format::decimal(gross, 2),
+                            if status == "cancelled" {
+                                " · iptal"
+                            } else {
+                                ""
+                            }
+                        ),
+                    }
                 },
             )
             .collect(),

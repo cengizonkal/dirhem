@@ -318,6 +318,7 @@ mod tests {
         "/bekleyen",
         "/kurlar",
         "/ayarlar",
+        "/e-fatura",
         "/kurulum",
         "/gecmis",
         "/kullanicilar",

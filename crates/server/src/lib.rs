@@ -11,6 +11,7 @@ pub mod cheques;
 pub mod config;
 pub mod dashboard;
 pub mod delivery;
+pub mod e_invoice;
 pub mod erase;
 pub mod error;
 pub mod expenses;
@@ -81,6 +82,10 @@ pub struct AppState {
     /// Veritabanının adresi (`DATABASE_URL`): arayüzden yedek indirmek için `pg_dump`'a
     /// verilir. Yoksa yedek indirilemez.
     pub database_url: Option<String>,
+    /// Maliye bağlantısı (`e_invoice`).
+    pub e_invoice: std::sync::Arc<e_invoice::EInvoice>,
+    /// Maliye parolasının anahtarı buradadır; yedeğe girmez.
+    pub secret_dir: std::path::PathBuf,
 }
 
 impl AppState {
@@ -94,7 +99,19 @@ impl AppState {
             release: None,
             update: None,
             database_url: None,
+            e_invoice: e_invoice::EInvoice::new(std::sync::Arc::new(e_invoice::client::Curl), None),
+            secret_dir: std::env::temp_dir().join("dirhem-gizli"),
         }
+    }
+
+    pub fn with_e_invoice(mut self, e_invoice: std::sync::Arc<e_invoice::EInvoice>) -> Self {
+        self.e_invoice = e_invoice;
+        self
+    }
+
+    pub fn with_secret_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.secret_dir = dir;
+        self
     }
 
     pub fn with_database_url(mut self, url: Option<String>) -> Self {
@@ -147,6 +164,7 @@ pub fn app(state: AppState) -> Router {
         .merge(sales::protected_routes())
         .merge(quotes::protected_routes())
         .merge(delivery::protected_routes())
+        .merge(e_invoice::protected_routes())
         .merge(prices::protected_routes())
         .merge(purchases::protected_routes())
         .merge(imports::protected_routes())

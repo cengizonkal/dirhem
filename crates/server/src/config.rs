@@ -21,6 +21,11 @@ pub struct Config {
     /// Pi'de `deploy/pi/setup.sh` yazar). İkisi de tanımlı değilse güncelleme sayfası yalnızca
     /// sürümü gösterir.
     pub update: Option<crate::update::Paths>,
+    /// Maliye parolasının anahtarının dizini (`DIRHEM_SECRET_DIR`, Pi'de `/var/lib/dirhem/gizli`).
+    /// Belge eklerinden ayrıdır: gece yedeğine girmez.
+    pub secret_dir: PathBuf,
+    /// Sahte Maliye'nin adresi (`DIRHEM_E_INVOICE_URL`); yalnız uçtan uca testler verir.
+    pub e_invoice_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -78,6 +83,8 @@ impl Config {
             }),
             _ => None,
         };
+        let secret_dir = directory("DIRHEM_SECRET_DIR").unwrap_or_else(|| PathBuf::from("gizli"));
+        let e_invoice_url = lookup("DIRHEM_E_INVOICE_URL").filter(|url| !url.trim().is_empty());
         Ok(Self {
             database_url,
             bind,
@@ -86,6 +93,8 @@ impl Config {
             files_dir,
             backup_dir,
             update,
+            secret_dir,
+            e_invoice_url,
         })
     }
 }

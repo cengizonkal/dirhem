@@ -17,6 +17,7 @@ mod company_ui;
 mod customer_prices;
 mod delivery_pages;
 mod dues_page;
+mod e_invoice_page;
 mod erase_page;
 mod errors_page;
 mod expenses_page;

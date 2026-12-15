@@ -52,19 +52,25 @@ pub async fn load_in(connection: &mut sqlx::PgConnection) -> Result<Settings, Ap
     .await?;
     // Dirhem'deki ilk kayıt (ters kayıtlar sayılmaz); logo; bu yıl numara alan fatura (önek
     // yıl içinde değişmez).
-    let (books_start, has_logo, invoice_prefix_locked): (Option<Date>, bool, bool) =
-        sqlx::query_as(
-            "SELECT (SELECT min(entry_date) FROM journal_entries WHERE reverses_id IS NULL),
+    #[allow(clippy::type_complexity)]
+    let (books_start, has_logo, invoice_prefix_locked, e_invoice): (
+        Option<Date>,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT (SELECT min(entry_date) FROM journal_entries WHERE reverses_id IS NULL),
                     EXISTS (SELECT 1 FROM company_logo),
                     EXISTS (SELECT 1 FROM sales_invoices
                              WHERE invoice_no IS NOT NULL
                                AND invoice_date >= date_trunc('year',
                                        now() AT TIME ZONE coalesce(
                                            (SELECT timezone FROM company_settings),
-                                           'Europe/Nicosia'))::date)",
-        )
-        .fetch_one(&mut *connection)
-        .await?;
+                                           'Europe/Nicosia'))::date),
+                    EXISTS (SELECT 1 FROM e_invoice_accounts WHERE enabled)",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
     let Some((
         legal_name,
         short_name,
@@ -104,6 +110,7 @@ pub async fn load_in(connection: &mut sqlx::PgConnection) -> Result<Settings, Ap
             books_start,
             invoice_prefix_locked,
             has_logo,
+            e_invoice,
         });
     };
     let corrupt = |what: &str| ApiError::internal(format!("firma ayarları: geçersiz {what}"));
@@ -135,6 +142,7 @@ pub async fn load_in(connection: &mut sqlx::PgConnection) -> Result<Settings, Ap
         books_start,
         invoice_prefix_locked,
         has_logo,
+        e_invoice,
     })
 }
 
