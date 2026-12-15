@@ -20,7 +20,7 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_location, use_navigate};
+use leptos_router::hooks::{use_location, use_navigate, use_query_map};
 use rust_decimal::Decimal;
 use time::Date;
 use uuid::Uuid;
@@ -1155,7 +1155,7 @@ fn PartyEditor(party: Option<Party>, lookups: Lookups) -> impl IntoView {
     }
 }
 
-/// Cari ekleme ve düzenleme formu. `party` yoksa yeni caridir. `party` yoksa yeni caridir.
+/// Cari ekleme ve düzenleme formu. `party` yoksa yeni caridir.
 #[component]
 fn PartyForm(
     party: Option<Party>,
@@ -1170,9 +1170,17 @@ fn PartyForm(
     let text = |value: Option<&String>| RwSignal::new(value.cloned().unwrap_or_default());
     let field = |pick: fn(&PartyInput) -> Option<&String>| text(start.as_ref().and_then(pick));
 
-    let name = text(start.as_ref().map(|p| &p.name));
-    let is_customer = RwSignal::new(start.as_ref().is_none_or(|p| p.is_customer));
-    let is_supplier = RwSignal::new(start.as_ref().is_some_and(|p| p.is_supplier));
+    // Belgedeki "Yeni müşteri aç" aranan unvanı ve türü adreste gönderir
+    // (`party_search::new_party_href`).
+    let (asked_name, asked_supplier) = use_query_map().with_untracked(|q| {
+        (
+            q.get("unvan").filter(|_| creating),
+            creating && q.get("tur").as_deref() == Some("tedarikci"),
+        )
+    });
+    let name = text(start.as_ref().map(|p| &p.name).or(asked_name.as_ref()));
+    let is_customer = RwSignal::new(start.as_ref().map_or(!asked_supplier, |p| p.is_customer));
+    let is_supplier = RwSignal::new(start.as_ref().map_or(asked_supplier, |p| p.is_supplier));
     let tax_office = field(|p| p.tax_office.as_ref());
     let tax_no = field(|p| p.tax_no.as_ref());
     let address = field(|p| p.address.as_ref());

@@ -37,6 +37,7 @@ mod opening_item_page;
 mod opening_page;
 mod page;
 mod parties;
+mod party_search;
 mod payments_page;
 mod payroll_page;
 mod period_end_page;

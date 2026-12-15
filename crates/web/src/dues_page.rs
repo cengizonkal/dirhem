@@ -462,7 +462,7 @@ fn StatementView(requested: Memo<Option<Uuid>>, open: Memo<bool>) -> impl IntoVi
         </div>
         <div class="mt-3 grid gap-4 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-4">
             <div class="sm:col-span-2">
-                <PartyPicker label="Cari" role=PartyRole::All selected=party />
+                <PartyPicker label="Cari" role=PartyRole::All selected=party filter=true />
             </div>
             <Field label="Para birimi" error=no_error()>
                 <select class=INPUT on:change=move |event| currency.set(event_target_value(&event))>

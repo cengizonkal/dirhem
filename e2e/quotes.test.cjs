@@ -66,6 +66,25 @@ const { chromium, exe, BASE, out } = require('./lib.cjs');
     await page.waitForURL('**/teklifler/yeni');
     await page.getByRole('heading', { name: /Yeni teklif/ }).waitFor();
     const box = page.getByRole('searchbox', { name: 'Müşteri' });
+    // Aranan müşteri yoksa cari formu yeni sekmede, unvan ve tür dolu açılır. Kaydedip dönünce
+    // kutu yeni müşteriyi bulur; teklif sayfası olduğu gibi kalır.
+    await box.fill('Kısa Yol & Kliniği');
+    await page.getByText('"Kısa Yol & Kliniği" bulunamadı.').waitFor();
+    // Klavyeyle de ulaşılır: Tab bağlantıya geçer, liste açık kalır.
+    await box.press('Tab');
+    await page.waitForTimeout(300);
+    const shortcut = page.getByRole('link', { name: 'Yeni müşteri aç' });
+    if (!(await shortcut.evaluate(link => link === document.activeElement))) throw new Error('Tab "Yeni müşteri aç"a geçmedi');
+    const [form] = await Promise.all([page.context().waitForEvent('page'), shortcut.press('Enter')]);
+    await form.getByRole('heading', { name: 'Yeni cari' }).waitFor();
+    if (await form.getByLabel('Unvan').inputValue() !== 'Kısa Yol & Kliniği') throw new Error('unvan dolu gelmedi');
+    if (!(await form.getByLabel('Müşteri', { exact: true }).isChecked())) throw new Error('"Müşteri" işaretli değil');
+    if (await form.getByLabel('Tedarikçi', { exact: true }).isChecked()) throw new Error('"Tedarikçi" işaretli');
+    await form.getByRole('button', { name: 'Kaydet' }).click();
+    await form.getByText('Cari eklendi: Kısa Yol & Kliniği').waitFor();
+    await form.close();
+    await box.focus();
+    await page.getByRole('option', { name: /Kısa Yol & Kliniği/ }).waitFor();
     await box.fill('ışık');
     await page.getByRole('option', { name: /Işık Tüp Bebek/ }).dispatchEvent('mousedown');
     await page.waitForFunction(() => document.querySelector('input[aria-label="Müşteri"]').placeholder.includes('Işık'));

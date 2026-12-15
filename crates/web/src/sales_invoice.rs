@@ -29,6 +29,7 @@ use crate::api::Fetch as _;
 use crate::api::{self, PartyRole};
 use crate::delivery_pages::InvoiceDelivery;
 use crate::history::CardHistory;
+use crate::party_search::PartySearch;
 use crate::sales_list::{payment_badge, status_badge};
 use crate::ui::{
     ACTION_BAR, BackLink, Badge, Confirm, ConfirmButton, DANGER_BUTTON, DateWarnings, ErrorAlert,
@@ -915,103 +916,19 @@ fn Editor(
 // Müşteri seçimi
 // ---------------------------------------------------------------------------
 
+/// Müşteri arama ve seçme (`PartySearch`). Seçimi çağıran `on_pick`te yazar.
 #[component]
 pub(crate) fn CustomerPicker(
     selected: RwSignal<Option<CustomerChoice>>,
     on_pick: Callback<Party>,
 ) -> impl IntoView {
-    let query = RwSignal::new(String::new());
-    let open = RwSignal::new(false);
-    let results = LocalResource::new(move || {
-        let text = query.get();
-        async move {
-            if !open.get_untracked() {
-                return Vec::new();
-            }
-            api::parties(text, PartyRole::Customer, false)
-                .await
-                .unwrap_or_default()
-        }
-    });
-    let pick = move |party: Party| {
-        open.set(false);
-        query.set(String::new());
-        on_pick.run(party);
-    };
     view! {
-        <div class="relative">
-            <span class="text-sm font-medium text-slate-700">"Müşteri"</span>
-            <input
-                type="search"
-                aria-label="Müşteri"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder=move || {
-                    selected.get().map_or_else(|| "Unvan ya da vergi no ile arayın".to_owned(), |c| c.name)
-                }
-                prop:value=move || query.get()
-                on:input=move |event| {
-                    open.set(true);
-                    query.set(event_target_value(&event));
-                }
-                on:focus=move |_| {
-                    open.set(true);
-                    results.refetch();
-                }
-                on:blur=move |_| {
-                    set_timeout(move || open.set(false), std::time::Duration::from_millis(150))
-                }
-                on:keydown=move |event: ev::KeyboardEvent| {
-                    if event.key() == "Enter" {
-                        event.prevent_default();
-                        if let Some(first) = results.get_untracked().and_then(|r| r.into_iter().next()) {
-                            pick(first);
-                        }
-                    }
-                }
-                class=move || {
-                    format!(
-                        "{INPUT} mt-1 {}",
-                        if selected.with(Option::is_some) { "placeholder:text-slate-900 placeholder:font-medium" } else { "" },
-                    )
-                }
-            />
-            <Show when=move || open.get()>
-                <ul class="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg">
-                    {move || {
-                        let list = results.get().unwrap_or_default();
-                        if list.is_empty() {
-                            return view! { <li class="px-3 py-2 text-slate-500">"Müşteri bulunamadı."</li> }
-                                .into_any();
-                        }
-                        list.into_iter()
-                            .map(|party| {
-                                let name = party.fields.name.clone();
-                                let detail = party
-                                    .fields
-                                    .default_currency
-                                    .map(|c| c.to_string())
-                                    .unwrap_or_default();
-                                view! {
-                                    <li
-                                        role="option"
-                                        class="cursor-pointer px-3 py-2 hover:bg-sky-50"
-                                        on:mousedown=move |event| {
-                                            event.prevent_default();
-                                            pick(party.clone());
-                                        }
-                                    >
-                                        <span class="font-medium">{name}</span>
-                                        <span class="ml-2 text-xs text-slate-500">{detail}</span>
-                                    </li>
-                                }
-                            })
-                            .collect_view()
-                            .into_any()
-                    }}
-                </ul>
-            </Show>
-        </div>
+        <PartySearch
+            label="Müşteri"
+            role=PartyRole::Customer
+            chosen=Signal::derive(move || selected.get().map(|c| c.name))
+            on_pick
+        />
     }
 }
 

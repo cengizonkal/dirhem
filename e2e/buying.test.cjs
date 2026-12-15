@@ -98,8 +98,9 @@ const { chromium, exe, BASE, out, overflow, action, hasAction, actionHref, actio
     await input.click();
     await input.fill('Olmayan Tedarikçi');
     await page.getByText('"Olmayan Tedarikçi" bulunamadı.').waitFor();
-    const link = page.getByRole('link', { name: 'Yeni cari aç' });
-    if (await link.getAttribute('href') !== '/cariler/yeni' || await link.getAttribute('target') !== '_blank') throw new Error('yeni cari bağlantısı');
+    const link = page.getByRole('link', { name: 'Yeni tedarikçi aç' });
+    const href = new URL(await link.getAttribute('href'), BASE);
+    if (href.pathname !== '/cariler/yeni' || href.searchParams.get('unvan') !== 'Olmayan Tedarikçi' || href.searchParams.get('tur') !== 'tedarikci' || await link.getAttribute('target') !== '_blank') throw new Error('yeni cari bağlantısı: ' + href);
     await page.getByText(/Cariyi kaydedin, sonra burada yeniden arayın/).waitFor();
     await input.fill('');
     await page.getByLabel('Tedarikçinin fatura no').click();

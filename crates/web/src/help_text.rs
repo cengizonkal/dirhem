@@ -544,6 +544,7 @@ static EXPENSE_NEW: Topic = Topic {
         "Ödenen hesabın para birimi giderin para birimiyle aynı olmalıdır. Para birimini \
          değiştirirseniz, hesabı yeniden seçin.",
         "Yalnız aktif kategorileri seçebilirsiniz.",
+        NEW_SUPPLIER,
         "Kategorilerin KDV oranları 2025 KDV Oranları Tüzüğü'ne göre girildi. Örnek: yemek %5, \
          akaryakıt %10, araç bakımı %16. Oranı \"Gider kategorileri\" sekmesinde \
          değiştirebilirsiniz.",
@@ -1280,6 +1281,16 @@ static SALES: Topic = Topic {
     ],
 };
 
+/// Müşteri kutusundaki "Yeni müşteri aç" (`party_search`): satış faturası, teklif, tahsilat.
+const NEW_CUSTOMER: &str = "Müşteri listede yoksa, \"Yeni müşteri aç\"a basın. Cari formu yeni \
+    sekmede açılır ve yazdığınız unvan formda hazır gelir. Cariyi kaydedin. Sonra müşteriyi bu \
+    sayfada yeniden arayın.";
+
+/// Tedarikçi kutusundaki "Yeni tedarikçi aç": alış, masraf fişi, ödeme.
+const NEW_SUPPLIER: &str = "Tedarikçi listede yoksa, \"Yeni tedarikçi aç\"a basın. Cari formu yeni \
+    sekmede açılır ve yazdığınız unvan formda hazır gelir. Cariyi kaydedin. Sonra tedarikçiyi bu \
+    sayfada yeniden arayın.";
+
 static SALES_INVOICE: Topic = Topic {
     title: "Satış faturası",
     about: "Faturayı önce taslak olarak hazırlarsınız, sonra kesersiniz. Kesilen fatura numara alır \
@@ -1396,6 +1407,7 @@ static SALES_INVOICE: Topic = Topic {
          önce \"Taslağı kaydet\" düğmesine basın.",
         "Klavye: Enter tuşu bir sonraki kutuya geçer. Ürün aramada ↑ ve ↓ tuşları sonuçlar \
          arasında gezer. Enter seçili sonucu ekler. Shift+Enter seçili sonucu işaretler.",
+        NEW_CUSTOMER,
         "Cari sayfasından açılan yeni faturada müşteri seçili gelir.",
     ],
     related: &[
@@ -1510,6 +1522,7 @@ static QUOTE: Topic = Topic {
         "Teklif stoğu değiştirmez ve muhasebe kaydı yazmaz. Mal, fatura kesilince stoktan düşer.",
         "Kalemde miktar kutusunun altında stoktaki adet yazar. Miktar stoktan fazlaysa, yazı \
          turuncu olur.",
+        NEW_CUSTOMER,
         "Cari sayfasından açılan yeni teklifte müşteri seçili gelir.",
         "Reddedilen bir teklifi faturaya dönüştürmek için önce \"Kabul edildi\" düğmesine basın.",
         "Tekliften açılan faturayı silerseniz ya da iptal ederseniz, teklifi yeniden faturaya \
@@ -1687,6 +1700,8 @@ static PAYMENT: Topic = Topic {
         "Bir alan eksik ya da yanlışsa, Dirhem bütün hataları bir seferde gösterir. Her hata \
          kendi alanının altında yazar. Alttaki kutu kaç yerde düzeltme gerektiğini söyler.",
         "Faturanın sayfasından geldiyseniz, cari ve faturanın açık tutarı hazır gelir.",
+        NEW_CUSTOMER,
+        NEW_SUPPLIER,
         "Çevirme kuru yokken Dirhem eşlenen tutarı hesaplayamaz. Bu durumda avans kaldığını \
          söylemez. Önce kuru yazın.",
         "Kapatılan tutar faturanın açık tutarını aşamaz. Kapatılan tutarların toplamı da ödeme \
@@ -2082,8 +2097,7 @@ static PURCHASE_INVOICE: Topic = Topic {
          farkı mal çıkarır. Önce o çıkışları geri alın.",
         "Ürün sayfasındaki \"Alış faturası gir\" düğmesiyle geldiyseniz, o ürün kalem olarak \
          hazırdır.",
-        "Tedarikçi listede yoksa, \"Yeni cari aç\"a basın. Cari formu yeni sekmede açılır ve bu \
-         sayfa olduğu gibi kalır. Cariyi kaydedin. Sonra tedarikçiyi bu sayfada yeniden arayın.",
+        NEW_SUPPLIER,
         "Eksik ya da yanlış alanlar varsa, Dirhem hepsini birden gösterir. Her hata kendi \
          kutusunun altında kırmızı yazar.",
         "Kaydedilmemiş bir değişiklik varken sayfadan çıkarsanız, Dirhem önce sorar.",

@@ -355,10 +355,10 @@ fn ReportScreen(info: ReportInfo) -> impl IntoView {
             })}
             {info.filters.iter().map(|filter| match filter {
                 ReportFilter::Customer => view! {
-                    <div class="w-64"><PartyPicker label="Müşteri" role=PartyRole::Customer selected=customer /></div>
+                    <div class="w-64"><PartyPicker label="Müşteri" role=PartyRole::Customer selected=customer filter=true /></div>
                 }.into_any(),
                 ReportFilter::Supplier => view! {
-                    <div class="w-64"><PartyPicker label="Tedarikçi" role=PartyRole::Supplier selected=supplier /></div>
+                    <div class="w-64"><PartyPicker label="Tedarikçi" role=PartyRole::Supplier selected=supplier filter=true /></div>
                 }.into_any(),
                 ReportFilter::Product => view! {
                     <div class="w-72 text-sm text-slate-600">

@@ -1,7 +1,7 @@
 //! Alış ve stok ekranlarının ortak parçaları: tarih yardımcıları, cari seçici, durum rozeti,
 //! belge ekleri, parti seçimi, SKT uyarısı.
 
-use dirhem_api_types::{Attachment, DocumentStatus, LotStock, Party, Permission};
+use dirhem_api_types::{Attachment, DocumentStatus, LotStock, Party};
 use dirhem_domain::format;
 use leptos::ev;
 use leptos::html;
@@ -12,7 +12,8 @@ use uuid::Uuid;
 
 use crate::api::{self, ApiError, PartyRole};
 use crate::api_buying;
-use crate::ui::{Badge, INPUT, SECONDARY_BUTTON, Toasts, Tone, can};
+use crate::party_search::PartySearch;
+use crate::ui::{Badge, SECONDARY_BUTTON, Toasts, Tone};
 
 /// İptal başlatan düğme ("İptal et"): kırmızı çerçeveli; asıl onay açılan bölümdedir.
 pub const CANCEL_BUTTON: &str = "rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-60";
@@ -132,8 +133,7 @@ impl PartyChoice {
     }
 }
 
-/// Aramalı cari seçici (tedarikçi ya da müşteri). Aranan cari yoksa "Yeni cari aç" cari
-/// formunu yeni sekmede açar: yarım belge kaybolmaz.
+/// Cari seçici (tedarikçi ya da müşteri): `PartySearch`.
 #[component]
 pub fn PartyPicker(
     label: &'static str,
@@ -143,156 +143,21 @@ pub fn PartyPicker(
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] error: Signal<Option<String>>,
 ) -> impl IntoView {
-    let can_cards = can(Permission::CardWrite);
-    let query = RwSignal::new(String::new());
-    let open = RwSignal::new(false);
-    // Sonuçlar hangi arama metnine ait, onunla birlikte tutulur: Enter yeni sonuç gelmeden
-    // basılırsa eski listeden seçim yapılmasın. Yüklenemeyen arama "bulunamadı" gibi
-    // görünmesin diye hata da tutulur.
-    let results = LocalResource::new(move || {
-        let text = query.get();
-        async move {
-            if !open.get_untracked() {
-                return (text, Ok(Vec::new()));
-            }
-            let list = api::parties(text.clone(), role, false)
-                .await
-                .map_err(|e| e.message());
-            (text, list)
-        }
-    });
-    let enter_pending = RwSignal::new(false);
-    let pick = move |party: Party| {
-        open.set(false);
-        query.set(String::new());
+    let picked = Callback::new(move |party: Party| {
         selected.set(Some(PartyChoice::from_party(&party)));
         if let Some(callback) = on_pick {
             callback.run(party);
         }
-    };
-    Effect::new(move |_| {
-        if !enter_pending.get() {
-            return;
-        }
-        if let Some((text, list)) = results.get()
-            && text == query.get_untracked()
-        {
-            enter_pending.set(false);
-            if let Some(first) = list.ok().and_then(|list| list.into_iter().next()) {
-                pick(first);
-            }
-        }
     });
     view! {
-        <div class="relative">
-            <span class="text-sm font-medium text-slate-700">{label}</span>
-            <input
-                type="search"
-                aria-label=label
-                autocomplete="off"
-                spellcheck="false"
-                disabled=move || disabled.get()
-                placeholder=move || {
-                    selected.get().map_or_else(|| "Unvan ile arayın".to_owned(), |c| c.name)
-                }
-                prop:value=move || query.get()
-                on:input=move |event| {
-                    enter_pending.set(false);
-                    open.set(true);
-                    query.set(event_target_value(&event));
-                }
-                on:focus=move |_| {
-                    open.set(true);
-                    results.refetch();
-                }
-                on:blur=move |_| {
-                    set_timeout(move || open.set(false), std::time::Duration::from_millis(150))
-                }
-                on:keydown=move |event: ev::KeyboardEvent| {
-                    if event.key() == "Enter" {
-                        event.prevent_default();
-                        enter_pending.set(true);
-                    }
-                }
-                aria-invalid=move || if error.with(Option::is_some) { "true" } else { "false" }
-                class=move || {
-                    format!(
-                        "{INPUT} mt-1 {}",
-                        if selected.with(Option::is_some) {
-                            "placeholder:text-slate-900 placeholder:font-medium"
-                        } else {
-                            ""
-                        },
-                    )
-                }
-            />
-            {move || error.get().map(|message| view! { <span class="block text-sm text-red-700">{message}</span> })}
-            <Show when=move || open.get()>
-                <ul class="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg">
-                    {move || {
-                        let list = match results.get().map(|(_, list)| list) {
-                            None => Vec::new(),
-                            Some(Err(message)) => {
-                                return view! {
-                                    <li role="alert" class="px-3 py-2 text-red-700">
-                                        {format!("Cariler yüklenemedi: {message}")}
-                                    </li>
-                                }
-                                    .into_any();
-                            }
-                            Some(Ok(list)) => list,
-                        };
-                        if list.is_empty() {
-                            let text = query.get().trim().to_owned();
-                            let missing = if text.is_empty() {
-                                "Cari bulunamadı.".to_owned()
-                            } else {
-                                format!("\"{text}\" bulunamadı.")
-                            };
-                            // Bağlantıya basmak kutunun odağını almasın: liste kapanmadan açılsın.
-                            return view! {
-                                <li role="status" class="px-3 py-2">
-                                    <p class="text-slate-700">{missing}</p>
-                                    <Show when=move || can_cards.get()>
-                                        <a
-                                            href="/cariler/yeni"
-                                            target="_blank"
-                                            rel="noopener"
-                                            class="mt-1 inline-block font-medium text-sky-800 hover:underline"
-                                            on:mousedown=|event| event.prevent_default()
-                                        >
-                                            "Yeni cari aç"
-                                        </a>
-                                        <p class="mt-1 text-xs text-slate-500">
-                                            "Cari formu yeni sekmede açılır; bu sayfa olduğu gibi kalır. Cariyi kaydedin, sonra burada yeniden arayın."
-                                        </p>
-                                    </Show>
-                                </li>
-                            }
-                                .into_any();
-                        }
-                        list.into_iter()
-                            .map(|party| {
-                                let name = party.fields.name.clone();
-                                view! {
-                                    <li
-                                        role="option"
-                                        class="cursor-pointer px-3 py-2 hover:bg-sky-50"
-                                        on:mousedown=move |event| {
-                                            event.prevent_default();
-                                            pick(party.clone());
-                                        }
-                                    >
-                                        {name}
-                                    </li>
-                                }
-                            })
-                            .collect_view()
-                            .into_any()
-                    }}
-                </ul>
-            </Show>
-        </div>
+        <PartySearch
+            label
+            role
+            chosen=Signal::derive(move || selected.get().map(|c| c.name))
+            on_pick=picked
+            disabled
+            error
+        />
     }
 }
 

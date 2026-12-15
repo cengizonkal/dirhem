@@ -5,7 +5,6 @@ use dirhem_api_types::{
     Attachment, MoneyAccount, MoneyAccountInput, MoneyAccountKind, Party, PaymentMethod,
 };
 use dirhem_domain::{Currency, format};
-use leptos::ev;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
@@ -14,8 +13,9 @@ use rust_decimal::Decimal;
 use time::{Date, Month};
 use uuid::Uuid;
 
-use crate::api::{self, PartyRole};
+use crate::api::PartyRole;
 use crate::api_money;
+use crate::party_search::PartySearch;
 use crate::ui::{
     DANGER_BUTTON, ErrorAlert, Field, INPUT, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, Toasts,
 };
@@ -165,7 +165,8 @@ impl PartyChoice {
     }
 }
 
-/// Aramalı cari seçimi. `role` müşteri ya da tedarikçi süzgecidir.
+/// Cari seçimi: `PartySearch`. `role` müşteri ya da tedarikçi süzgecidir; `filter` rapor ve
+/// ekstre süzgecinde "Yeni müşteri aç"ı kaldırır.
 #[component]
 pub fn PartyPicker(
     label: &'static str,
@@ -173,104 +174,20 @@ pub fn PartyPicker(
     selected: RwSignal<Option<PartyChoice>>,
     #[prop(optional, into)] disabled: Signal<bool>,
     #[prop(optional, into)] error: Signal<Option<String>>,
+    #[prop(optional)] filter: bool,
 ) -> impl IntoView {
-    let query = RwSignal::new(String::new());
-    let open = RwSignal::new(false);
-    let results = LocalResource::new(move || {
-        let text = query.get();
-        async move {
-            if !open.get_untracked() {
-                return Vec::new();
-            }
-            api::parties(text, role, false).await.unwrap_or_default()
-        }
-    });
-    let pick = move |party: Party| {
-        open.set(false);
-        query.set(String::new());
-        selected.set(Some(PartyChoice::from_party(&party)));
-    };
     view! {
-        <div class="relative">
-            <span class="text-sm font-medium text-slate-700">{label}</span>
-            <input
-                type="search"
-                aria-label=label
-                autocomplete="off"
-                spellcheck="false"
-                disabled=move || disabled.get()
-                aria-invalid=move || if error.with(Option::is_some) { "true" } else { "false" }
-                placeholder=move || {
-                    selected.get().map_or_else(|| "Unvan ya da vergi no ile arayın".to_owned(), |c| c.name)
-                }
-                prop:value=move || query.get()
-                on:input=move |event| {
-                    open.set(true);
-                    query.set(event_target_value(&event));
-                }
-                on:focus=move |_| {
-                    open.set(true);
-                    results.refetch();
-                }
-                on:blur=move |_| {
-                    set_timeout(move || open.set(false), std::time::Duration::from_millis(150))
-                }
-                on:keydown=move |event: ev::KeyboardEvent| {
-                    if event.key() == "Enter" {
-                        event.prevent_default();
-                        if let Some(first) = results.get_untracked().and_then(|r| r.into_iter().next()) {
-                            pick(first);
-                        }
-                    }
-                }
-                class=move || {
-                    format!(
-                        "{INPUT} mt-1 {}",
-                        if selected.with(Option::is_some) {
-                            "placeholder:text-slate-900 placeholder:font-medium"
-                        } else {
-                            ""
-                        },
-                    )
-                }
-            />
-            {move || error.get().map(|message| view! { <span class="block text-sm text-red-700">{message}</span> })}
-            <Show when=move || open.get()>
-                <ul class="absolute left-0 right-0 z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg">
-                    {move || {
-                        let list = results.get().unwrap_or_default();
-                        if list.is_empty() {
-                            return view! { <li class="px-3 py-2 text-slate-500">"Cari bulunamadı."</li> }
-                                .into_any();
-                        }
-                        list.into_iter()
-                            .map(|party| {
-                                let name = party.fields.name.clone();
-                                let detail = party
-                                    .fields
-                                    .default_currency
-                                    .map(|c| c.to_string())
-                                    .unwrap_or_default();
-                                view! {
-                                    <li
-                                        role="option"
-                                        class="cursor-pointer px-3 py-2 hover:bg-sky-50"
-                                        on:mousedown=move |event| {
-                                            event.prevent_default();
-                                            pick(party.clone());
-                                        }
-                                    >
-                                        <span class="font-medium">{name}</span>
-                                        <span class="ml-2 text-xs text-slate-500">{detail}</span>
-                                    </li>
-                                }
-                            })
-                            .collect_view()
-                            .into_any()
-                    }}
-                </ul>
-            </Show>
-        </div>
+        <PartySearch
+            label
+            role
+            chosen=Signal::derive(move || selected.get().map(|c| c.name))
+            on_pick=Callback::new(move |party: Party| {
+                selected.set(Some(PartyChoice::from_party(&party)));
+            })
+            disabled
+            error
+            filter
+        />
     }
 }
 
