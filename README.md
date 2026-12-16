@@ -28,6 +28,8 @@ cd crates/web && trunk serve       # arayüz: http://127.0.0.1:5173 (ayrı termi
 
 İlk açılışta "Hoş geldiniz" formu ilk yöneticiyi açar.
 
+Bu adımların hepsi tek komutla: `./dev.sh` (ayrı bir veritabanında, `dirhem_yerel`). Bir yedekle denemek için: `./dev.sh yedek <dosya>`. Ayrıntı: `./dev.sh --help`.
+
 ```sh
 scripts/check.sh      # biçim, clippy, testler (CI yok; dağıtımdan önce de çalışır)
 e2e/run.sh [ad]       # tarayıcı testleri
