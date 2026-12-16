@@ -600,14 +600,20 @@ impl LineState {
         }
     }
 
-    /// Tedarikçi seçilince önceki faturalardaki eşler gelir; kullanıcının seçimi korunur.
+    /// Tedarikçi seçilince önceki faturalardaki eşler gelir; kullanıcının seçimi korunur. Koda
+    /// göre önerilen ürün kullanıcının seçimi değildir: hatırlanan eş onun yerine geçer.
     fn fill(self, line: &IncomingLine) {
-        if self.product.with_untracked(Option::is_some)
-            || self.category.with_untracked(Option::is_some)
-        {
+        let own_product = self
+            .product
+            .with_untracked(|product| product.as_ref().is_some_and(|found| !found.same_code));
+        if own_product || self.category.with_untracked(Option::is_some) {
             return;
         }
-        if line.product.is_some() || line.category_id.is_some() {
+        let remembered = line
+            .product
+            .as_ref()
+            .is_some_and(|product| !product.same_code);
+        if remembered || line.category_id.is_some() {
             self.product.set(line.product.clone());
             self.category.set(line.category_id);
             self.expense.set(line.category_id.is_some());
@@ -1114,6 +1120,7 @@ fn LineForm(
                 id: product.id,
                 label: format!("{} · {}", product.fields.name, product.fields.code),
                 expiry_tracked: product.fields.expiry_tracked,
+                same_code: false,
             }));
         }
     });
@@ -1136,7 +1143,12 @@ fn LineForm(
                         {move || match state.product.get() {
                             Some(product) => view! {
                                 <p class="flex flex-wrap items-center gap-x-4 gap-y-1">
-                                    <span>{product.label}</span>
+                                    <span>
+                                        {product.label}
+                                        {product.same_code.then(|| view! {
+                                            <Badge text="kod aynı, kontrol edin" tone=Tone::Warning />
+                                        })}
+                                    </span>
                                     <button type="button" class=LINK on:click=move |_| state.product.set(None)>
                                         "Ürünü değiştir"
                                     </button>

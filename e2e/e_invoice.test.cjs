@@ -267,6 +267,25 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     if (await page.getByLabel('Stoğa girecek adet').inputValue() !== '200') throw new Error('adet hatırlanmadı');
     if (!(await page.getByLabel('Mal değil, masraf').nth(1).isChecked())) throw new Error('masraf hatırlanmadı');
   });
+  await step('incoming-suggests-the-same-code', async () => {
+    const other = arrive('DT-2026-9', [['Petri kabı', 'dsh-100', '1', '10', '5', '0.5']], '0.5', '10.5');
+    const remembered = page.url();
+    await denetle();
+    await page.goto(`${BASE}/gelen-faturalar/${other}`);
+    await page.getByText('100 MM DISH · DSH-100').waitFor();
+    await page.getByText('kod aynı, kontrol edin').waitFor();
+    await shot('12-gelen-kod-ayni');
+    await page.getByRole('button', { name: 'Ürünü değiştir' }).click();
+    if (await page.getByText('kod aynı, kontrol edin').count()) throw new Error('işaret kaldı');
+    await (await action(page, 'Kaydetme')).click();
+    const panel = page.getByRole('region', { name: 'Fatura kaydedilmesin mi?' });
+    await panel.getByRole('textbox').fill('Deneme');
+    await panel.getByRole('button', { name: 'Kaydetme' }).click();
+    await page.getByText('Kaydedilmeme nedeni: Deneme').waitFor();
+    await page.goto(remembered);
+    await page.getByText('KÜLTÜR BESİYERİ · MED-1').waitFor();
+    if (await page.getByText('kod aynı, kontrol edin').count()) throw new Error('hatırlanan ürün işaretli');
+  });
   await step('incoming-dismiss-and-restore', async () => {
     await (await action(page, 'Kaydetme')).click();
     await page.getByRole('region', { name: 'Fatura kaydedilmesin mi?' }).getByRole('textbox').fill('Kişisel alışveriş');

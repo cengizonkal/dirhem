@@ -2036,6 +2036,11 @@ static INCOMING: Topic = Topic {
              kayda bağla\"ya basın. Değilse, \"Hayır, bu ayrı bir fatura\" kutusunu işaretleyin.",
         ),
         (
+            "kod aynı, kontrol edin",
+            "Tedarikçinin ürün kodu Dirhem'deki bir ürünün koduyla aynı. Dirhem ürünü bu yüzden \
+             seçti. Yanlışsa, \"Ürünü değiştir\"e basın.",
+        ),
+        (
             "Stoğa girecek adet",
             "Faturadaki 5 kutu stokta 500 adetse, 500 yazın. Dirhem bunu sonraki fatura için \
              hatırlar.",

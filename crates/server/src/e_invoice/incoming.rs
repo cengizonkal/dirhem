@@ -5,7 +5,7 @@
 //! da "kaydetme" seçer. Tutarlar faturadan alınır, yeniden hesaplanmaz; programdaki kayıtların
 //! toplamı faturanın toplamına kuruşu kuruşuna eşittir.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::http::header;
@@ -541,10 +541,12 @@ fn reading(detail: &wire::InvoiceDetail, vat_code: Option<&str>) -> Result<Readi
 
 /// Tedarikçinin satırını tanıtan metin: ürün kodu, yoksa satırın adı.
 fn item_key(item: &wire::DetailItem) -> String {
-    let squeeze = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match item.satici_urun_kodu.as_deref().map(squeeze) {
+    match item.satici_urun_kodu.as_deref().map(code_key) {
         Some(code) if !code.is_empty() => format!("kod:{code}"),
-        _ => format!("ad:{}", squeeze(&item.adi).to_lowercase()),
+        _ => {
+            let words: Vec<&str> = item.adi.split_whitespace().collect();
+            format!("ad:{}", words.join(" ").to_lowercase())
+        }
     }
 }
 
@@ -598,9 +600,58 @@ async fn remembered(
                 id,
                 label: label.unwrap_or_default(),
                 expiry_tracked: expiry_tracked.unwrap_or_default(),
+                same_code: false,
             });
             (item, (product, category, units))
         })
+        .collect())
+}
+
+/// Karşılaştırılan kod: boşluk ve büyük-küçük harf farkı sayılmaz.
+fn code_key(code: &str) -> String {
+    code.split_whitespace().collect::<String>().to_lowercase()
+}
+
+/// Tedarikçinin koduyla aynı kodu taşıyan etkin mallar. Aynı koda iki ürün uyarsa hiçbiri
+/// önerilmez: hangisi olduğunu kullanıcı bilir.
+async fn same_codes(
+    connection: &mut PgConnection,
+    detail: &wire::InvoiceDetail,
+) -> Result<HashMap<String, IncomingProduct>, ApiError> {
+    let wanted: HashSet<String> = detail
+        .mal_hizmetler
+        .iter()
+        .filter_map(|item| item.satici_urun_kodu.as_deref().map(code_key))
+        .filter(|code| !code.is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT id, name, code, expiry_tracked FROM products WHERE is_active AND kind = 'goods'",
+    )
+    .fetch_all(connection)
+    .await?;
+    let mut found: HashMap<String, Option<IncomingProduct>> = HashMap::new();
+    for (id, name, code, expiry_tracked) in rows {
+        let key = code_key(&code);
+        if !wanted.contains(&key) {
+            continue;
+        }
+        let product = IncomingProduct {
+            id,
+            label: format!("{name} · {code}"),
+            expiry_tracked,
+            same_code: true,
+        };
+        found
+            .entry(key)
+            .and_modify(|double| *double = None)
+            .or_insert(Some(product));
+    }
+    Ok(found
+        .into_iter()
+        .filter_map(|(code, product)| Some((code, product?)))
         .collect())
 }
 
@@ -668,6 +719,7 @@ async fn load(
         ),
         None => (Remembered::new(), Vec::new()),
     };
+    let same_codes = same_codes(connection, &detail).await?;
     let (amounts, problem) = match reading(&detail, vat_code.as_deref()) {
         Ok(reading) => (reading.lines, None),
         Err(problem) => (Vec::new(), Some(problem)),
@@ -679,6 +731,14 @@ async fn load(
         .map(|(index, item)| {
             let (product, category_id, units) =
                 memory.get(&item_key(item)).cloned().unwrap_or_default();
+            // Hatırlanan bir eş varsa (ürün ya da masraf) o geçerlidir.
+            let product = product.or_else(|| {
+                let code = item.satici_urun_kodu.as_deref().map(code_key)?;
+                same_codes
+                    .get(&code)
+                    .filter(|_| category_id.is_none())
+                    .cloned()
+            });
             let pieces = item.birim_miktari * Decimal::from(units.unwrap_or(1));
             let amounts = amounts.get(index).copied();
             IncomingLine {
@@ -1437,7 +1497,7 @@ mod tests {
             ..serde_json::from_value(json!({"adi": name, "birimMiktari": "1", "birimFiyat": "1"}))
                 .unwrap()
         };
-        assert_eq!(item_key(&item(Some(" A  1 "), "Eldiven")), "kod:A 1");
+        assert_eq!(item_key(&item(Some(" A  1 "), "Eldiven")), "kod:a1");
         assert_eq!(item_key(&item(Some(" "), " Eldiven   M ")), "ad:eldiven m");
         assert_eq!(item_key(&item(None, "Eldiven M")), "ad:eldiven m");
     }

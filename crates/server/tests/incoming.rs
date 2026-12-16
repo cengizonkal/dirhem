@@ -410,6 +410,57 @@ async fn goods_and_freight_are_recorded_to_the_cent(db: PgPool) {
     assert_eq!(next.lines[1].category_id, Some(world.freight));
 }
 
+/// Eşi bilinmeyen satırda kodu aynı olan ürün önerilir; kullanıcının seçimi ondan önce gelir.
+#[sqlx::test(migrator = "dirhem_server::migrations::MIGRATOR")]
+async fn a_product_with_the_same_code_is_suggested(db: PgPool) {
+    let world = world(&db).await;
+    let line = |code| item("Eldiven", code, "1", "10", "0", "0");
+    let items = [
+        line(Some(" eld-1")),
+        line(Some("ELD-9")),
+        line(None),
+        line(Some(" ")),
+    ];
+    let code = world.arrive("T-1", &items, "0", "40", "TRY");
+    world.refresh().await;
+    // Tedarikçi henüz seçilmedi; öneri yine gelir.
+    let invoice = world.invoice(code).await;
+    assert_eq!(invoice.supplier, None);
+    let suggested = invoice.lines[0].product.as_ref().unwrap();
+    assert_eq!(suggested.id, world.glove);
+    assert!(suggested.same_code);
+    for line in &invoice.lines[1..] {
+        assert_eq!(line.product, None);
+    }
+
+    // Kullanıcı başka ürün seçti: sonraki faturada onun seçimi gelir, işaretsiz.
+    let choice = || RecordIncomingLine::Goods {
+        product_id: world.medium,
+        parts: vec![IncomingPart {
+            quantity: 1,
+            expiry_date: Some(world.today + Duration::days(90)),
+            lot_no: None,
+        }],
+    };
+    let lines = vec![choice(), choice(), choice(), choice()];
+    ok(&world.record(code, &world.input(lines)).await);
+    let next = world.arrive("T-2", &[line(Some("ELD-1"))], "0", "10", "TRY");
+    world.refresh().await;
+    let product = world.invoice(next).await.lines[0].product.clone().unwrap();
+    assert_eq!(product.id, world.medium);
+    assert!(!product.same_code);
+
+    // Aynı koda iki ürün uyuyorsa program seçmez.
+    sqlx::query("UPDATE products SET code = 'med-1 ' WHERE id = $1")
+        .bind(world.glove)
+        .execute(&db)
+        .await
+        .unwrap();
+    let double = world.arrive("T-3", &[line(Some("MED-1"))], "0", "10", "TRY");
+    world.refresh().await;
+    assert_eq!(world.invoice(double).await.lines[0].product, None);
+}
+
 #[sqlx::test(migrator = "dirhem_server::migrations::MIGRATOR")]
 async fn a_refused_record_leaves_no_trace(db: PgPool) {
     let world = world(&db).await;

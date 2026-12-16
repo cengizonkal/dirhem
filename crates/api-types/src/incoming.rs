@@ -91,6 +91,10 @@ pub struct IncomingProduct {
     /// "100 MM DISH · DSH-100"
     pub label: String,
     pub expiry_tracked: bool,
+    /// Önceki faturalardan bilinmiyor: tedarikçinin ürün kodu bu ürünün koduyla aynı olduğu
+    /// için önerildi. Kullanıcı denetler.
+    #[serde(default)]
+    pub same_code: bool,
 }
 
 /// Faturanın satırı. Tutarlar faturadandır; program yeniden hesaplamaz.
@@ -106,7 +110,7 @@ pub struct IncomingLine {
     pub net_amount: Decimal,
     pub vat_percent: Decimal,
     pub vat_amount: Decimal,
-    /// Önceki faturada bu satır için seçilen ürün ya da kategori.
+    /// Önceki faturada bu satır için seçilen ürün ya da kategori; yoksa kodu aynı olan ürün.
     pub product: Option<IncomingProduct>,
     pub category_id: Option<Uuid>,
     /// Stoğa girecek adet; bilinmiyorsa faturadaki miktar (tam sayıysa).
