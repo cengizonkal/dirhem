@@ -7,8 +7,13 @@
 //! Üst çubuk ve (geniş ekranda) menü sayfa kayarken yerinde durur: arama, "Yardım" ve menü
 //! uzun sayfanın ortasında da elin altındadır. Menüde yalnızca bulunulan sayfanın grubu ile
 //! kullanıcının kendi açtığı gruplar açıktır; gezdikçe menü uzamaz.
+//!
+//! Kayıt bekleyen gelen e-Fatura varsa, sayısı menüde rozet olarak görünür (MoJ "notification
+//! badge"): "Gelen e-Faturalar" satırında, grup kapalıysa "Alış" başlığında, telefonda menü
+//! düğmesinde nokta. Sayı her sayfa değişiminde ve gelen fatura sayfasındaki her işten sonra
+//! ([`incoming_badge_refresh`]) yeniden sorulur.
 
-use dirhem_api_types::{CurrentUser, Health, HealthStatus, Permission};
+use dirhem_api_types::{CurrentUser, EInvoiceAlerts, Health, HealthStatus, Permission};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::{A, Outlet};
@@ -94,6 +99,7 @@ const GROUPS: &[Group] = &[
         icon: Icon::Purchases,
         items: &[
             link("Alış faturaları", "/alis"),
+            link("Gelen e-Faturalar", INCOMING_HREF),
             link("İthalat dosyaları", "/ithalat"),
             link("Ödemeler", "/odemeler"),
         ],
@@ -168,6 +174,45 @@ const GROUPS: &[Group] = &[
         ],
     },
 ];
+
+/// Gelen e-Faturalar sayfası: menüdeki satırı rozet taşır.
+const INCOMING_HREF: &str = "/gelen-faturalar";
+
+/// Menüdeki gelen e-Fatura satırının durumu: `None` satırı gizler (e-Fatura hesabı yazılmadı,
+/// bekleyen fatura da yok), `Some(n)` kayıt bekleyen fatura sayısıdır. Tedarikçinin iptal ettiği
+/// kayıtlı fatura da bekleyen sayılır: kullanıcı kaydı iptal edecek.
+fn incoming_count(alerts: &EInvoiceAlerts) -> Option<u32> {
+    let cancelled = u32::try_from(alerts.incoming_cancelled.len()).unwrap_or(u32::MAX);
+    let waiting = alerts.incoming_waiting.saturating_add(cancelled);
+    (alerts.incoming || waiting > 0).then_some(waiting)
+}
+
+/// Rozetin sayısını yeniden sordurur (`Shell` bağlamda verir).
+#[derive(Clone, Copy)]
+struct IncomingBadge(RwSignal<u32>);
+
+/// Menüdeki sayıyı yeniden sorduran işlev. Gelen fatura kaydedilince, kaydedilmeyince, yeniden
+/// kayda alınınca ya da Maliye'den yeniden okununca çağrılır: sayfa adresi değişmediği için sayı
+/// kendiliğinden sorulmaz. Bileşen kurulurken alınır; bağlam sonradan, işin içinde okunamaz.
+pub fn incoming_badge_refresh() -> impl Fn() + Copy + 'static {
+    let signal = use_context::<IncomingBadge>().map(|IncomingBadge(signal)| signal);
+    move || {
+        if let Some(signal) = signal {
+            signal.update(|n| *n = n.wrapping_add(1));
+        }
+    }
+}
+
+/// Menüdeki sayı rozeti. Ekran okuyucu "3 kayıt bekliyor" diye okur. Sayı yoksa çizilmez.
+fn count_badge(count: Option<u32>) -> Option<impl IntoView> {
+    let count = count.filter(|count| *count > 0)?;
+    Some(view! {
+        <span class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-700 px-1.5 text-xs font-semibold tabular-nums text-white">
+            {count.to_string()}
+            <span class="sr-only">" kayıt bekliyor"</span>
+        </span>
+    })
+}
 
 /// Menüdeki bütün adresler (yardım metinlerinin eksiksizliği bunlarla denenir).
 #[cfg(test)]
@@ -281,11 +326,11 @@ fn icon_view(icon: Icon) -> impl IntoView {
 }
 
 const ITEM: &str = "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-sky-50 aria-[current=page]:text-sky-800";
-const SUB_ITEM: &str = "block rounded-lg py-1.5 pl-11 pr-3 text-sm text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-sky-50 aria-[current=page]:font-medium aria-[current=page]:text-sky-800";
+const SUB_ITEM: &str = "flex items-center gap-2 rounded-lg py-1.5 pl-11 pr-3 text-sm text-slate-700 hover:bg-slate-100 aria-[current=page]:bg-sky-50 aria-[current=page]:font-medium aria-[current=page]:text-sky-800";
 
 /// Sol menü: üstte her zaman görünen satırlar, altında açılıp kapanan gruplar.
 #[component]
-fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
+fn Menu(menu_open: RwSignal<bool>, incoming: Memo<Option<u32>>) -> impl IntoView {
     let session = expect_context::<Session>();
     let location = leptos_router::hooks::use_location();
     // Açık gruplar: kullanıcının kendi açtıkları (hatırlanır) ve bulunulan sayfanın grubu
@@ -351,6 +396,11 @@ fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
                         location.pathname.with(|p| group_of(p) == Some(key))
                     };
                     let list_id = format!("menu-{key}");
+                    // Grup kapalıyken rozet başlıkta görünür; açıkken satırda.
+                    let holds_badge = items.iter().any(|item| item.href == INCOMING_HREF);
+                    let header_badge = move || {
+                        count_badge(incoming.get().filter(|_| holds_badge && !is_open()))
+                    };
                     Some(view! {
                         <li class="pt-1">
                             <button
@@ -364,6 +414,7 @@ fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
                             >
                                 {icon_view(group.icon)}
                                 <span class="flex-1 text-left">{group.label}</span>
+                                {header_badge}
                                 <svg
                                     viewBox="0 0 20 20"
                                     class="h-4 w-4 shrink-0 text-slate-400 transition-transform"
@@ -382,9 +433,15 @@ fn Menu(menu_open: RwSignal<bool>) -> impl IntoView {
                                 {items
                                     .into_iter()
                                     .map(|item| {
+                                        let badged = item.href == INCOMING_HREF;
+                                        let hidden = move || badged && incoming.get().is_none();
+                                        let badge = move || count_badge(incoming.get().filter(|_| badged));
                                         view! {
-                                            <li on:click=close>
-                                                <A href=item.href attr:class=SUB_ITEM>{item.label}</A>
+                                            <li on:click=close class=("hidden", hidden)>
+                                                <A href=item.href attr:class=SUB_ITEM>
+                                                    <span class="min-w-0 flex-1">{item.label}</span>
+                                                    {badge}
+                                                </A>
                                             </li>
                                         }
                                     })
@@ -451,6 +508,22 @@ pub fn Shell() -> impl IntoView {
     };
 
     let server = LocalResource::new(api::health);
+    // Kayıt bekleyen gelen e-Faturalar: her sayfa değişiminde ve gelen fatura sayfasının
+    // işlerinden sonra yeniden sorulur. Yeni soru sürerken eski sayı yerinde kalır.
+    let location = leptos_router::hooks::use_location();
+    let changed = RwSignal::new(0_u32);
+    provide_context(IncomingBadge(changed));
+    let alerts = LocalResource::new(move || {
+        location.pathname.track();
+        changed.track();
+        api::e_invoice_alerts()
+    });
+    let incoming = Memo::new(move |_| {
+        alerts
+            .get()
+            .and_then(Result::ok)
+            .and_then(|found| incoming_count(&found))
+    });
     page::focus_main_on_navigation();
     page::install_save_shortcut();
 
@@ -482,7 +555,7 @@ pub fn Shell() -> impl IntoView {
                         <MenuBrand />
                     </A>
                 </div>
-                <Menu menu_open />
+                <Menu menu_open incoming />
                 // Dar ekranda kullanıcı ve çıkış burada; geniş ekranda üst çubukta.
                 <div class="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm md:hidden">
                     <span class="min-w-0 leading-tight">
@@ -508,12 +581,21 @@ pub fn Shell() -> impl IntoView {
                 class=("xl:mr-96", move || help_open.get())
             >
                 <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 print:hidden">
+                    // Bekleyen gelen e-Fatura varsa düğmede kırmızı nokta: sayı menüde yazar.
                     <button
                         type="button"
                         aria-label="Menü"
-                        class="-ml-1 rounded-lg p-2 hover:bg-slate-100 md:hidden"
+                        class="relative -ml-1 rounded-lg p-2 hover:bg-slate-100 md:hidden"
                         on:click=move |_| menu_open.update(|open| *open = !*open)
                     >
+                        {move || {
+                            incoming.get().filter(|count| *count > 0).map(|_| view! {
+                                <span
+                                    class="absolute top-1 right-1 h-2.5 w-2.5 rounded-full bg-red-700 ring-2 ring-white"
+                                    aria-hidden="true"
+                                ></span>
+                            })
+                        }}
                         <svg
                             viewBox="0 0 20 20"
                             class="h-5 w-5"
@@ -583,5 +665,31 @@ pub fn Shell() -> impl IntoView {
             </div>
             <HelpPanel open=help_open />
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dirhem_api_types::IncomingAlert;
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn the_incoming_line_shows_only_when_invoices_are_read_or_waiting() {
+        let mut alerts = EInvoiceAlerts::default();
+        assert_eq!(incoming_count(&alerts), None);
+        alerts.incoming = true;
+        assert_eq!(incoming_count(&alerts), Some(0));
+        alerts.incoming_waiting = 2;
+        alerts.incoming_cancelled.push(IncomingAlert {
+            code: Uuid::nil(),
+            number: "A-1".to_owned(),
+            seller_title: "Tedarikçi".to_owned(),
+        });
+        assert_eq!(incoming_count(&alerts), Some(3));
+        // Hesap silinse de bekleyen fatura menüde kalır.
+        alerts.incoming = false;
+        assert_eq!(incoming_count(&alerts), Some(3));
     }
 }

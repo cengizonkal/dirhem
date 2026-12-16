@@ -76,6 +76,7 @@ Sütunlar: kural, Dirhem'deki karşılığı, kuralı denetleyen test. "—" oto
 | Durum | Biçim | Karşılığı |
 |---|---|---|
 | İş bitti | Kısa bildirim, altta ortada. 4–9 saniye durur; uzun metin daha uzun durur. | `ui::Toasts` (`role="status"`) |
+| Kullanıcıyı bekleyen iş | Menü satırında kırmızı sayı rozeti; grup kapalıyken grubun başlığında, telefonda menü düğmesinde nokta. Ekran okuyucu "3 kayıt bekliyor" diye okur. Sayı her sayfa değişiminde yenilenir. Ana sayfada aynı iş uyarı kutusunda da yazar. | `shell.rs` `count_badge` (gelen e-Faturalar) |
 | İş yapılamadı | Sayfada duran kırmızı kutu. Hata hiçbir zaman yalnız kısa bildirimle verilmez. | `ui::ErrorAlert`, `LoadError`, `ErrorNote` (`role="alert"`) |
 | Hatanın ardından yapılacak iş | Kutudaki düğme: "Kuru gir", "Dönem kilidini aç", "Kasaya koy". Düğmeyi sunucu verir; iznini taşımayan görmez. Açılan sayfa eksiği dolu getirir (gün, para birimi, kasa). Formda kaydedilmemiş bilgi varsa düğme yeni sekmede açılır. | `ApiError::guided` → `Problem::actions` |
 | Kayıt bulunamadı | Cümle kaydın adını söyler: "Fatura bulunamadı. Silinmiş olabilir." Kutuda listeye dönen düğme vardır. | `error::missing` |

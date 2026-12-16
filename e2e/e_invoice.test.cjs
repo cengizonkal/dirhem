@@ -218,7 +218,7 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
   let purchase;
   await step('incoming-goods-and-freight', async () => {
     await page.goto(BASE + '/alis');
-    await page.getByRole('link', { name: 'Gelen e-Faturalar' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Gelen e-Faturalar' }).click();
     arrive('DT-2026-1', [['Besiyeri 100 ml', 'B-7', '3', '33.335', '16', '16'], ['Nakliye', null, '1', '20', '5', '1']], '17', '137.01');
     await page.getByRole('button', { name: 'Şimdi denetle' }).click();
     await page.getByRole('link', { name: 'DENİZ TEDARİK LTD.' }).click();
@@ -255,7 +255,7 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     await page.getByRole('link', { name: 'Masraf: Nakliye' }).waitFor();
     await shot('12-gelen-kayitli');
     await page.getByRole('link', { name: 'Alış DT-2026-1' }).click();
-    await page.getByRole('link', { name: 'Gelen e-Fatura' }).waitFor();
+    await page.getByRole('main').getByRole('link', { name: 'Gelen e-Fatura' }).waitFor();
     await page.getByText('116,01 TRY').first().waitFor();
     purchase = page.url();
   });
@@ -266,6 +266,26 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     await page.getByText('KÜLTÜR BESİYERİ · MED-1').waitFor();
     if (await page.getByLabel('Stoğa girecek adet').inputValue() !== '200') throw new Error('adet hatırlanmadı');
     if (!(await page.getByLabel('Mal değil, masraf').nth(1).isChecked())) throw new Error('masraf hatırlanmadı');
+  });
+  // Kayıt bekleyen fatura menüde sayıyla görünür: satırda, grup kapalıyken "Alış" başlığında,
+  // telefonda menü düğmesinde nokta.
+  await step('incoming-badge-in-the-menu', async () => {
+    // Sonraki adım bu sayfadan devam eder.
+    const back = page.url();
+    const menu = page.getByRole('navigation', { name: 'Ana menü' });
+    await menu.getByRole('link', { name: 'Gelen e-Faturalar 1 kayıt bekliyor' }).waitFor();
+    // Senaryolarda bütün gruplar açık başlar (lib.cjs): grup kapatılır, sonra yeniden açılır.
+    await page.goto(BASE + '/');
+    await menu.getByRole('button', { name: 'Alış', exact: true }).click();
+    await menu.getByRole('button', { name: 'Alış 1 kayıt bekliyor' }).waitFor();
+    await shot('12-gelen-menu-rozeti');
+    await menu.getByRole('button', { name: 'Alış 1 kayıt bekliyor' }).click();
+    await menu.getByRole('link', { name: 'Gelen e-Faturalar 1 kayıt bekliyor' }).waitFor();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.getByRole('button', { name: 'Menü', exact: true }).locator('span').waitFor();
+    await shot('12-gelen-menu-rozeti-telefon');
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(back);
   });
   await step('incoming-suggests-the-same-code', async () => {
     const other = arrive('DT-2026-9', [['Petri kabı', 'dsh-100', '1', '10', '5', '0.5']], '0.5', '10.5');
@@ -298,6 +318,8 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     const code = arrive('DT-2026-3', [['Akaryakıt', null, '10', '30', '16', '48']], '48', '348');
     await denetle();
     await page.goto(`${BASE}/gelen-faturalar/${code}`);
+    const menu = page.getByRole('navigation', { name: 'Ana menü' });
+    await menu.getByRole('link', { name: 'Gelen e-Faturalar 2 kayıt bekliyor' }).waitFor();
     await page.getByRole('radio', { name: 'Masraf' }).check();
     await page.getByRole('button', { name: 'Masrafı kaydet' }).click();
     await page.getByText('Gider kategorisini seçin.').waitFor();
@@ -305,6 +327,8 @@ const CUSTOMER = '01900000-0000-7000-8000-0000000000c1';
     await shot('13-gelen-masraf');
     await page.getByRole('button', { name: 'Masrafı kaydet' }).click();
     await page.getByRole('link', { name: 'Masraf: Akaryakıt' }).waitFor();
+    // Sayfa değişmeden menüdeki sayı düşer.
+    await menu.getByRole('link', { name: 'Gelen e-Faturalar 1 kayıt bekliyor' }).waitFor();
   });
   await step('incoming-cancelled-by-the-seller', async () => {
     ministry.incoming[0].iptalEdildigiTarih = new Date().toISOString();

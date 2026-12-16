@@ -818,7 +818,7 @@ async fn ubl(State(state): State<AppState>, Path(code): Path<Uuid>) -> Result<Re
             .ok_or_else(missing)?;
     let file = file.ok_or_else(|| {
         ApiError::Conflict(
-            "Resmî dosya henüz indirilmedi. Bir saat sonra yeniden deneyin.".to_owned(),
+            "Resmî dosya henüz indirilmedi. Gelen e-Faturalar sayfasında \"Şimdi denetle\"ye basın. Sonra yeniden deneyin.".to_owned(),
         )
     })?;
     Ok((

@@ -92,6 +92,7 @@ pub fn IncomingPage() -> impl IntoView {
     let problem = RwSignal::new(None::<String>);
     let search = RwSignal::new(String::new());
     let only_waiting = RwSignal::new(true);
+    let refresh_badge = crate::shell::incoming_badge_refresh();
     spawn_local(async move {
         let found = get::<IncomingList>(URL).await.map_err(|e| e.message());
         // Bekleyen yoksa liste boş görünmesin.
@@ -112,6 +113,7 @@ pub fn IncomingPage() -> impl IntoView {
             match post::<_, IncomingList>(&format!("{URL}/refresh"), &()).await {
                 Ok(found) => {
                     toasts.show("Gelen faturalar denetlendi.");
+                    refresh_badge();
                     list.set(Some(Ok(found)));
                 }
                 Err(error) => {
@@ -131,7 +133,7 @@ pub fn IncomingPage() -> impl IntoView {
         <BackLink href="/alis" label="Alış faturaları" />
         <PageHeader
             title="Gelen e-Faturalar"
-            lead="Tedarikçilerin size kestiği e-Faturalar. Dirhem faturaları saatte bir Maliye'den alır. Siz faturayı açıp alış ya da masraf olarak kaydedersiniz."
+            lead="Tedarikçilerin size kestiği e-Faturalar. Dirhem faturaları 6 saatte bir Maliye'den alır. Siz faturayı açıp alış ya da masraf olarak kaydedersiniz."
             action="Şimdi denetle"
             show_action=ready
             on_action=refresh
@@ -285,7 +287,12 @@ fn Loader(code: Uuid) -> impl IntoView {
         let found = get(&format!("{URL}/{code}")).await.map_err(|e| e.message());
         state.set(Some(found));
     });
-    let replace = Callback::new(move |invoice: IncomingInvoice| state.set(Some(Ok(invoice))));
+    // Faturanın durumu değişti: menüdeki bekleyen sayısı da değişir.
+    let refresh_badge = crate::shell::incoming_badge_refresh();
+    let replace = Callback::new(move |invoice: IncomingInvoice| {
+        refresh_badge();
+        state.set(Some(Ok(invoice)));
+    });
     view! {
         <BackLink href="/gelen-faturalar" label="Gelen e-Faturalar" />
         {move || match state.get() {

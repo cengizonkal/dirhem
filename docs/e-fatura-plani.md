@@ -165,9 +165,9 @@ Kod bu iki yerdedir: `crates/server/src/e_invoice/` ve `crates/domain/src/e_invo
 
 e-Fatura kesmek için gerekmez; yalnız Aşama 1'e dayanır. Maliye hesabı yazılıp denenince çalışır, "e-Fatura kesmeyi aç" gerekmez.
 
-**Akış:** Program gelen faturaları indirir ve "Gelen e-Faturalar" sayfasında listeler (`/gelen-faturalar`; bağlantısı alış listesinde ve ana sayfa uyarısındadır). Kullanıcı her fatura için bir yol seçer: alış, masraf ya da "Kaydetme" (nedeniyle). Program hiçbir faturayı kendiliğinden kaydetmez.
+**Akış:** Program gelen faturaları indirir ve "Gelen e-Faturalar" sayfasında listeler (`/gelen-faturalar`; bağlantısı menüde "Alış" altında, alış listesinde ve ana sayfa uyarısındadır; kayıt bekleyen fatura sayısı menüde rozet olarak görünür). Kullanıcı her fatura için bir yol seçer: alış, masraf ya da "Kaydetme" (nedeniyle). Program hiçbir faturayı kendiliğinden kaydetmez.
 
-- [x] **İndirme:** Saatlik iş ve "Şimdi denetle" düğmesi. `gelen-faturalar` listesi `sort=olusturmaTarihi&direction=Descending` ile okunur; geriye tarihli fatura böyle kaçmaz. Her denetim son 55 güne bakar. Ayrıntı ve UBL, doğrulama koduyla açık servisten alınır.
+- [x] **İndirme:** 6 saatte bir çalışan iş (sunucu açılınca bir kez de hemen) ve "Şimdi denetle" düğmesi. `gelen-faturalar` listesi `sort=olusturmaTarihi&direction=Descending` ile okunur; geriye tarihli fatura böyle kaçmaz. Her denetim son 55 güne bakar. Ayrıntı ve UBL, doğrulama koduyla açık servisten alınır.
 - [x] **Saklama:** `incoming_e_invoices` (doğrulama kodu tekil, fatura no, tedarikçi VKN'si, tutarlar, ayrıntı, UBL, bağlı alış). Bağlı masraf fişleri `incoming_e_invoice_expenses` tablosundadır. UBL ek dosyada değil bu tablodadır (m.17 adımıza kesilen faturayı da kapsar).
 - [x] **Tedarikçi eşleme:** VKN ile. Bulunmazsa kullanıcı var olan tedarikçiyi seçer ya da faturadaki bilgiyle kart açar. Kartın vergi no'su boşsa VKN yazılır; başka bir no varsa kayıt reddedilir.
 - [x] **Satır eşleme:** `supplier_items` (tedarikçi, tedarikçinin ürün kodu ya da satır adı; ürün ve bir birimdeki adet ya da gider kategorisi). İlk faturada kullanıcı seçer, sonraki faturada program doldurur. Eşi bilinmeyen satırda tedarikçinin kodu Dirhem'deki bir ürünün koduyla aynıysa program o ürünü önerir ve "kod aynı, kontrol edin" yazar. Aynı koda iki ürün uyarsa önermez.

@@ -1,5 +1,6 @@
 //! Arka plan işi: sunucu çalıştığı sürece dakikada bir yarım kalan ve cevap bekleyen
-//! gönderimlere bakar, saatte bir pul durumunu ve gelen faturaları okur.
+//! gönderimlere bakar, saatte bir pul durumunu, 6 saatte bir gelen faturaları okur. İş sunucu
+//! açılınca hemen bir kez çalışır.
 
 use std::time::Duration;
 
@@ -8,6 +9,12 @@ use dirhem_api_types::EInvoiceEnvironment;
 use super::{account, incoming, issue};
 use crate::AppState;
 use crate::error::ApiError;
+
+/// Pul durumu bu kadar dakikada bir okunur.
+const STAMP_MINUTES: u32 = 60;
+/// Gelen faturalar bu kadar dakikada bir okunur (6 saat). Beklemek istemeyen kullanıcı "Gelen
+/// e-Faturalar" sayfasında "Şimdi denetle"ye basar.
+const INCOMING_MINUTES: u32 = 6 * 60;
 
 /// Sunucu kapanana kadar döner; hata işi durdurmaz.
 pub async fn run(state: AppState) {
@@ -19,15 +26,18 @@ pub async fn run(state: AppState) {
         if let Err(error) = issue::settle_open(&state).await {
             tracing::warn!("e-Fatura gönderimleri: {error}");
         }
-        if count.is_multiple_of(60) {
-            if let Err(error) = hourly(&state).await {
-                tracing::warn!("e-Fatura pul durumu: {error}");
-            }
-            if let Err(error) = incoming::refresh(&state).await {
-                tracing::warn!("gelen e-Faturalar: {error}");
-            }
+        if count.is_multiple_of(STAMP_MINUTES)
+            && let Err(error) = hourly(&state).await
+        {
+            tracing::warn!("e-Fatura pul durumu: {error}");
         }
-        count = count.wrapping_add(1);
+        if count.is_multiple_of(INCOMING_MINUTES)
+            && let Err(error) = incoming::refresh(&state).await
+        {
+            tracing::warn!("gelen e-Faturalar: {error}");
+        }
+        // Sayaç bir gün dolunca başa döner; iki süre de günü tam böler.
+        count = (count + 1) % (24 * 60);
     }
 }
 

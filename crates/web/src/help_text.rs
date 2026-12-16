@@ -1998,9 +1998,10 @@ static LEGACY_INVOICES: Topic = Topic {
 
 static INCOMING: Topic = Topic {
     title: "Gelen e-Faturalar",
-    about: "Tedarikçilerin size kestiği e-Faturalar. Dirhem faturaları saatte bir Maliye'den \
-            alır. Dirhem hiçbir faturayı kendisi kaydetmez: alış ya da masraf olarak siz \
-            kaydedersiniz.",
+    about: "Tedarikçilerin size kestiği e-Faturalar. Dirhem faturaları 6 saatte bir \
+            Maliye'den alır. Kayıt bekleyen fatura varsa, menüde \"Gelen e-Faturalar\" satırında \
+            sayısı görünür. Dirhem hiçbir faturayı kendisi kaydetmez: alış ya da masraf olarak \
+            siz kaydedersiniz.",
     steps: &[
         "Yeni faturayı beklemeden almak için \"Şimdi denetle\"ye basın.",
         "Faturayı açmak için kartına basın.",
