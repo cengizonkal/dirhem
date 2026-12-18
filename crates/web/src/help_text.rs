@@ -194,7 +194,10 @@ pub static GENERAL: Topic = Topic {
         "Tarih uyarısı: Belge formunda tarihi seçtiğinizde Dirhem dönem kilidine ve kura bakar. \
          Sorun varsa, tarihin altında bir kutu çıkar. Kutudaki düğme sorunu gidereceğiniz sayfayı \
          açar.",
-        "Kasa ya da banka hesabını seçtiğinizde, hesabın bakiyesi alanın altında yazar.",
+        "Kasa ya da banka hesabını seçtiğinizde, hesabın bakiyesi alanın altında yazar. Paranın \
+         çıktığı alanlarda bakiyenin yanında \"Para girişi\" bağlantısı vardır. Bağlantı \"Kasa \
+         ve banka\" sayfasını açar ve o hesaba para girişinin yollarını gösterir. Formda \
+         kaydedilmemiş bilgi varsa, sayfa yeni sekmede açılır.",
         "\"Aynısından yeni\": Faturanın, alışın ve masraf fişinin \"İşlemler\" menüsündedir. Yeni \
          form o belgenin bilgileriyle açılır. Tarih bugündür. Bilgileri denetleyin, sonra \
          kaydedin.",
@@ -1655,6 +1658,9 @@ static PAYMENT: Topic = Topic {
         "Paranın girdiği ya da çıktığı hesabı seçin. Listede yalnız o para birimindeki hesaplar \
          vardır: nakitte kasa, havalede banka.",
         "Yöntemi ya da para birimini değiştirirseniz, hesabı yeniden seçin.",
+        "Ödemede hesabın bakiyesi yetmiyorsa, \"Çıkan hesap\" kutusunun altındaki \"Para \
+         girişi\" bağlantısına basın. \"Kasa ve banka\" sayfası o hesaba para girişinin \
+         yollarıyla açılır.",
         "Yöntem çekse, hesap yerine çek numarasını, bankayı ve vadeyi yazın.",
         "\"Kapatılacak belgeler\" bölümünde her faturanın \"Kapatılan\" kutusuna tutar yazın. Bu \
          tutar o faturaya sayılır.",
@@ -2922,6 +2928,9 @@ static MONEY_ACCOUNTS: Topic = Topic {
         "Yeni kasa ya da banka hesabı için \"Yeni hesap\"a basın. Hesabın formu kendi sayfasında \
          açılır.",
         "Bir hesabın hareketlerini görmek için hesabın kartına basın.",
+        "Bir hesaba giren parayı kaydetmek için hesabın kartındaki \"Para girişi\" düğmesine \
+         basın. Kartın altında her yol için bir düğme açılır.",
+        "Para hesaba hangi yoldan girdiyse, o yolun düğmesine basın. Form o hesap seçili açılır.",
         "Bir hesaptan ötekine para aktarmak ya da döviz bozdurmak için \"Virman / bozdurma\"ya \
          basın. Form düğmenin altında açılır.",
         "İşletme sahibi kasadan para aldıysa ya da kasaya para koyduysa, \"Kasaya koy / kasadan \
@@ -2949,6 +2958,11 @@ static MONEY_ACCOUNTS: Topic = Topic {
             "İşletme sahibinin kendi parasının hareketi. Bu hareket gider ya da gelir değildir.",
         ),
         (
+            "Para girişi",
+            "Hesaba para girmesinin yollarını açar: \"Açılış bakiyesi gir\", \"Tahsilat gir\", \
+             \"Virman / bozdurma\" ve \"Kasaya koy\". Düğmeye yeniden basarsanız, yollar kapanır.",
+        ),
+        (
             "TL karşılığı",
             "Dövizli hesabın bakiyesinin kayıtlı TL değeri. Dirhem bu değeri bugünkü kurla \
              hesaplamaz.",
@@ -2972,10 +2986,13 @@ static MONEY_ACCOUNTS: Topic = Topic {
         "Kasa eksi bakiye veremez. Bir çıkış kasayı herhangi bir gün eksiye düşürürse, Dirhem o \
          çıkışı kaydetmez. Önce kasaya giren parayı kaydedin: tahsilat, bankadan çekilen para ya \
          da işletme sahibinin koyduğu para. Banka hesabında bu kural yoktur.",
-        "Bakiyesi eksi olan kasanın kartında kırmızı bir uyarı çıkar. Uyarıda her yol için bir \
-         düğme vardır: \"Açılış bakiyesi gir\", \"Tahsilat gir\", \"Virman / bozdurma\" ve \
+        "Bakiyesi eksi olan kasanın kartında kırmızı bir uyarı çıkar. Uyarıda \"Para girişi\" \
+         yolları açıktır: \"Açılış bakiyesi gir\", \"Tahsilat gir\", \"Virman / bozdurma\" ve \
          \"Kasaya koy\". Para kasaya hangi yoldan girdiyse, o düğmeye basın. Siz kasaya giren \
          parayı kaydedince, uyarı kalkar.",
+        "\"Tahsilat gir\" düğmesi yeni tahsilat formunu o hesapla açar. Yöntem ve para birimi \
+         hesaba göre seçilidir.",
+        "Formlardaki \"Para girişi\" bağlantısı bu sayfayı o hesabın yolları açık getirir.",
         "Her hesap tek para birimindedir. Hesabın türünü ve para birimini sonradan \
          değiştiremezsiniz. Her para birimi için ayrı hesap açın.",
         "Hesabı silemezsiniz. Hesap kullanılmayacaksa, formunda \"Aktif\" işaretini kaldırın. \

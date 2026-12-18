@@ -1,6 +1,7 @@
 //! Kasa ve banka hesapları (PLAN.md 6.4). `/kasa-banka` hesap kartları (tür, para birimi, IBAN,
 //! bakiye) ile hesaplar arası işlemleri (`cash_page`) gösterir; karta tıklayınca hesabın
-//! hareketleri açılır. Hesap formu kendi sayfasındadır: `/kasa-banka/yeni` ve
+//! hareketleri açılır. Karttaki "Para girişi" o hesaba para girmesinin yollarını açar
+//! (`WaysIn`). Hesap formu kendi sayfasındadır: `/kasa-banka/yeni` ve
 //! `/kasa-banka/{id}/duzenle` (değişiklik geçmişindeki `/kasa-banka/{id}` bağlantısı da aynı
 //! formu açar). Pencere (modal) yok.
 //!
@@ -54,8 +55,13 @@ pub fn MoneyAccounts() -> impl IntoView {
         api_money::account_balances()
     });
     let changed = Callback::new(move |()| version.update(|v| *v += 1));
-    // Hesapların üstünde açılan form (virman, sahip hareketi). Eksi kasanın kartı da açar.
+    // Hesapların üstünde açılan form (virman, sahip hareketi). Kartlardaki "Para girişi"
+    // yolları da açar.
     let cash_form = RwSignal::new(None::<CashForm>);
+    // "Para girişi" yolları açık olan kart; aynı anda yalnız biri.
+    let ways_open = RwSignal::new(None::<Uuid>);
+    // Bağlantıyla (`?giris=`) açılan kart: görünür yere bir kez kayar.
+    let scroll_to = StoredValue::new(None::<Uuid>);
     // Az önce açılan hesap (`?acildi=`): sıradaki iş açılış bakiyesidir.
     let query = use_query_map();
     let opened = Memo::new(move |_| {
@@ -66,10 +72,15 @@ pub fn MoneyAccounts() -> impl IntoView {
         move |_| navigate(LIST, Default::default())
     };
     // "Kasa eksiye düşer" hatasının düğmeleri sayfayı form açık getirir: `?virman=` o kasaya
-    // virmanı, `?koy=` o kasaya sahip hareketini ("Kasaya koydu") açar.
+    // virmanı, `?koy=` o kasaya sahip hareketini ("Kasaya koydu") açar. `?giris=` hesabın
+    // "Para girişi" yollarını açar: formlardaki hesap alanının bağlantısı (`AccountSelect`).
     Effect::new(move |_| {
         let account =
             |key: &str| query.with(|q| q.get_str(key).and_then(|id| id.parse::<Uuid>().ok()));
+        if let Some(id) = account("giris") {
+            scroll_to.set_value(Some(id));
+            ways_open.set(Some(id));
+        }
         if let Some(into) = account("virman") {
             cash_form.set(Some(CashForm::Transfer { into: Some(into) }));
         } else if let Some(into) = account("koy") {
@@ -178,7 +189,7 @@ pub fn MoneyAccounts() -> impl IntoView {
                         .into_iter()
                         .map(|account| {
                             let balance = balance_of.as_mut().and_then(|all| all.remove(&account.id));
-                            view! { <AccountCard account balance can_edit cash_form /> }
+                            view! { <AccountCard account balance can_edit cash_form ways_open scroll_to /> }
                         })
                         .collect_view()}
                 </ul>
@@ -197,34 +208,70 @@ fn kind_label(kind: MoneyAccountKind) -> &'static str {
     }
 }
 
-/// Eksi bakiyeli kasanın uyarısı ve çıkış yolları. Kasaya giren para kaydedilene kadar bu
-/// kasadan çıkış yazılmaz. Para kasaya dört yoldan girer; her yolun kendi düğmesi vardır. Virman
-/// ve sahip hareketi bu kasa seçili açılır.
+/// Hesaba para girmesinin yolları; her yolun kendi düğmesi vardır. Virman ve sahip hareketi bu
+/// hesap seçili açılır; tahsilat formu da bu hesapla başlar (`?hesap=`). Kullanıcı karttaki
+/// "Para girişi"ne basınca açılır. `short` eksi bakiyeli kasadır: yollar kendiliğinden açıktır ve
+/// başında kırmızı uyarı vardır; kasaya giren para kaydedilene kadar o kasadan çıkış yazılmaz.
 #[component]
-fn ShortCash(id: Uuid, cash_form: RwSignal<Option<CashForm>>) -> impl IntoView {
+fn WaysIn(
+    id: Uuid,
+    kind: MoneyAccountKind,
+    short: bool,
+    cash_form: RwSignal<Option<CashForm>>,
+) -> impl IntoView {
     // Açılış sayfasını yalnız firma ayarlarını değiştirebilen açar.
     let can_open = can(Permission::SettingsEdit);
     let row = "flex flex-wrap items-center gap-x-3 gap-y-1";
     let what = "min-w-0 flex-1 basis-52 text-slate-700";
+    let (opening, collection, transfer) = match kind {
+        MoneyAccountKind::Cash => (
+            "Geçiş günü kasada duran para",
+            "Müşterinin nakit ödemesi",
+            "Bankadan çekilen ya da bozdurulan para",
+        ),
+        MoneyAccountKind::Bank => (
+            "Geçiş günü hesapta duran para",
+            "Müşterinin havalesi",
+            "Başka hesaptan gelen ya da bozdurulan para",
+        ),
+    };
+    let label = if short {
+        "Kasaya giren parayı kaydetme yolları"
+    } else {
+        "Para girişi yolları"
+    };
     view! {
         // Kartı kaplayan bağlantının üstündedir.
-        <div class="relative z-10 mt-2 basis-full rounded-lg bg-red-50 px-3 py-2 text-sm">
-            <p class="font-medium text-red-800">
-                "Kasa eksi bakiye veremez. Bu kasadan çıkış kaydedilmez. Önce kasaya giren parayı kaydedin:"
-            </p>
-            <ul class="mt-2 space-y-2" aria-label="Kasaya giren parayı kaydetme yolları">
+        <div
+            class="relative z-10 mt-2 basis-full rounded-lg px-3 py-2 text-sm"
+            class=("bg-red-50", short)
+            class=("bg-slate-50", !short)
+            data-para-girisi-yollari=""
+        >
+            {if short {
+                view! {
+                    <p class="font-medium text-red-800">
+                        "Kasa eksi bakiye veremez. Bu kasadan çıkış kaydedilmez. Önce kasaya giren parayı kaydedin:"
+                    </p>
+                }
+            } else {
+                view! { <p class="font-medium text-slate-800">"Para nereden geldi?"</p> }
+            }}
+            <ul class="mt-2 space-y-2" aria-label=label>
                 <Show when=move || can_open.get()>
                     <li class=row>
-                        <span class=what>"Geçiş günü kasada duran para"</span>
+                        <span class=what>{opening}</span>
                         <A href="/acilis" attr:class=SMALL_BUTTON>"Açılış bakiyesi gir"</A>
                     </li>
                 </Show>
                 <li class=row>
-                    <span class=what>"Müşterinin nakit ödemesi"</span>
-                    <A href="/tahsilat/yeni" attr:class=SMALL_BUTTON>"Tahsilat gir"</A>
+                    <span class=what>{collection}</span>
+                    <A href=format!("/tahsilat/yeni?hesap={id}") attr:class=SMALL_BUTTON>
+                        "Tahsilat gir"
+                    </A>
                 </li>
                 <li class=row>
-                    <span class=what>"Bankadan çekilen ya da bozdurulan para"</span>
+                    <span class=what>{transfer}</span>
                     <button
                         type="button"
                         class=SMALL_BUTTON
@@ -246,34 +293,56 @@ fn ShortCash(id: Uuid, cash_form: RwSignal<Option<CashForm>>) -> impl IntoView {
                     </button>
                 </li>
             </ul>
-            <p class="mt-2 text-slate-700">
-                "Bir ödeme aslında bankadan yapıldıysa, o ödemeyi iptal edin ve bankadan yeniden girin."
-            </p>
+            {short
+                .then(|| {
+                    view! {
+                        <p class="mt-2 text-slate-700">
+                            "Bir ödeme aslında bankadan yapıldıysa, o ödemeyi iptal edin ve bankadan yeniden girin."
+                        </p>
+                    }
+                })}
         </div>
     }
 }
 
-/// Listedeki hesap: solda ad, tür, para birimi ve IBAN; sağda bakiye ve düzenleme simgesi.
-/// Kartın tamamı hesabın hareketlerini açar. `balance`: `None` bakiye henüz gelmedi (ya da
-/// yüklenemedi).
+/// Listedeki hesap: solda ad, tür, para birimi ve IBAN; sağda bakiye, "Para girişi" ve
+/// düzenleme simgesi. Kartın tamamı hesabın hareketlerini açar. `balance`: `None` bakiye henüz
+/// gelmedi (ya da yüklenemedi). `ways_open`: "Para girişi" yolları açık olan kart;
+/// `scroll_to`: bağlantıyla açılan, görünür yere kayacak kart.
 #[component]
 fn AccountCard(
     account: MoneyAccount,
     balance: Option<MoneyAccountBalance>,
     #[prop(into)] can_edit: Signal<bool>,
     cash_form: RwSignal<Option<CashForm>>,
+    ways_open: RwSignal<Option<Uuid>>,
+    scroll_to: StoredValue<Option<Uuid>>,
 ) -> impl IntoView {
     let id = account.id;
     let fields = account.fields;
+    let kind = fields.kind;
     let inactive = !fields.is_active;
     let iban = fields.iban.as_deref().map(grouped_iban);
     // Kasa eksi bakiye veremez (Tek Düzen, 100 Kasa); göçten önce eksiye düşmüş kasaya yeni çıkış
-    // yazılmaz. Eksik giriş kaydedilince uyarı kalkar (`ShortCash`).
+    // yazılmaz. Yollar uyarıyla birlikte açık durur; eksik giriş kaydedilince uyarı kalkar.
     let short_cash = balance
         .as_ref()
         .is_some_and(|b| b.kind == MoneyAccountKind::Cash && b.balance < Decimal::ZERO);
+    let open = move || ways_open.get() == Some(id);
+    // Başka sayfadaki "Para girişi" bağlantısıyla gelindiyse (`?giris=`) kart görünür yere
+    // kayar: hesaplar çoksa kart ekranın altında kalabilir. Bir kez: bakiyeler yenilenince
+    // kartlar yeniden kurulur, sayfa yeniden kaymaz.
+    let card = NodeRef::<html::Li>::new();
+    Effect::new(move |_| {
+        if scroll_to.get_value() == Some(id)
+            && let Some(card) = card.get()
+        {
+            scroll_to.set_value(None);
+            card.scroll_into_view();
+        }
+    });
     view! {
-        <li class=LIST_CARD class=("opacity-60", inactive)>
+        <li node_ref=card class=LIST_CARD class=("opacity-60", inactive)>
             <div class="min-w-0 flex-1 basis-56 break-words">
                 <A href=format!("/hesap-hareketleri/{id}") attr:class=CARD_LINK>
                     {fields.name.clone()}
@@ -312,7 +381,23 @@ fn AccountCard(
                             </div>
                         }
                     })}
-                // Simge, kartı kaplayan bağlantının üstündedir.
+                // Düğme ve simge, kartı kaplayan bağlantının üstündedir. Eksi kasada yollar zaten
+                // açıktır; pasif hesaba para girmez.
+                {(!inactive && !short_cash)
+                    .then(|| {
+                        view! {
+                            <button
+                                type="button"
+                                class=format!("relative z-10 ml-2 {SMALL_BUTTON}")
+                                aria-expanded=move || if open() { "true" } else { "false" }
+                                on:click=move |_| {
+                                    ways_open.update(|now| *now = (*now != Some(id)).then_some(id));
+                                }
+                            >
+                                "Para girişi"
+                            </button>
+                        }
+                    })}
                 {move || {
                     can_edit
                         .get()
@@ -329,7 +414,16 @@ fn AccountCard(
                         })
                 }}
             </div>
-            {short_cash.then(|| view! { <ShortCash id cash_form /> })}
+            {if short_cash {
+                view! { <WaysIn id kind short=true cash_form /> }.into_any()
+            } else {
+                view! {
+                    <Show when=open>
+                        <WaysIn id kind short=false cash_form />
+                    </Show>
+                }
+                    .into_any()
+            }}
         </li>
     }
 }

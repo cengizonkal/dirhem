@@ -631,18 +631,49 @@ fn Editor(
         }
         current
     });
-    // Hesap para birimine bağlıdır: para birimi değişince seçili hesap geçersiz kalır.
-    Effect::new(move |previous: Option<Currency>| {
-        let current = currency.get();
-        if previous.is_some_and(|p| p != current) {
-            account.set(None);
-        }
-        current
-    });
-
     let accounts = LocalResource::new(|| api::money_accounts(false));
     let account_list =
         Signal::derive(move || accounts.get().and_then(Result::ok).unwrap_or_default());
+    // Hesap para birimine bağlıdır: para birimi değişince seçili hesap geçersiz kalır. Yeni para
+    // birimindeki hesap (`?hesap=` ile gelen) kalır.
+    Effect::new(move |previous: Option<Currency>| {
+        let current = currency.get();
+        if previous.is_some_and(|p| p != current) {
+            let fits = account.get_untracked().is_some_and(|id| {
+                account_list.with_untracked(|list| {
+                    list.iter()
+                        .any(|a| a.id == id && a.fields.currency == current)
+                })
+            });
+            if !fits {
+                account.set(None);
+            }
+        }
+        current
+    });
+    // `?hesap=`: "Kasa ve banka"da bir hesabın "Tahsilat gir" düğmesinden gelindi. Yöntem, para
+    // birimi ve hesap o hesaba göre başlar (bir kez; hesaplar yüklenince).
+    let wanted_account = StoredValue::new(if creating && import_file.is_none() {
+        query.with_untracked(|q| q.get("hesap").and_then(|id| id.parse::<Uuid>().ok()))
+    } else {
+        None
+    });
+    Effect::new(move |_| {
+        let Some(id) = wanted_account.get_value() else {
+            return;
+        };
+        let Some(found) = account_list.with(|list| list.iter().find(|a| a.id == id).cloned())
+        else {
+            return;
+        };
+        wanted_account.set_value(None);
+        method.set(match found.fields.kind {
+            MoneyAccountKind::Cash => PaymentMethod::Cash,
+            MoneyAccountKind::Bank => PaymentMethod::Transfer,
+        });
+        currency.set(found.fields.currency);
+        account.set(Some(id));
+    });
     let open_items = LocalResource::new(move || {
         let party = party.with(|p| p.as_ref().map(|p| p.id));
         async move {
@@ -1338,6 +1369,7 @@ fn Editor(
                             Some(Err(error)) => Some(format!("Hesaplar yüklenemedi: {}", error.message())),
                             _ => errors.get("money_account_id").get(),
                         })
+                        money_in=direction == PaymentDirection::Out
                     />
                 </Show>
             </div>

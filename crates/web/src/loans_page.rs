@@ -1765,6 +1765,7 @@ fn PaymentForm(
                         selected=account
                         filter=Callback::new(move |a: MoneyAccount| a.fields.currency == currency)
                         error=errors.get("money_account_id")
+                        money_in=true
                     />
                     <Field label="Anapara" error=no_error()>
                         <input type="text" class=format!("{INPUT} text-right tabular-nums") disabled

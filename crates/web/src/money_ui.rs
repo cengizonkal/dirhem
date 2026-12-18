@@ -18,6 +18,7 @@ use crate::api_money;
 use crate::party_search::PartySearch;
 use crate::ui::{
     DANGER_BUTTON, ErrorAlert, Field, INPUT, PRIMARY_BUTTON, Panel, SECONDARY_BUTTON, Toasts,
+    Unsaved,
 };
 
 // ---------------------------------------------------------------------------
@@ -245,6 +246,8 @@ fn fitting_kinds(filter: Callback<MoneyAccount, bool>) -> (Vec<Currency>, Vec<Mo
 /// Hiçbir hesap uymazsa altta hangi hesabın eksik olduğu ve nerede açılacağı yazar;
 /// `empty_hint` bu cümlenin yerine geçer (ör. "Maaş TL hesaptan ödenir; …").
 /// Seçili hesap süzgece artık uymuyorsa (para birimi değişti) seçim boşalır.
+/// Seçili hesabın bakiyesi alanın altında yazar; `money_in` ile yanında "Para girişi"
+/// bağlantısı da çıkar.
 #[component]
 pub fn AccountSelect(
     label: &'static str,
@@ -258,6 +261,11 @@ pub fn AccountSelect(
     /// Uygun hesap yokken gösterilecek cümle (bağlantıdan önce).
     #[prop(optional)]
     empty_hint: Option<&'static str>,
+    /// Paranın çıktığı alanlarda `true`: bakiyenin yanında "Para girişi" bağlantısı çıkar.
+    /// Bağlantı "Kasa ve banka"yı o hesabın para girişi yolları açık getirir
+    /// (`/kasa-banka?giris=`): bakiye yetmiyorsa kullanıcı eksik girişi oradan kaydeder.
+    #[prop(optional)]
+    money_in: bool,
 ) -> impl IntoView {
     let visible = move || {
         accounts
@@ -323,29 +331,61 @@ pub fn AccountSelect(
         }
     };
     // Seçili hesabın bakiyesi alanın altında yazar: kullanıcı "kasa eksiye düşer" hatasını
-    // görmeden önce kasada ne olduğunu bilir. Bakiyeler okunamazsa satır çıkmaz.
+    // görmeden önce kasada ne olduğunu bilir. Bakiyeler okunamazsa bakiye yazmaz.
     let balances = LocalResource::new(api_money::account_balances);
+    // "Para girişi" yeni sekmede açıldıysa kullanıcı bu sekmeye dönünce bakiye yeniden okunur.
+    if money_in {
+        let handle = window_event_listener(leptos::ev::focus, move |_| balances.refetch());
+        on_cleanup(move || handle.remove());
+    }
+    // Formda kaydedilmemiş bilgi varsa bağlantı yeni sekmede açılır: form bu sekmede bekler
+    // (hata kutusundaki düğmeler gibi, `ui::ProblemExtras`).
+    let dirty = use_context::<Unsaved>().map(|unsaved| unsaved.dirty);
+    let leaves_form = move || dirty.is_some_and(|dirty| dirty.get());
     let balance_note = move || {
         let id = selected.get()?;
-        let found = balances
+        let balance = balances
             .get()
-            .and_then(Result::ok)?
-            .into_iter()
-            .find(|balance| balance.id == id)?;
-        let empty_till = found.kind == MoneyAccountKind::Cash && found.balance <= Decimal::ZERO;
+            .and_then(Result::ok)
+            .and_then(|all| all.into_iter().find(|balance| balance.id == id));
+        if balance.is_none() && !money_in {
+            return None;
+        }
+        let balance = balance.map(|found| {
+            let empty_till = found.kind == MoneyAccountKind::Cash && found.balance <= Decimal::ZERO;
+            view! {
+                <span
+                    class=("text-slate-600", !empty_till)
+                    class=("text-amber-800", empty_till)
+                    data-bakiye=""
+                >
+                    {format!(
+                        "Bakiye: {} {}",
+                        format::decimal(found.balance, 2),
+                        found.currency
+                    )}
+                    {empty_till.then_some(". Kasa eksiye düşemez: bu kasadan para çıkmaz.")}
+                </span>
+            }
+        });
+        let link = money_in.then(|| {
+            view! {
+                // Düz bağlantı: `target` taşıyanı yönlendirici tarayıcıya bırakır.
+                <a
+                    href=format!("/kasa-banka?giris={id}")
+                    class="font-medium text-sky-800 underline"
+                    target=move || leaves_form().then_some("_blank")
+                    data-para-girisi=""
+                >
+                    "Para girişi"
+                    <Show when=leaves_form>" (yeni sekmede)"</Show>
+                </a>
+            }
+        });
         Some(view! {
-            <p
-                class="mt-1 text-xs"
-                class=("text-slate-600", !empty_till)
-                class=("text-amber-800", empty_till)
-                data-bakiye=""
-            >
-                {format!(
-                    "Bakiye: {} {}",
-                    format::decimal(found.balance, 2),
-                    found.currency
-                )}
-                {empty_till.then_some(". Kasa eksiye düşemez: bu kasadan para çıkmaz.")}
+            <p class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {balance}
+                {link}
             </p>
         })
     };

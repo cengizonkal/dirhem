@@ -1,5 +1,6 @@
-// Kolaylıklar: tarih seçilince dönem kilidi ve kur uyarısı, hesap seçilince bakiye, "Aynısından
-// yeni" (fatura, alış, masraf fişi), Ctrl+S ile kaydetme, arama kutusunda "Son açılanlar".
+// Kolaylıklar: tarih seçilince dönem kilidi ve kur uyarısı, hesap seçilince bakiye ve "Para
+// girişi" bağlantısı, kartlarda "Para girişi" yolları, "Aynısından yeni" (fatura, alış, masraf
+// fişi), Ctrl+S ile kaydetme, arama kutusunda "Son açılanlar".
 // Veri: e2e/seed.sql + API ile bir kasa, bir tedarikçi, birer kesinleşmiş fatura, alış ve fiş.
 const { chromium, exe, BASE, out } = require('./lib.cjs');
 
@@ -129,6 +130,69 @@ const A3 = '01900000-0000-7000-8000-0000000000a3';
     });
     await until('boş kasa uyarısı', async () => (await note.innerText()).includes('Kasa eksiye düşemez'));
     await shot('bakiye');
+  });
+
+  await step('money-in-link-and-ways', async () => {
+    // Ödeme formu: "Çıkan hesap"ın bakiyesinin yanında "Para girişi" bağlantısı.
+    await page.goto(BASE + '/odemeler/yeni');
+    await main().getByLabel('Yöntem').selectOption('cash');
+    await main().getByLabel('Para birimi').selectOption('TRY');
+    await main().getByLabel('Çıkan hesap').selectOption(till);
+    const note = main().locator('[data-bakiye]');
+    await until('bakiye', async () => (await note.count()) && (await note.innerText()).trim() === 'Bakiye: 3.800,00 TRY');
+    const link = main().locator('[data-para-girisi]');
+    if (await link.getAttribute('href') !== `/kasa-banka?giris=${till}`) throw new Error('bağlantı: ' + await link.getAttribute('href'));
+    // Formda kaydedilmemiş seçim var: bağlantı yeni sekmede açılır, form bu sekmede bekler.
+    await until('yeni sekme', async () => (await link.getAttribute('target')) === '_blank' && (await link.innerText()).includes('(yeni sekmede)'));
+    await shot('para-girisi-baglantisi');
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    await tab.waitForURL(u => u.pathname === '/kasa-banka' && u.searchParams.get('giris') === till);
+    // "Kasa ve banka" o hesabın yolları açık gelir; öteki kartların yolları kapalıdır.
+    const ways = tab.locator('[data-para-girisi-yollari]');
+    await ways.waitFor();
+    if (await ways.count() !== 1) throw new Error('açık yol listesi: ' + await ways.count());
+    const names = await ways.getByRole('listitem').evaluateAll(items => items.map(li => li.querySelector('a, button').textContent.trim()));
+    const expected = ['Açılış bakiyesi gir', 'Tahsilat gir', 'Virman / bozdurma', 'Kasaya koy'];
+    if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error('yollar: ' + names.join(' | '));
+    await tab.screenshot({ path: `${out}/kolay-para-girisi-yollari.png`, fullPage: true });
+    // "Kasaya koy": form "Kasaya koydu" ve o kasa seçili açılır.
+    await ways.getByRole('button', { name: 'Kasaya koy' }).click();
+    const owner = tab.getByRole('region', { name: 'Kasaya koy / kasadan al' });
+    if (await owner.getByLabel('İşlem').inputValue() !== 'deposit') throw new Error('"Kasaya koydu" seçili değil');
+    if (await owner.getByLabel('Hesap').inputValue() !== till) throw new Error('kasa seçili değil');
+    await owner.getByLabel('Tutar').fill('250');
+    await owner.getByRole('button', { name: 'Hareketi kaydet' }).click();
+    await owner.waitFor({ state: 'detached' });
+    // "Tahsilat gir": yeni tahsilat o hesapla başlar (yöntem ve para birimi hesaba göre).
+    await ways.getByRole('link', { name: 'Tahsilat gir' }).click();
+    await tab.waitForURL(u => u.pathname === '/tahsilat/yeni' && u.searchParams.get('hesap') === till);
+    const account = tab.locator('label', { has: tab.getByText('Giren hesap', { exact: true }) }).locator('select');
+    await account.waitFor();
+    for (let i = 0; i < 50 && (await account.inputValue()) !== till; i++) await tab.waitForTimeout(100);
+    if (await account.inputValue() !== till) throw new Error('tahsilatta hesap seçili değil');
+    if (await tab.getByLabel('Yöntem').inputValue() !== 'cash') throw new Error('yöntem nakit değil');
+    if (await tab.getByLabel('Para birimi').inputValue() !== 'TRY') throw new Error('para birimi TRY değil');
+    // Tahsilatta "Para girişi" bağlantısı yoktur: tahsilatın kendisi para girişidir.
+    if (await tab.locator('[data-para-girisi]').count()) throw new Error('tahsilatta "Para girişi" bağlantısı var');
+    await tab.close();
+    // Ödeme sekmesine dönünce bakiye yeniden okunur: 3.800 + 250.
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await until('bakiye yenilendi', async () => (await note.innerText()).trim() === 'Bakiye: 4.050,00 TRY');
+    // Karttaki "Para girişi" düğmesi yolları açar ve kapatır; aynı anda yalnız bir kart açıktır.
+    await call('PUT', '/api/v1/money-accounts/' + await uuid(), { kind: 'bank', name: 'Deneme Bankası TL', currency: 'TRY', iban: null, is_active: true });
+    await page.goto(BASE + '/kasa-banka');
+    const card = name => main().getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) });
+    const toggle = name => card(name).getByRole('button', { name: 'Para girişi' });
+    await toggle('Kasa TL').click();
+    await card('Kasa TL').getByText('Müşterinin nakit ödemesi').waitFor();
+    if (await toggle('Kasa TL').getAttribute('aria-expanded') !== 'true') throw new Error('aria-expanded');
+    await toggle('Deneme Bankası TL').click();
+    await card('Deneme Bankası TL').getByText('Müşterinin havalesi').waitFor();
+    if (await main().locator('[data-para-girisi-yollari]').count() !== 1) throw new Error('iki kart birden açık');
+    await shot('para-girisi-kart');
+    await toggle('Deneme Bankası TL').click();
+    await until('yollar kapandı', async () => (await main().locator('[data-para-girisi-yollari]').count()) === 0);
   });
 
   let copyUrl;

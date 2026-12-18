@@ -1142,6 +1142,7 @@ fn PayForm(
                         })
                         error=errors.get("money_account_id")
                         empty_hint="Maaş TL hesaptan ödenir; TL kasa ya da banka hesabı yok."
+                        money_in=true
                     />
                     <TextField
                         label="Tutar (TL)"

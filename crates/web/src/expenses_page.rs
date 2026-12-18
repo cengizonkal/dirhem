@@ -1258,6 +1258,7 @@ fn ExpenseEditor(
                                         a.fields.currency == currency.get()
                                     })
                                     error=errors.get("money_account_id")
+                                    money_in=true
                                 />
                             }
                         }
